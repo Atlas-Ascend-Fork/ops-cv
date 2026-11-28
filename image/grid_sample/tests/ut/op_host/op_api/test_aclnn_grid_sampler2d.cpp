@@ -759,3 +759,50 @@ TEST_F(l2_grid_sampler2d_test, ascend950_case_39)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
     SetPlatformSocVersion(SocVersion::ASCEND910B);
 }
+
+// workspaceSize 为空指针时应返回 ACLNN_ERR_PARAM_NULLPTR，而不是段错误
+TEST_F(l2_grid_sampler2d_test, case_rejects_null_workspace_size)
+{
+    auto input = TensorDesc({1, 1, 5, 8}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0,  1,  2,  3,  4,  5,  6,
+                                                                                        7,  8,  9,  10, 11, 12, 13,
+                                                                                        14, 15, 16, 17, 18, 19, 20,
+                                                                                        21, 22, 23, 24, 25, 26, 27,
+                                                                                        28, 29, 30, 31, 32, 33, 34,
+                                                                                        35, 36, 37, 38, 39});
+    auto grid = TensorDesc({1, 3, 3, 2}, ACL_FLOAT, ACL_FORMAT_ND)
+                    .Value(vector<float>{-1, -1, 0, -1, 1, -1, -1, 0, 0, 0, 1, 0, -1, 1, 0, 1, 1, 1});
+    auto out = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto inputAcl = input.ToAclType();
+    auto gridAcl = grid.ToAclType();
+    auto outAcl = out.ToAclType();
+    bool alignCorners = false;
+
+    aclOpExecutor* executor = nullptr;
+    aclnnStatus aclRet = aclnnGridSampler2DGetWorkspaceSize(inputAcl.get(), gridAcl.get(), 0, 0, alignCorners,
+                                                            outAcl.get(), nullptr, &executor);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// executor 为空指针时应返回 ACLNN_ERR_PARAM_NULLPTR，而不是段错误
+TEST_F(l2_grid_sampler2d_test, case_rejects_null_executor)
+{
+    auto input = TensorDesc({1, 1, 5, 8}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0,  1,  2,  3,  4,  5,  6,
+                                                                                        7,  8,  9,  10, 11, 12, 13,
+                                                                                        14, 15, 16, 17, 18, 19, 20,
+                                                                                        21, 22, 23, 24, 25, 26, 27,
+                                                                                        28, 29, 30, 31, 32, 33, 34,
+                                                                                        35, 36, 37, 38, 39});
+    auto grid = TensorDesc({1, 3, 3, 2}, ACL_FLOAT, ACL_FORMAT_ND)
+                    .Value(vector<float>{-1, -1, 0, -1, 1, -1, -1, 0, 0, 0, 1, 0, -1, 1, 0, 1, 1, 1});
+    auto out = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto inputAcl = input.ToAclType();
+    auto gridAcl = grid.ToAclType();
+    auto outAcl = out.ToAclType();
+    bool alignCorners = false;
+
+    uint64_t workspaceSize = 0;
+    aclOpExecutor** executor = nullptr;
+    aclnnStatus aclRet = aclnnGridSampler2DGetWorkspaceSize(inputAcl.get(), gridAcl.get(), 0, 0, alignCorners,
+                                                            outAcl.get(), &workspaceSize, executor);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}

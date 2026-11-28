@@ -501,3 +501,44 @@ TEST_F(l2_roi_align_v2_backward_test, case_attr_invalid_spatial_scale_inf)
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }
+
+// workspaceSize 为空指针时应返回 ACLNN_ERR_PARAM_NULLPTR，而不是段错误
+TEST_F(l2_roi_align_v2_backward_test, case_rejects_null_workspace_size)
+{
+    auto gradOutput = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto boxes = TensorDesc({1, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    vector<int64_t> inputShape_dims = {1, 1, 6, 6};
+    auto inputShape = IntArrayDesc(inputShape_dims);
+    auto gradInput = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradOutputAcl = gradOutput.ToAclType();
+    auto boxesAcl = boxes.ToAclType();
+    auto inputShapeAcl = inputShape.ToAclType();
+    auto gradInputAcl = gradInput.ToAclType();
+
+    aclOpExecutor* executor = nullptr;
+    aclnnStatus aclRet = aclnnRoiAlignV2BackwardGetWorkspaceSize(gradOutputAcl.get(), boxesAcl.get(),
+                                                                 inputShapeAcl.get(), 3, 3, 0.25f, 2, false,
+                                                                 gradInputAcl.get(), nullptr, &executor);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// executor 为空指针时应返回 ACLNN_ERR_PARAM_NULLPTR，而不是段错误
+TEST_F(l2_roi_align_v2_backward_test, case_rejects_null_executor)
+{
+    auto gradOutput = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto boxes = TensorDesc({1, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    vector<int64_t> inputShape_dims = {1, 1, 6, 6};
+    auto inputShape = IntArrayDesc(inputShape_dims);
+    auto gradInput = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradOutputAcl = gradOutput.ToAclType();
+    auto boxesAcl = boxes.ToAclType();
+    auto inputShapeAcl = inputShape.ToAclType();
+    auto gradInputAcl = gradInput.ToAclType();
+
+    uint64_t workspaceSize = 0;
+    aclOpExecutor** executor = nullptr;
+    aclnnStatus aclRet = aclnnRoiAlignV2BackwardGetWorkspaceSize(gradOutputAcl.get(), boxesAcl.get(),
+                                                                 inputShapeAcl.get(), 3, 3, 0.25f, 2, false,
+                                                                 gradInputAcl.get(), &workspaceSize, executor);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}

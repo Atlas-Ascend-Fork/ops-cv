@@ -103,6 +103,16 @@ static bool CheckShape(const aclTensor* bBoxes, const aclTensor* gtBoxes, const 
             return false);
         OP_CHECK(overlap->GetViewShape().GetDim(1) == 1,
                  OP_LOGE(ACLNN_ERR_PARAM_INVALID, "overlap shape dim1 should be 1 when aligned."), return false);
+    } else {
+        // aligned为false时，bBoxes为(m, 4)、gtBoxes为(n, 4)，输出的shape为(m, n)
+        OP_CHECK(overlap->GetViewShape().GetDim(0) == bBoxes->GetViewShape().GetDim(0),
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                         "overlap shape dim0 should be equal to bBoxes shape dim0 when not aligned."),
+                 return false);
+        OP_CHECK(overlap->GetViewShape().GetDim(1) == gtBoxes->GetViewShape().GetDim(0),
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                         "overlap shape dim1 should be equal to gtBoxes shape dim0 when not aligned."),
+                 return false);
     }
     return true;
 }
@@ -129,6 +139,8 @@ aclnnStatus aclnnIouGetWorkspaceSize(const aclTensor* bBoxes, const aclTensor* g
                                      bool aligned, aclTensor* overlap, uint64_t* workspaceSize,
                                      aclOpExecutor** executor)
 {
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
+
     L2_DFX_PHASE_1(aclnnIou, DFX_IN(bBoxes, gtBoxes, mode, eps, aligned), DFX_OUT(overlap));
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();

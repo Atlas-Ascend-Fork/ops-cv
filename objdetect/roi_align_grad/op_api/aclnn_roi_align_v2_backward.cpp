@@ -213,6 +213,8 @@ aclnnStatus aclnnRoiAlignV2BackwardGetWorkspaceSize(const aclTensor* gradOutput,
                                                     bool aligned, aclTensor* gradInput, uint64_t* workspaceSize,
                                                     aclOpExecutor** executor)
 {
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
+
     L2_DFX_PHASE_1(
         aclnnRoiAlignV2Backward,
         DFX_IN(gradOutput, boxes, inputShape, pooledHeight, pooledWidth, spatialScale, samplingRatio, aligned),

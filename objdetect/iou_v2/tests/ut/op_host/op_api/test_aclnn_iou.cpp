@@ -500,3 +500,64 @@ TEST_F(l2_iou_test, case_valid_1)
     ;
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+// workspaceSize 为空指针时应返回 ACLNN_ERR_PARAM_NULLPTR，而不是段错误
+TEST_F(l2_iou_test, case_rejects_null_workspace_size)
+{
+    auto bBoxes = TensorDesc({20, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gtBoxes = TensorDesc({30, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto overlap = TensorDesc({20, 30}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto bBoxesAcl = bBoxes.ToAclType();
+    auto gtBoxesAcl = gtBoxes.ToAclType();
+    auto overlapAcl = overlap.ToAclType();
+
+    aclOpExecutor* executor = nullptr;
+    aclnnStatus aclRet = aclnnIouGetWorkspaceSize(bBoxesAcl.get(), gtBoxesAcl.get(), "iou", 0.01, false,
+                                                  overlapAcl.get(), nullptr, &executor);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// executor 为空指针时应返回 ACLNN_ERR_PARAM_NULLPTR，而不是段错误
+TEST_F(l2_iou_test, case_rejects_null_executor)
+{
+    auto bBoxes = TensorDesc({20, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gtBoxes = TensorDesc({30, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto overlap = TensorDesc({20, 30}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto bBoxesAcl = bBoxes.ToAclType();
+    auto gtBoxesAcl = gtBoxes.ToAclType();
+    auto overlapAcl = overlap.ToAclType();
+
+    uint64_t workspace_size = 0;
+    aclOpExecutor** executor = nullptr;
+    aclnnStatus aclRet = aclnnIouGetWorkspaceSize(bBoxesAcl.get(), gtBoxesAcl.get(), "iou", 0.01, false,
+                                                  overlapAcl.get(), &workspace_size, executor);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// aligned为false时，overlap的输出shape应为(m, n)，与文档约定一致
+TEST_F(l2_iou_test, case_not_aligned_output_shape_invalid)
+{
+    auto bBoxes = TensorDesc({20, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gtBoxes = TensorDesc({30, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    // aligned为false时输出shape应为(20, 30)，此处dim1传1
+    auto overlap = TensorDesc({20, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, false), OUTPUT(overlap));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// aligned为false时，overlap的dim0应与bBoxes的dim0相等
+TEST_F(l2_iou_test, case_not_aligned_output_first_dim_invalid)
+{
+    auto bBoxes = TensorDesc({20, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gtBoxes = TensorDesc({30, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    // aligned为false时输出shape应为(20, 30)，此处dim0传21
+    auto overlap = TensorDesc({21, 30}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, false), OUTPUT(overlap));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
