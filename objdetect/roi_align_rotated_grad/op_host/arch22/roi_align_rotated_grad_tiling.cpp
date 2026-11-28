@@ -14,6 +14,7 @@
  */
 #include "roi_align_rotated_grad_tiling_arch22.h"
 #include <cmath>
+#include <string>
 #include "register/op_impl_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "platform/platform_infos_def.h"
@@ -42,6 +43,8 @@ const uint32_t WIDTH_DIM = 2;
 const uint32_t CHANNEL_DIM = 3;
 
 const uint32_t OUTPUT_Y_GRAD = 0;
+
+const uint32_t Y_GRAD_SHAPE_LEN = 4; // y_grad_shape 长度 4（[B,H,W,C]）
 
 const uint32_t WORKSAPCE_16MBYTE_SIZE = 16 * 1024 * 1024;
 } // namespace
@@ -116,20 +119,48 @@ static ge::graphStatus TilingFuncForRoiAlignRotatedGrad(gert::TilingContext* con
     if (attrs == nullptr) {
         return ge::GRAPH_FAILED;
     }
-    uint32_t boxSize = roiShape.GetDim(BOX_SIZE_DIM);
-    int64_t pooledHeight = *(attrs->GetAttrPointer<int64_t>(INPUT_POOLED_H));
-    int64_t pooledWidth = *(attrs->GetAttrPointer<int64_t>(INPUT_POOLED_W));
+    // y_grad_shape 为 ListInt 属性：缺失时 GetListInt 返回空指针，为空时 GetData 返回空指针，
+    // 且其长度必须为 4，否则后续按 [B,H,W,C] 下标读会越界。arch35 与算子级 InferShape
+    // 均已按“长度 == 4”契约校验，此处补齐守卫，避免主线 SoC 路径上空指针解引用/越界读。
+    auto yGradShape = attrs->GetListInt(INPUT_Y_GRAD_LIST);
+    if (!RequireNotNull(context, yGradShape, "yGradShape")) {
+        return ge::GRAPH_FAILED;
+    }
+    const int64_t* inputShape = yGradShape->GetData();
+    if (!RequireNotNull(context, inputShape, "yGradShape data")) {
+        return ge::GRAPH_FAILED;
+    }
+    if (yGradShape->GetSize() != Y_GRAD_SHAPE_LEN) {
+        const std::string actual = std::to_string(yGradShape->GetSize());
+        OP_LOGE_FOR_INVALID_LISTSIZE(OpNameOf(context), "y_grad_shape", actual.c_str(), "4");
+        return ge::GRAPH_FAILED;
+    }
 
-    auto inputShape = attrs->GetListInt(INPUT_Y_GRAD_LIST)->GetData();
+    uint32_t boxSize = roiShape.GetDim(BOX_SIZE_DIM);
+    const int64_t* pooledHeightPtr = attrs->GetAttrPointer<int64_t>(INPUT_POOLED_H);
+    const int64_t* pooledWidthPtr = attrs->GetAttrPointer<int64_t>(INPUT_POOLED_W);
+    const bool* alignedPtr = attrs->GetAttrPointer<bool>(INPUT_ALIGNED);
+    const bool* clockwisePtr = attrs->GetAttrPointer<bool>(INPUT_CLOCKWISE);
+    const int64_t* samplingRatioPtr = attrs->GetAttrPointer<int64_t>(INPUT_SAMPLING_RATIO);
+    const float* spatialScalePtr = attrs->GetAttrPointer<float>(INPUT_SPATIAL_SCALE);
+    if (!RequireNotNull(context, pooledHeightPtr, "pooled_h") || !RequireNotNull(context, pooledWidthPtr, "pooled_w") ||
+        !RequireNotNull(context, alignedPtr, "aligned") || !RequireNotNull(context, clockwisePtr, "clockwise") ||
+        !RequireNotNull(context, samplingRatioPtr, "sampling_ratio") ||
+        !RequireNotNull(context, spatialScalePtr, "spatial_scale")) {
+        return ge::GRAPH_FAILED;
+    }
+    int64_t pooledHeight = *pooledHeightPtr;
+    int64_t pooledWidth = *pooledWidthPtr;
+
     uint32_t batchSize = inputShape[BATCH_SIZE_DIM];
     uint32_t channelNum = inputShape[CHANNEL_DIM];
     uint32_t height = inputShape[HEIGHT_DIM];
     uint32_t width = inputShape[WIDTH_DIM];
 
-    bool aligned = *(attrs->GetAttrPointer<bool>(INPUT_ALIGNED));
-    bool clockwise = *(attrs->GetAttrPointer<bool>(INPUT_CLOCKWISE));
-    int64_t samplingRatio = *(attrs->GetAttrPointer<int64_t>(INPUT_SAMPLING_RATIO));
-    float spatialScale = *(attrs->GetAttrPointer<float>(INPUT_SPATIAL_SCALE));
+    bool aligned = *alignedPtr;
+    bool clockwise = *clockwisePtr;
+    int64_t samplingRatio = *samplingRatioPtr;
+    float spatialScale = *spatialScalePtr;
 
     uint32_t coreRoisNums = boxSize / coreNum;
     uint32_t coreRoisTail = boxSize % coreNum;

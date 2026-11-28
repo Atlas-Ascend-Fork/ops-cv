@@ -25,11 +25,11 @@ namespace ge {
 * Two inputs, including:
 * @li bboxes: Bounding boxes, a 2D Tensor of type float16, float32 or bfloat16 with
 * shape (N, 4). "N" indicates the number of bounding boxes, and the value
-* "4" refers to "x0", "x1", "y0", and "y1".
+* "4" refers to "x0", "y0", "x1", and "y1".
 * @li gtboxes: Ground-truth boxes, a 2D Tensor of type float16, float32 or bfloat16
 * with shape (M, 4). It's dtype should be same as bboxes.
 * "M" indicates the number of ground truth boxes, and
-* the value "4" refers to "x0", "x1", "y0", and "y1" . \n
+* the value "4" refers to "x0", "y0", "x1", and "y1" . \n
 
 * @par Attributes:
 * @li those attribute is valid only for Atlas A2 products and later products.

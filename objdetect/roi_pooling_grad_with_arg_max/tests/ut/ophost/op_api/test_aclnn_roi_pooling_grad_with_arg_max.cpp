@@ -166,3 +166,35 @@ TEST_F(l2_roi_pooling_grad_with_arg_max_test, case_rejects_pooled_hw_zero)
     uint64_t workspace_size = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
+
+// rois 与 gradOutput 的 dtype 不一致时应返回 ACLNN_ERR_PARAM_INVALID
+TEST_F(l2_roi_pooling_grad_with_arg_max_test, case_rejects_rois_dtype_mismatch)
+{
+    auto grad_out_desc = TensorDesc({4, 32, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto argmax_desc = TensorDesc({4, 32, 2, 2}, ACL_INT32, ACL_FORMAT_ND);
+    // rois 为 FLOAT16，与 gradOutput 的 FLOAT 不一致
+    auto rois_desc = TensorDesc({4, 5}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto grad_input_ref_desc = TensorDesc({1, 32, 3, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto ut = OP_API_UT(aclnnRoiPoolingGradWithArgMax,
+                        INPUT(grad_out_desc, grad_input_ref_desc, rois_desc, argmax_desc, 2, 2, 1.0), OUTPUT());
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
+// gradInputRef 与 gradOutput 的 dtype 不一致时应返回 ACLNN_ERR_PARAM_INVALID
+TEST_F(l2_roi_pooling_grad_with_arg_max_test, case_rejects_grad_input_dtype_mismatch)
+{
+    auto grad_out_desc = TensorDesc({4, 32, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto argmax_desc = TensorDesc({4, 32, 2, 2}, ACL_INT32, ACL_FORMAT_ND);
+    auto rois_desc = TensorDesc({4, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    // gradInputRef 为 FLOAT16，与 gradOutput 的 FLOAT 不一致
+    auto grad_input_ref_desc = TensorDesc({1, 32, 3, 3}, ACL_FLOAT16, ACL_FORMAT_ND);
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto ut = OP_API_UT(aclnnRoiPoolingGradWithArgMax,
+                        INPUT(grad_out_desc, grad_input_ref_desc, rois_desc, argmax_desc, 2, 2, 1.0), OUTPUT());
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}

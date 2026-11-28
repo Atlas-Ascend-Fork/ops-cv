@@ -144,7 +144,7 @@ aclnnStatus aclnnRoiPoolingWithArgMax(
       <td>x(aclTensor*)</td>
       <td>Input</td>
       <td>Input feature map, in NCHW format, (N, C, H, W).</td>
-      <td><ul><li>Empty tensors are supported; when x or rois is empty, the API returns success and fills y and argmax with 0, and 0 in argmax does not indicate a valid feature-map index.</li><li>The input must be 4-dimensional.</li><li>N must be a multiple of 16.</li><li>N is less than or equal to 1024.</li></ul></td>
+      <td><ul><li>Empty tensors are supported; when x or rois is empty, the API returns success and fills y and argmax with 0, and 0 in argmax does not indicate a valid feature-map index.</li><li>The input must be 4-dimensional.</li><li>N is less than or equal to 1024.</li></ul></td>
       <td>FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>4</td>

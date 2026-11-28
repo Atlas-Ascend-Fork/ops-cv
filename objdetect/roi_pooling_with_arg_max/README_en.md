@@ -179,7 +179,6 @@ English | [简体中文](./README.md)
 * x.shape[0] denotes the input batch count, and the shape[0] of y and argmax equals rois.shape[0] (num_rois).
 * rois.shape[0] and x.shape[0] are less than or equal to 1024.
 * x.shape[1] equals pool_channel.
-* x.shape[1] is a multiple of 16.
 * rois.shape[0] equals roi_actual_num.
 
 ## Invocation

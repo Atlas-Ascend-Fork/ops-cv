@@ -95,3 +95,44 @@ TEST_F(TilingForRoiAlignRotatedGrad, roi_align_rotated_grad_tiling_0)
     EXPECT_FLOAT_EQ(td->spatialScale, 0.5f);
     EXPECT_EQ(td->coreNum, 64u);
 }
+
+// 负向: y_grad_shape 长度不为 4（此处为 3），arch22 tiling 必须拒绝，
+// 否则按 [B,H,W,C] 下标读 inputShape[3] 会越界（契约要求长度 == 4，与 arch35 / InferShape 一致）
+TEST_F(TilingForRoiAlignRotatedGrad, roi_align_rotated_grad_tiling_y_grad_shape_len_invalid)
+{
+    optiling::RoiAlignRotatedGradCompileInfo compileInfo = {48, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "RoiAlignRotatedGrad",
+        {{{{8, 8, 8, 8}, {8, 8, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND}, {{{6, 8}, {6, 8}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{8, 2, 2, 8}, {8, 2, 2, 8}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("y_grad_shape", Ops::Cv::AnyValue::CreateFrom<vector<int64_t>>({8, 2, 2})),
+         gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+         gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+         gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5)),
+         gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+         gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false))},
+        &compileInfo);
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// 负向: y_grad_shape 为空列表，arch22 tiling 必须拒绝（GetData 为空或长度 != 4 均应受控失败）
+TEST_F(TilingForRoiAlignRotatedGrad, roi_align_rotated_grad_tiling_y_grad_shape_empty)
+{
+    optiling::RoiAlignRotatedGradCompileInfo compileInfo = {48, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "RoiAlignRotatedGrad",
+        {{{{8, 8, 8, 8}, {8, 8, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND}, {{{6, 8}, {6, 8}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{8, 2, 2, 8}, {8, 2, 2, 8}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("y_grad_shape", Ops::Cv::AnyValue::CreateFrom<vector<int64_t>>({})),
+         gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+         gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+         gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5)),
+         gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+         gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false))},
+        &compileInfo);
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}

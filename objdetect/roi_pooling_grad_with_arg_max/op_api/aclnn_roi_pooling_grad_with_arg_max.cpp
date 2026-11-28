@@ -90,6 +90,10 @@ static bool CheckDtype(const aclTensor* gradOutput, const aclTensor* rois, const
     OP_CHECK_DTYPE_NOT_SUPPORT(rois, DTYPE_SUPPORT_LIST_REGBASE, return false);
     OP_CHECK_DTYPE_NOT_SUPPORT(argmax, DTYPE_SUPPORT_LIST_ARGMAX_REGBASE, return false);
     OP_CHECK_DTYPE_NOT_SUPPORT(gradInputRef, DTYPE_SUPPORT_LIST_REGBASE, return false);
+    // rois与gradOutput/gradInputRef的数据类型必须一致：tiling按gradOutput的dtype选定kernel模板参数D_T，
+    // kernel以同一个D_T读取rois，dtype不一致会导致rois的数值被按错误的类型解释而梯度静默丢失
+    OP_CHECK_DTYPE_NOT_MATCH(rois, gradOutput->GetDataType(), return false);
+    OP_CHECK_DTYPE_NOT_MATCH(gradInputRef, gradOutput->GetDataType(), return false);
 
     return true;
 }

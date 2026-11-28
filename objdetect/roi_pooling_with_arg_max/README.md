@@ -177,7 +177,6 @@
 * x.shape[0] 表示输入 batch 数；y、argmax 的 shape[0] 等于 rois.shape[0]（num_rois）。
 * rois.shape[0]、x.shape[0]小于等于1024。
 * x.shape[1]等于pool_channel。
-* x.shape[1]为16的倍数。
 * rois.shape[0]等于roi_actual_num。
 
 ## 调用说明
