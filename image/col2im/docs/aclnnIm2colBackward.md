@@ -115,7 +115,7 @@ aclnnStatus aclnnIm2colBackward(
       <td>kernelSize</td>
       <td>输入</td>
       <td>卷积核的大小。</td>
-      <td>值大于0。</td>
+      <td>两个元素均须大于0，且两者的乘积不得超过INT64_MAX。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -221,7 +221,7 @@ aclnnStatus aclnnIm2colBackward(
       <td>inputSize、kernelSize、dilation、padding或stride的size不为2。</td>
     </tr>
     <tr>
-      <td>kernelSize、dilation或stride存在值等于或小于0的元素。</td>
+      <td>kernelSize、dilation或stride存在值等于或小于0的元素，或者kernelSize的两个元素的乘积超过INT64_MAX。</td>
     </tr>
     <tr>
       <td>padding存在值小于0的元素。</td>

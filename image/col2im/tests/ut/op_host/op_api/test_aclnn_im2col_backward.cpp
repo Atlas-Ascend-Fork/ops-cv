@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <array>
+#include <limits>
 #include <vector>
 #include "gtest/gtest.h"
 
@@ -24,6 +25,23 @@ protected:
 
     static void TearDownTestCase() { cout << "im2col_backward_test TearDown" << endl; }
 };
+
+TEST_F(l2_im2col_backward_test, case_kernel_size_product_overflow)
+{
+    constexpr int64_t width = 3;
+    auto gradDesc = TensorDesc({1, 9, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto outDesc = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto inputSize = IntArrayDesc(vector<int64_t>{3, 3});
+    auto kernelSize = IntArrayDesc(vector<int64_t>{std::numeric_limits<int64_t>::max() / width + 1, width});
+    auto dilation = IntArrayDesc(vector<int64_t>{1, 1});
+    auto padding = IntArrayDesc(vector<int64_t>{0, 0});
+    auto stride = IntArrayDesc(vector<int64_t>{1, 1});
+    auto ut = OP_API_UT(aclnnIm2colBackward, INPUT(gradDesc, inputSize, kernelSize, dilation, padding, stride),
+                        OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
 
 TEST_F(l2_im2col_backward_test, case_null_tensor)
 {

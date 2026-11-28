@@ -13,6 +13,7 @@
  * \brief
  */
 #include "aclnn_im2col_backward.h"
+#include <limits>
 #include "col2im.h"
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/contiguous.h"
@@ -102,6 +103,11 @@ static bool CheckArrayValue(const aclIntArray* kernelSize, const aclIntArray* di
              OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Kernel size must be greater than 0, but got kernelSize=(%ld,%ld).",
                      (*kernelSize)[0], (*kernelSize)[1]),
              return false);
+    OP_CHECK(
+        (*kernelSize)[0] <= std::numeric_limits<int64_t>::max() / (*kernelSize)[1],
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Kernel size product exceeds the int64 range, but got kernelSize=(%ld,%ld).",
+                (*kernelSize)[0], (*kernelSize)[1]),
+        return false);
     OP_CHECK((*stride)[0] > 0 && (*stride)[1] > 0,
              OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Stride must be greater than 0, but got stride=(%ld,%ld).", (*stride)[0],
                      (*stride)[1]),

@@ -116,7 +116,7 @@ aclnnStatus aclnnIm2colBackward(
       <td>kernelSize</td>
       <td>Input</td>
       <td>Size of the convolution kernel.</td>
-      <td>The value must be greater than 0.</td>
+      <td>Both elements must be greater than 0, and their product must not exceed INT64_MAX.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -222,7 +222,7 @@ aclnnStatus aclnnIm2colBackward(
       <td>The size of inputSize, kernelSize, dilation, padding, or stride is not 2.</td>
     </tr>
     <tr>
-      <td>An element in kernelSize, dilation, or stride has a value less than or equal to 0.</td>
+      <td>An element in kernelSize, dilation, or stride is less than or equal to 0, or the product of the two kernelSize elements exceeds INT64_MAX.</td>
     </tr>
     <tr>
       <td>An element in padding has a value less than 0.</td>
