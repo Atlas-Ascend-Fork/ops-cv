@@ -109,7 +109,7 @@ static bool ChecksInputElement(const aclTensor* gradOut, const aclIntArray* outp
     return true;
 }
 
-static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* out, const aclIntArray* inputSize)
+static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* out)
 {
     if (IsRegBase()) {
         // 资料约定（npu="950"）：gradOut为FLOAT时out可为FLOAT32/FLOAT16/BFLOAT16，否则out与gradOut保持一致，
@@ -122,9 +122,7 @@ static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* out, cons
         }
         return true;
     }
-    if (!CheckIOSizesIsSame(gradOut, inputSize)) {
-        OP_CHECK_DTYPE_NOT_SUPPORT(gradOut, DTYPE_SUPPORT_LIST, return false);
-    }
+    OP_CHECK_DTYPE_NOT_SUPPORT(gradOut, DTYPE_SUPPORT_LIST, return false);
     OP_CHECK_DTYPE_NOT_MATCH(out, gradOut->GetDataType(), return false);
     return true;
 }
@@ -207,7 +205,7 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outp
     CHECK_RET(CheckShape(gradOut, outputSize, inputSize, out), ACLNN_ERR_PARAM_INVALID);
 
     // 3. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
-    CHECK_RET(CheckDtypeValid(gradOut, out, inputSize), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckDtypeValid(gradOut, out), ACLNN_ERR_PARAM_INVALID);
 
     // 4. 校验gradOut的shape是否与输出的output的shape一致
     CHECK_RET(ChecksInputElement(gradOut, outputSize, inputSize), ACLNN_ERR_PARAM_INVALID);
