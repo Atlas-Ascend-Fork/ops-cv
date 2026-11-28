@@ -75,6 +75,12 @@ static bool CheckFormatValid(const aclTensor* self, const aclTensor* boxes, cons
 
 static bool CheckPooledSizeValid(int64_t pooledHeight, int64_t pooledWidth)
 {
+    if (pooledHeight < 1 || pooledWidth < 1) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "pooledHeight [%ld] and pooledWidth [%ld] should be greater than or equal to 1", pooledHeight,
+                pooledWidth);
+        return false;
+    }
     if (pooledHeight > MAX_POOLED_SIZE || pooledWidth > MAX_POOLED_SIZE) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "pooledHeight [%ld] and pooledWidth [%ld] must not exceed INT32_MAX [%ld]",
                 pooledHeight, pooledWidth, MAX_POOLED_SIZE);
@@ -130,8 +136,11 @@ static bool CheckShape(const aclTensor* self, const aclTensor* boxes, const aclT
 
 static bool CheckAttr(int64_t samplingRatio, float spatialScale)
 {
-    if (samplingRatio < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "samplingRatio [%ld] should be greater than or equal to 0", samplingRatio);
+    // floor(sqrt(INT32_MAX)): samplingRatio^2 must fit int32 in kernel
+    constexpr int64_t MAX_SAMPLING_RATIO = 46340;
+    if (samplingRatio < 0 || samplingRatio > MAX_SAMPLING_RATIO) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "samplingRatio [%ld] should be in [0, %ld]", samplingRatio,
+                MAX_SAMPLING_RATIO);
         return false;
     }
     if (!std::isfinite(spatialScale) || spatialScale <= 0.0f) {

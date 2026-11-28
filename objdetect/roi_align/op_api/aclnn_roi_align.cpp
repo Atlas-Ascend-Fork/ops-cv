@@ -117,7 +117,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* rois, const aclTe
     return true;
 }
 
-static bool CheckAttr(const char* mode, int samplingRatio, float spatialScale)
+static bool CheckAttr(const char* mode, int outputHeight, int outputWidth, int samplingRatio, float spatialScale)
 {
     if (mode == nullptr) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mode is null, please check input arguments");
@@ -127,8 +127,15 @@ static bool CheckAttr(const char* mode, int samplingRatio, float spatialScale)
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mode should be [avg] or [max], but got [%s]", mode);
         return false;
     }
-    if (samplingRatio < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "samplingRatio [%d] should be greater than or equal to 0", samplingRatio);
+    if (outputHeight < 1 || outputWidth < 1) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputHeight [%d] and outputWidth [%d] should be greater than or equal to 1",
+                outputHeight, outputWidth);
+        return false;
+    }
+    // floor(sqrt(INT32_MAX)): samplingRatio^2 must fit int32 in kernel
+    constexpr int MAX_SAMPLING_RATIO = 46340;
+    if (samplingRatio < 0 || samplingRatio > MAX_SAMPLING_RATIO) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "samplingRatio [%d] should be in [0, %d]", samplingRatio, MAX_SAMPLING_RATIO);
         return false;
     }
     if (!std::isfinite(spatialScale) || spatialScale <= 0.0f) {
@@ -155,7 +162,7 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* rois, con
     CHECK_RET(CheckShape(self, rois, batchIndices, out, outputHeight, outputWidth), ACLNN_ERR_PARAM_INVALID);
 
     // 5. 检查属性
-    CHECK_RET(CheckAttr(mode, samplingRatio, spatialScale), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckAttr(mode, outputHeight, outputWidth, samplingRatio, spatialScale), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;
 }
