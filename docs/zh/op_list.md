@@ -926,6 +926,16 @@
     <td>AI Core</td>
     <td>根据YOLOX解码公式，将模型预测的边界框偏移量与先验框解码为左上角和右下角坐标。</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_v5_detection_output/README.md">yolo_v5_detection_output</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>YOLOv5目标检测输出后处理：解码3个尺度的锚框预测，经目标置信度与类别分数双阈值筛选、稳定排序和逐类别非极大值抑制，输出TopK检测框及每图有效框数。</td>
+  </tr>
    <tr>
     <td>image</td>
     <td><a href="../../image/nms_with_mask/README.md">nms_with_mask</a></td>

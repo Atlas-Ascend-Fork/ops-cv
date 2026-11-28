@@ -928,6 +928,16 @@ All operator categories and operators provided by the project are as follows:
     <td>AI Core</td>
     <td>Decodes the bounding box offset and prior box predicted by the model into top-left corner and bottom-right corner coordinates according to the YOLOX decoding formula.</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_v5_detection_output/README.md">yolo_v5_detection_output</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>YOLOv5 object detection output post-processing: decodes anchor box predictions from three scales, applies dual thresholds on objectness and class scores, stable sorting, and per-class non-maximum suppression, then outputs the top-K detected boxes and the valid box count per image.</td>
+  </tr>
    <tr>
     <td>image</td>
     <td><a href="../../image/nms_with_mask/README.md">nms_with_mask</a></td>
