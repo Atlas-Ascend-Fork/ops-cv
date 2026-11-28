@@ -517,6 +517,28 @@ TEST_F(l2_upsample_nearest_exact3d_backward_test, case_float_normal_ndhwc)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+TEST_F(l2_upsample_nearest_exact3d_backward_test, case_format_mismatch_should_fail)
+{
+    auto grad_out_desc = TensorDesc({2, 2, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    vector<int64_t> output_size = {1, 1, 1};
+    vector<int64_t> input_size = {2, 2, 2, 2, 2};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_d = 0.0;
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+    auto grad_input_desc = TensorDesc({2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NDHWC);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearestExact3dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_d, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_upsample_nearest_exact3d_backward_test, case_input_size_int32_boundary_normal)
 {
     auto grad_out_desc = TensorDesc({2, 2, 3, 4, 5}, ACL_FLOAT, ACL_FORMAT_NCDHW);

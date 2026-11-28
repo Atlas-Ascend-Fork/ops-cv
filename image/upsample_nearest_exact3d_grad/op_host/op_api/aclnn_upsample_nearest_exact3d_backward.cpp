@@ -75,8 +75,18 @@ static double ComputeNearestExact3dGradScales(int64_t input_size, int64_t output
     }
 }
 
-static bool CheckShape(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize)
+static bool CheckShape(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
+                       const aclTensor* gradInput)
 {
+    const op::Format gradOutFormat = gradOut->GetStorageFormat();
+    if (gradOutFormat != gradInput->GetStorageFormat()) {
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnUpsampleNearestExact3dBackward", "gradOut,gradInput",
+                                                (std::string(op::ToString(gradOutFormat).GetString()) + ", " +
+                                                 op::ToString(gradInput->GetStorageFormat()).GetString())
+                                                    .c_str(),
+                                                "format of gradOut and gradInput must be the same");
+        return false;
+    }
     size_t outputSizeNum = outputSize->Size();
     size_t inputSizeNum = inputSize->Size();
     OP_CHECK_WRONG_DIMENSION(gradOut, DIM_LIMIT, return false);
@@ -232,7 +242,7 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outp
     CHECK_RET(CheckDtypeValid(gradOut, gradInput), ACLNN_ERR_PARAM_INVALID);
 
     // 3. 检查shape是否支持
-    CHECK_RET(CheckShape(gradOut, outputSize, inputSize), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckShape(gradOut, outputSize, inputSize, gradInput), ACLNN_ERR_PARAM_INVALID);
 
     // 4. 检查输入元素是否合法
     CHECK_RET(CheckInputElement(gradOut, gradInput, outputSize, inputSize, scalesD, scalesH, scalesW),
