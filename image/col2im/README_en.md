@@ -55,11 +55,11 @@ English | [简体中文](./README.md)
       <td>Input</td>
       <td>Backward input. It corresponds to output in the formula.</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
-      <td>5HD</td>
+      <td>ND, 5HD</td>
     </tr>
     <tr>
       <td>inputSize</td>
-      <td>Attr</td>
+      <td>Input</td>
       <td>Shape of the input tensor. It corresponds to spatial_size in the formula.</td>
       <td>INT64</td>
       <td>ND</td>
@@ -97,13 +97,16 @@ English | [简体中文](./README.md)
       <td>Output</td>
       <td>Gradient computation result. It corresponds to input in the formula. Its data type and data format must be the same as those of `gradOutput`.</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
-      <td>5HD</td>
+      <td>ND, 5HD</td>
     </tr>
   </tbody></table>
 
 ## Constraints
 
-None
+- The data format depends on the product:
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: `gradOutput` and `out` must be in **5HD** format (that is, `NC1HWC0`, with shape `[N, C1, H, W, C0]`, where `C1 = ceil(C / C0)`). ND is not supported.
+  - <term>Ascend 950PR&950DT products</term>: `gradOutput` and `out` can be in **ND** format; conversion to 5HD is not required.
+- The data type and data format of `out` must be the same as those of `gradOutput`.
 
 ## Invocation Description
 

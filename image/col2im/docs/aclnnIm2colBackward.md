@@ -209,7 +209,7 @@ aclnnStatus aclnnIm2colBackward(
     <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="8">161002</td>
-      <td>gradOutput的数据类型不在支持的范围之内。</td>
+      <td>gradOutput、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>gradOutput的维度不是2维且不是3维。</td>
@@ -282,6 +282,11 @@ aclnnStatus aclnnIm2colBackward(
 
 - 确定性计算：
   - aclnnIm2colBackward默认确定性实现。
+- 规模限制：
+  - outputSizeH与outputSizeW的乘积不超过2^31-1。
+  - N、C、outputSizeH与outputSizeW的乘积不超过2^31-1。
+- 空Tensor处理：
+  - gradOutput为空Tensor时，若out为空Tensor，则直接返回成功；若out非空，则将out填充为0并返回成功。
 
 ## 调用示例
 

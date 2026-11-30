@@ -301,6 +301,8 @@ aclnnStatus aclnnRoiAlign(
 
 - Deterministic computation:
   - aclnnRoiAlign defaults to a deterministic implementation.
+- Empty tensor handling:
+  - If self or rois is an empty tensor, out is filled with 0 and success is returned.
 - rois: coordinates must satisfy `0 <= x1 <= x2 <= W/spatialScale` and `0 <= y1 <= y2 <= H/spatialScale`, guaranteed by the caller. When the coordinates exceed the W/spatialScale or H/spatialScale upper bound, the operator does not report an error; after scaling to the feature map, sampling points outside the sampling window `[-1, W] x [-1, H]` do not participate in interpolation (contribution is 0).
 - outputHeight/outputWidth: must satisfy `1 <= value <= INT32_MAX`.
 - samplingRatio: must satisfy `0 <= value <= 46340` (floor(sqrt(INT32_MAX))).

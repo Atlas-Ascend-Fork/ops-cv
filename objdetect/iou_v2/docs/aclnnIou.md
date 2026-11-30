@@ -34,10 +34,12 @@
   其中，Area_1为bBox的面积，Area_2为gtBox的面积，Area_3为两者重叠部分面积，x和y的定义见参数说明。
 
   $$
-  Area_1 = (X_1 - X_0)(Y_1 - Y_0) \\
-  Area_2 = (X_3 - X_2)(Y_3 - Y_2) \\
-  Area_3 = max( min(X_1, X_3) - max(X_0, X_2), 0 ) * max( min(Y_1, Y_3) - max(Y_0, Y_2), 0 )
+  Area_1 = (X_1 - X_0 + eps)(Y_1 - Y_0 + eps) \\
+  Area_2 = (X_3 - X_2 + eps)(Y_3 - Y_2 + eps) \\
+  Area_3 = max( min(X_1, X_3) - max(X_0, X_2) + eps, 0 ) * max( min(Y_1, Y_3) - max(Y_0, Y_2) + eps, 0 )
   $$
+
+  eps为非负数，用于防止除零，计算时会加到每个矩形框的长和宽上。
 
 ## 函数原型
 
@@ -133,7 +135,7 @@ aclnnStatus aclnnIou(
       <td class="tg-0lax">aligned（bool）</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">用于标识两个输入的shape是否相同。</td>
-      <td class="tg-0lax"><ul><li>True：bBoxes和gtBoxes的shape保持一致，都是(m, 4)，输出的shape为(m, 1)。</li><li>False：bBoxes和gtBoxes的shape不一致，分别是(m, 4)和(n, 4)，输出的shape为(m, n)。</li></ul></td>
+      <td class="tg-0lax"><ul><li>True：bBoxes和gtBoxes的shape保持一致，都是(m, 4)，输出的shape为(m, 1)。</li><li>False：bBoxes和gtBoxes的shape不一致，分别是(m, 4)和(n, 4)，输出的shape为(n, m)。</li></ul></td>
       <td class="tg-0lax">BOOL</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">-</td>
@@ -146,7 +148,7 @@ aclnnStatus aclnnIou(
       <td class="tg-0lax">数据类型需要和bBoxes保持一致。</td>
       <td class="tg-0lax">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0lax">ND</td>
-      <td class="tg-0lax">为(m, n)或(m, 1)。</td>
+      <td class="tg-0lax">为(n, m)或(m, 1)。</td>
       <td class="tg-0lax">√</td>
     </tr>
     <tr>
@@ -284,6 +286,8 @@ aclnnStatus aclnnIou(
 
 - 确定性计算：
   - aclnnIou默认确定性实现。
+- 空Tensor处理：
+  - 任一输入为空Tensor时，直接返回成功。
 
 ## 调用示例
 
@@ -293,7 +297,7 @@ aclnnStatus aclnnIou(
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
-#include "aclnnop/level2/aclnn_iou.h"
+#include "aclnnop/aclnn_iou.h"
 
 #define CHECK_RET(cond, return_expr) \
   do {                               \

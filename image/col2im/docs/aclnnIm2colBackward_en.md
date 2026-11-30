@@ -210,7 +210,7 @@ aclnnStatus aclnnIm2colBackward(
     <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="8">161002</td>
-      <td>The data type of gradOutput is not within the supported range.</td>
+      <td>The data types of gradOutput and out are not within the supported range.</td>
     </tr>
     <tr>
       <td>The dimension of gradOutput is neither 2D nor 3D.</td>
@@ -283,6 +283,11 @@ aclnnStatus aclnnIm2colBackward(
 
 - Deterministic computation:
   - aclnnIm2colBackward defaults to a deterministic implementation.
+- Size limits:
+  - The product of outputSizeH and outputSizeW must not exceed 2^31-1.
+  - The product of N, C, outputSizeH, and outputSizeW must not exceed 2^31-1.
+- Empty tensor handling:
+  - If gradOutput is an empty tensor and out is also an empty tensor, success is returned directly. If out is not empty, out is filled with 0 and success is returned.
 
 ## Example
 

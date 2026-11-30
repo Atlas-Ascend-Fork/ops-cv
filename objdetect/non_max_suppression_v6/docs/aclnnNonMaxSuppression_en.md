@@ -209,7 +209,7 @@ aclnnStatus aclnnNonMaxSuppression(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>A null pointer is passed for boxes, scores, or selectedIndices.</td>
+      <td>A null pointer is passed for boxes, scores, maxOutputBoxesPerClass, iouThreshold, scoreThreshold, or selectedIndices.</td>
     </tr>
     <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>

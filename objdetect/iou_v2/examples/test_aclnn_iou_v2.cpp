@@ -110,44 +110,34 @@ int main()
     aclOpExecutor* executor;
 
     // 3. 调用CANN算子库API，需要修改为具体的Api名称
-    // ret = aclnnIouGetWorkspaceSize(bBoxes, gtBoxes, mode, eps, aligned, overlap, &workspaceSize, &executor);
-    // CHECK_RET(
-    //     ret == ACL_SUCCESS,
-    //     LOG_PRINT("aclnnIouGetWorkspaceSize failed. ERROR: %d\n", ret);
-    //     return ret);
+    ret = aclnnIouGetWorkspaceSize(bBoxes, gtBoxes, mode, eps, aligned, overlap, &workspaceSize, &executor);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnIouGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
 
-    // // 根据第一段接口计算出的workspaceSize申请device内存
-    // void* workspaceAddr = nullptr;
-    // if (workspaceSize > 0) {
-    //   ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-    //   CHECK_RET(ret == ACL_SUCCESS,
-    //             LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret);
-    //             return ret);
-    // }
+    // 根据第一段接口计算出的workspaceSize申请device内存
+    void* workspaceAddr = nullptr;
+    if (workspaceSize > 0) {
+        ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    }
 
-    // // aclnnIou
-    // ret = aclnnIou(workspaceAddr, workspaceSize, executor, stream);
-    // CHECK_RET(ret == ACL_SUCCESS,
-    //           LOG_PRINT("aclnnIou failed. ERROR: %d\n", ret);
-    //           return ret);
+    // aclnnIou
+    ret = aclnnIou(workspaceAddr, workspaceSize, executor, stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnIou failed. ERROR: %d\n", ret); return ret);
 
-    // // 4. （固定写法）同步等待任务执行结束
-    // ret = aclrtSynchronizeStream(stream);
-    // CHECK_RET(ret == ACL_SUCCESS,
-    //           LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret);
-    //           return ret);
+    // 4. （固定写法）同步等待任务执行结束
+    ret = aclrtSynchronizeStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // // 5.获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-    // auto size = GetShapeSize(overlapShape);
-    // std::vector<float> resultData(size, 0);
-    // ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), overlapDeviceAddr,
-    //                   size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-    // CHECK_RET(ret == ACL_SUCCESS,
-    //           LOG_PRINT("copy resultData from device to host failed. ERROR: %d\n", ret);
-    //           return ret);
-    // for (int64_t i = 0; i < size; i++) {
-    //   LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
-    // }
+    // 5.获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
+    auto size = GetShapeSize(overlapShape);
+    std::vector<float> resultData(size, 0);
+    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), overlapDeviceAddr,
+                      size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy resultData from device to host failed. ERROR: %d\n", ret);
+              return ret);
+    for (int64_t i = 0; i < size; i++) {
+        LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
+    }
 
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
     aclDestroyTensor(bBoxes);
@@ -159,9 +149,9 @@ int main()
     aclrtFree(gtBoxesDeviceAddr);
     aclrtFree(overlapDeviceAddr);
 
-    // if (workspaceSize > 0) {
-    //   aclrtFree(workspaceAddr);
-    // }
+    if (workspaceSize > 0) {
+        aclrtFree(workspaceAddr);
+    }
     aclrtDestroyStream(stream);
     aclrtResetDevice(deviceId);
     aclFinalize();

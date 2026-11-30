@@ -34,10 +34,12 @@
 Where Area_1 is the area of bBox, Area_2 is the area of gtBox, and Area_3 is the area of their overlapping region. For definitions of x and y, see the Parameters.
 
   $$
-  Area_1 = (X_1 - X_0)(Y_1 - Y_0) \\
-  Area_2 = (X_3 - X_2)(Y_3 - Y_2) \\
-  Area_3 = max( min(X_1, X_3) - max(X_0, X_2), 0 ) * max( min(Y_1, Y_3) - max(Y_0, Y_2), 0 )
+  Area_1 = (X_1 - X_0 + eps)(Y_1 - Y_0 + eps) \\
+  Area_2 = (X_3 - X_2 + eps)(Y_3 - Y_2 + eps) \\
+  Area_3 = max( min(X_1, X_3) - max(X_0, X_2) + eps, 0 ) * max( min(Y_1, Y_3) - max(Y_0, Y_2) + eps, 0 )
   $$
+
+  `eps` is a non-negative value used to prevent division by zero. It is added to the width and height of each box during computation.
 
 ## Function Prototype
 
@@ -133,7 +135,7 @@ aclnnStatus aclnnIou(
       <td class="tg-0lax">aligned (bool)</td>
       <td class="tg-0lax">Input</td>
       <td class="tg-0lax">Indicates whether the shapes of the two inputs are the same.</td>
-      <td class="tg-0lax"><ul><li>True: bBoxes and gtBoxes have the same shape, both being (m, 4), and the output shape is (m, 1).</li><li>False: bBoxes and gtBoxes have different shapes, being (m, 4) and (n, 4) respectively, and the output shape is (m, n).</li></ul></td>
+      <td class="tg-0lax"><ul><li>True: bBoxes and gtBoxes have the same shape, both being (m, 4), and the output shape is (m, 1).</li><li>False: bBoxes and gtBoxes have different shapes, being (m, 4) and (n, 4) respectively, and the output shape is (n, m).</li></ul></td>
       <td class="tg-0lax">BOOL</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">-</td>
@@ -146,7 +148,7 @@ aclnnStatus aclnnIou(
       <td class="tg-0lax">The data type must be consistent with bBoxes.</td>
       <td class="tg-0lax">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0lax">ND</td>
-      <td class="tg-0lax">Shape: (m, n) or (m, 1).</td>
+      <td class="tg-0lax">Shape: (n, m) or (m, 1).</td>
       <td class="tg-0lax">√</td>
     </tr>
     <tr>
@@ -284,6 +286,8 @@ aclnnStatus aclnnIou(
 
 - Deterministic computation:
   - aclnnIou defaults to a deterministic implementation.
+- Empty tensor handling:
+  - If any input is an empty tensor, success is returned directly.
 
 ## Example
 
@@ -293,7 +297,7 @@ The sample code is for reference only. For the specific compilation and executio
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
-#include "aclnnop/level2/aclnn_iou.h"
+#include "aclnnop/aclnn_iou.h"
 
 #define CHECK_RET(cond, return_expr) \
   do {                               \

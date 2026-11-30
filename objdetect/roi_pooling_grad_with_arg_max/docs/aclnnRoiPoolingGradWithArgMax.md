@@ -205,12 +205,9 @@ aclnnStatus aclnnRoiPoolingGradWithArgMax(
       <td>传入的gradOutput、rois、argmax、gradInputRef是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
-      <td>gradOutput、rois、argmax、gradInputRef的数据类型不在支持的范围之内。</td>
-    </tr>
-    <tr>
-      <td>gradOutput、argmax与gradInputRef具有相同的数据类型。</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
+      <td>gradOutput、rois、argmax、gradInputRef的数据类型不在支持的范围之内（gradOutput、rois、gradInputRef支持FLOAT32、FLOAT16，argmax支持INT32）。</td>
     </tr>
     <tr>
       <td>gradOutput、argmax、gradInputRef的shape大小为4，rois的shape大小为2。</td>
