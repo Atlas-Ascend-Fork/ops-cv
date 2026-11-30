@@ -373,3 +373,28 @@ TEST_F(ExtractGlimpseV2Tiling, fail_output_elements_overflow)
         &compileInfo, "Ascend950", 64, 262144, 4096);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
 }
+
+TEST_F(ExtractGlimpseV2Tiling, fail_dimension_exceeds_int32)
+{
+    struct ExtractGlimpseV2CompileInfo {
+    } compileInfo;
+    constexpr int64_t kInt32MaxPlusOne = 2147483648;
+    gert::TilingContextPara tilingContextPara(
+        "ExtractGlimpseV2",
+        {
+            {{{1, 3, kInt32MaxPlusOne, 3}, {1, 3, kInt32MaxPlusOne, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{2}, {2}}, ge::DT_INT32, ge::FORMAT_ND},
+            {{{1, 2}, {1, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{1, 2, 2, 3}, {1, 2, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("centered", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("normalized", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("uniform_noise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("noise", Ops::Cv::AnyValue::CreateFrom<std::string>("zero")),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}

@@ -139,9 +139,15 @@ static ge::graphStatus GetPlatformAndShapeInfo(gert::TilingContext* context, Sha
         return ge::GRAPH_FAILED;
     }
 
-    OP_CHECK_IF(batchSize > INT32_MAX || inputH > INT32_MAX || inputW > INT32_MAX || channels > INT32_MAX ||
-                    glimpseH > INT32_MAX || glimpseW > INT32_MAX,
-                OP_LOGE(context, "dimension exceeds int32_t range"), return ge::GRAPH_FAILED);
+    if (batchSize > INT32_MAX || inputH > INT32_MAX || inputW > INT32_MAX || channels > INT32_MAX ||
+        glimpseH > INT32_MAX || glimpseW > INT32_MAX) {
+        std::string dimsMsg = "batchSize=" + std::to_string(batchSize) + ", inputH=" + std::to_string(inputH) +
+                              ", inputW=" + std::to_string(inputW) + ", channels=" + std::to_string(channels) +
+                              ", glimpseH=" + std::to_string(glimpseH) + ", glimpseW=" + std::to_string(glimpseW);
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "input and size", dimsMsg.c_str(),
+                                                  "all dimensions must be in [0, 2147483647]");
+        return ge::GRAPH_FAILED;
+    }
 
     info.batchSize = static_cast<int32_t>(batchSize);
     info.inputH = static_cast<int32_t>(inputH);
