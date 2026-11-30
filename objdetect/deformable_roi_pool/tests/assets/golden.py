@@ -284,13 +284,14 @@ class DeformableRoiPoolKernelSpec:
             )
             return [result.to(dtype=self.output_dtype)]
 
-    third_party = {"mmcv": ThirdPartyImpl}
+    # 注册名说明：TTK 的 XPU provider 解析按 "torch" 过滤（spec=["mmcv"] 会报
+    # "XPU resolve failed: no provider after filter"），因此三方实现以 "torch"
+    # 名义注册，内部仍调用 MMCV 的 deform_roi_pool 作为竞品标杆。
+    third_party = {"torch": ThirdPartyImpl}
 
-    # 比较标准说明：cross_check 需要第三方 MMCV（CUDA）参考并要求可用的 XPU/GPU endpoint。
-    # 目标验证环境为 Ascend NPU、无 mmcv 且无 XPU provider，cross_check 只能得到 GOLDEN_FAILURE，
-    # 无法建立任何数值结论。因此声明 TTK 官方标准 mix_tolerance（仅需本交付 CPU golden）完成数值比较；
-    # third_party 继续交付并在具备 GPU/XPU 环境时可切回 cross_check。
+    # 比较标准说明：远端已安装 mmcv 且具备可用 endpoint，按 TTK 官方标准
+    # cross_check 与第三方参考完成数值交叉比对（L1 为三比值通用预设档）。
     tolerance = {
-        "float16": {"standard": "mix_tolerance"},
-        "float32": {"standard": "mix_tolerance"},
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L1"},
     }
