@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include "infershape_case_executor.h"
 #include "any_value.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 namespace {
 
@@ -51,7 +52,17 @@ TEST(Dilation2DBackpropInputAttrNarrowing, large_positive_stride_must_not_wrap_t
     // A positive stride of 2^32+1 is accepted by the int64 source check. With 64-bit arithmetic,
     // VALID output is 1x1, so out_backprop=3x3 must be rejected.
     auto context = MakeBaseCase({1, 4294967297LL, 4294967297LL, 1}, {1, 1, 1, 1}, {0, 0, 0, 0}, "VALID", 3, 3);
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    errorManager.GenWorkStreamIdDefault();
+    (void)errorManager.GetRawErrorMessages();
     ExecuteTestCase(context, ge::GRAPH_FAILED);
+    const auto errors = errorManager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0010");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "out_backprop, x");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_shapes"), "[1, 3, 3, 1], [1, 4, 4, 1]");
+    EXPECT_NE(errors[0].args_map.at("reason").find("outputH (1)"), std::string::npos);
 }
 
 TEST(Dilation2DBackpropInputAttrNarrowing, large_positive_pad_must_not_wrap_to_one)

@@ -12,6 +12,7 @@
 #include <iostream>
 
 #include "any_value.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "image/dilation2_d_backprop_input/op_kernel/arch35/dilation2_d_backprop_input_tiling_data.h"
 #include "tiling_case_executor.h"
 
@@ -72,13 +73,40 @@ TEST(Dilation2DBackpropInputAttrNarrowingTiling, valid_control)
     EXPECT_TRUE(ExecuteTiling(context, info));
 }
 
+TEST(Dilation2DBackpropInputAttrNarrowingTiling, reports_incorrect_strides_size_once)
+{
+    TilingInfo info;
+    auto context = MakeBaseCase({1, 1, 1}, {1, 1, 1, 1}, {0, 0, 0, 0}, "VALID", 3, 3);
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    errorManager.GenWorkStreamIdDefault();
+    (void)errorManager.GetRawErrorMessages();
+    EXPECT_FALSE(ExecuteTiling(context, info));
+    const auto errors = errorManager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0025");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "strides");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_size"), "3");
+    EXPECT_EQ(errors[0].args_map.at("correct_size"), "4");
+}
+
 TEST(Dilation2DBackpropInputAttrNarrowingTiling, large_positive_stride_must_be_rejected_or_preserved)
 {
     Dilation2DBackpropInputTilingData data;
     auto context = MakeBaseCase({1, kTooLarge, kTooLarge, 1}, {1, 1, 1, 1}, {0, 0, 0, 0}, "VALID", 3, 3);
     // The full 64-bit stride produces a 1x1 output, so the 3x3 out_backprop shape must be rejected.
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    errorManager.GenWorkStreamIdDefault();
+    (void)errorManager.GetRawErrorMessages();
     const bool accepted = RunTiling(context, data);
     EXPECT_FALSE(accepted);
+    const auto errors = errorManager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0010");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "out_backprop, x");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_shapes"), "[1, 3, 3, 1], [1, 4, 4, 1]");
+    EXPECT_NE(errors[0].args_map.at("reason").find("outputH (1)"), std::string::npos);
 }
 
 TEST(Dilation2DBackpropInputAttrNarrowingTiling, large_positive_rate_must_be_rejected_or_preserved)
