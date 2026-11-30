@@ -270,6 +270,14 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::CheckAxesValid()
         lenC_ = yShape_.GetDim(C_DIM_IDX_NHWC);
     }
 
+    if (lenC_ <= 0) {
+        std::string reasonMsg = "The C-dimension of y must be greater than zero, where C is inferred from the 4D shape "
+                                "of output y based on its format: axis 1 for NCHW, or axis 3 for NHWC";
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName_.c_str(), "y", Ops::Base::ToString(yShape_).c_str(),
+                                              reasonMsg.c_str());
+        return ge::GRAPH_FAILED;
+    }
+
     if (lenSrcH_ <= 0 || lenSrcW_ <= 0 || lenDesH_ <= 0 || lenDesW_ <= 0) {
         std::string shapeMsg = Ops::Base::ToString(gradsShape_) + " and " + Ops::Base::ToString(yShape_);
         std::string reasonMsg = "The H-dimension and W-dimension of grads and y must be greater than 0, "
