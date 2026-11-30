@@ -17,6 +17,7 @@
 #include "tiling/tiling_api.h"
 #include "log/log.h"
 #include "tiling/platform/platform_ascendc.h"
+#include "op_host/tiling_util.h"
 #include "upsample_trilinear3d_backward_tiling.h"
 #include "op_api/error_report_util.h"
 
@@ -463,6 +464,10 @@ inline auto UpsampleTrilinear3dBackwardTiling::CeilA2B(T1 a, T2 b) const -> T1
 
 static ge::graphStatus Tiling4UpsampleTrilinear(gert::TilingContext* context)
 {
+    if (Ops::Cv::OpTiling::IsRegbaseSocVersion(context)) {
+        OP_LOGI(context->GetNodeName(), "Enter Tiling4UpsampleTrilinear3dBackwardRegbase");
+        return Tiling4UpsampleTrilinear3dBackwardRegbase(context);
+    }
     UpsampleTrilinear3dBackwardTiling tilingObject(context);
     context->SetScheduleMode(SCHEDULE_MODE);
     return tilingObject.RunBigKernelTiling();

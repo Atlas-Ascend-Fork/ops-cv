@@ -15,6 +15,7 @@
 #ifndef UPSAMPLE_TRILINEAR3D_BACKWARD_TILING_DEF_H
 #define UPSAMPLE_TRILINEAR3D_BACKWARD_TILING_DEF_H
 
+#include "register/op_impl_registry.h"
 #include "register/tilingdata_base.h"
 #include "tiling/tiling_api.h"
 
@@ -56,6 +57,8 @@ TILING_DATA_FIELD_DEF_STRUCT(TCubeTiling, matmulTilingD);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(UpsampleTrilinear3dBackward, UpsampleTrilinear3dBackwardTilingData)
+
+ge::graphStatus Tiling4UpsampleTrilinear3dBackwardRegbase(gert::TilingContext* context);
 } // namespace optiling
 
 #endif // UPSAMPLE_TRILINEAR3D_BACKWARD_TILING_DEF_H

@@ -4,7 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
-|  <term>Ascend 950PR&950DT系列产品</term>   |     ×    |
+|  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
@@ -165,7 +165,7 @@
       <td>-</td>
     </tr>
     <tr>
-      <td>y</td>
+      <td>grad_input</td>
       <td>输出</td>
       <td>表示反向计算的输出张量，对应公式中的`gradInput`。数据类型和数据格式与入参`grad_output`的数据类型和数据格式保持一致；shape由`input_size`指定。</td>
       <td>FLOAT32、FLOAT16、DOUBLE</td>

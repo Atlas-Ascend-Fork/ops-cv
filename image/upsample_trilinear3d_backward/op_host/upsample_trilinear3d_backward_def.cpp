@@ -16,6 +16,8 @@
 #include "register/op_def_registry.h"
 
 namespace ops {
+static const std::vector<ge::DataType> gradDtype = {ge::DT_BF16, ge::DT_FLOAT16, ge::DT_FLOAT};
+static const std::vector<ge::Format> gradFormat = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
 class UpsampleTrilinear3dBackward : public OpDef {
 public:
     explicit UpsampleTrilinear3dBackward(const char* name) : OpDef(name)
@@ -41,6 +43,23 @@ public:
 
         this->AICore().AddConfig("ascend910b");
         this->AICore().AddConfig("ascend910_93");
+
+        OpAICoreConfig regbaseConfig;
+        regbaseConfig.Input("grad_output")
+            .ParamType(REQUIRED)
+            .DataType(gradDtype)
+            .Format(gradFormat)
+            .UnknownShapeFormat(gradFormat);
+        regbaseConfig.Output("grad_input")
+            .ParamType(REQUIRED)
+            .DataType(gradDtype)
+            .Format(gradFormat)
+            .UnknownShapeFormat(gradFormat);
+        regbaseConfig.DynamicCompileStaticFlag(true)
+            .DynamicRankSupportFlag(true)
+            .DynamicShapeSupportFlag(true)
+            .ExtendCfgInfo("opFile.value", "upsample_trilinear3d_backward_apt");
+        this->AICore().AddConfig("ascend950", regbaseConfig);
     }
 };
 

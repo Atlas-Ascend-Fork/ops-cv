@@ -20,6 +20,7 @@
 #include "opdev/platform.h"
 #include "opdev/op_log.h"
 #include "aclnn_kernels/cast.h"
+#include "op_api/aclnn_check.h"
 
 using namespace op;
 
@@ -79,6 +80,21 @@ const aclTensor* UpsampleTrilinear3dGradNcdhw(const aclTensor* gradOut, const ac
 
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     auto dataType = gradOut->GetDataType();
+    if (IsRegBase(curArch) && CheckType(gradOut->GetDataType(), AICORE_DTYPE_SUPPORT_LIST) &&
+        CheckScalesGrad(scaleW, scaleH, scaleD)) {
+        // ascend950 regbase 路径：SIMT kernel，原生 dtype，无需 cast
+        const aclTensor* out = executor->AllocTensor(outShape, dataType, gradOut->GetStorageFormat());
+        CHECK_RET(out != nullptr, nullptr);
+        auto ret = ADD_TO_LAUNCHER_LIST_AICORE(
+            UpsampleTrilinear3dBackward, OP_INPUT(gradOut), OP_OUTPUT(out),
+            OP_ATTR(outputSize, inputSize, alignCorners, scales_d, scales_h, scales_w));
+        OP_CHECK(ret == ACLNN_SUCCESS,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "UpsampleTrilinear3dBackwardRegBase ADD_TO_LAUNCHER_LIST_AICORE failed; "
+                                        "propagate the first error reported by the failing stage."),
+                 return nullptr);
+        return out;
+    }
     if ((curArch == NpuArch::DAV_2201) && CheckType(gradOut->GetDataType(), AICORE_DTYPE_SUPPORT_LIST) &&
         CheckScalesGrad(scaleW, scaleH, scaleD)) {
         if (op::DataType::DT_FLOAT16 == dataType || op::DataType::DT_BF16 == dataType) {

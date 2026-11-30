@@ -6,7 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Supported  |
 |:-------------------------|:----------:|
-|  <term>Ascend 950PR&950DT products</term>   |     ×    |
+|  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
@@ -167,7 +167,7 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
     <tr>
-      <td>y</td>
+      <td>grad_input</td>
       <td>Output</td>
       <td>Represents the output tensor of the backward computation, corresponding to `gradInput` in the formula. The data type and data format are the same as the data type and data format of the input parameter `grad_output`; the shape is specified by `input_size`.</td>
       <td>FLOAT32, FLOAT16, DOUBLE</td>
