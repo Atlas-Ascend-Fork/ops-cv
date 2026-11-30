@@ -262,3 +262,60 @@ TEST_F(l2_upsample_bicubic2d_aa_grad_test, l2_upsample_bicubic2d_aa_grad_test_nd
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// inputsize N value 0
+TEST_F(l2_upsample_bicubic2d_aa_grad_test, l2_upsample_bicubic2d_aa_grad_test_inputsize_n_value_0)
+{
+    auto gradOutput_desc = TensorDesc({1, 1, 5, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto out_desc = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{5, 5});
+    auto input_size_desc = IntArrayDesc(vector<int64_t>{0, 1, 3, 3});
+    bool align_corners = false;
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+
+    auto ut = OP_API_UT(aclnnUpsampleBicubic2dAAGrad,
+                        INPUT(gradOutput_desc, output_size_desc, input_size_desc, align_corners, scales_h, scales_w),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// inputsize C value 0
+TEST_F(l2_upsample_bicubic2d_aa_grad_test, l2_upsample_bicubic2d_aa_grad_test_inputsize_c_value_0)
+{
+    auto gradOutput_desc = TensorDesc({1, 1, 5, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto out_desc = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{5, 5});
+    auto input_size_desc = IntArrayDesc(vector<int64_t>{1, 0, 3, 3});
+    bool align_corners = false;
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+
+    auto ut = OP_API_UT(aclnnUpsampleBicubic2dAAGrad,
+                        INPUT(gradOutput_desc, output_size_desc, input_size_desc, align_corners, scales_h, scales_w),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// inputsize N negative
+TEST_F(l2_upsample_bicubic2d_aa_grad_test, l2_upsample_bicubic2d_aa_grad_test_inputsize_n_negative)
+{
+    auto gradOutput_desc = TensorDesc({1, 1, 5, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto out_desc = TensorDesc({1, 1, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{5, 5});
+    auto input_size_desc = IntArrayDesc(vector<int64_t>{-1, 1, 3, 3});
+    bool align_corners = false;
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+
+    auto ut = OP_API_UT(aclnnUpsampleBicubic2dAAGrad,
+                        INPUT(gradOutput_desc, output_size_desc, input_size_desc, align_corners, scales_h, scales_w),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

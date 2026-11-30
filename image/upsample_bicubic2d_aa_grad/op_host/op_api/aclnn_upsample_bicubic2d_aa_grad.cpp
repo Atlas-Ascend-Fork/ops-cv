@@ -160,13 +160,13 @@ static bool CheckInputElement(const aclTensor* gradOutput, const aclIntArray* in
     outH = gradOutputShape.GetDim(DIM_TWO);
     outW = gradOutputShape.GetDim(DIM_THREE);
 
-    OP_CHECK(outN > 0 && inputH > 0 && inputW > 0 && outC > 0 && outH > 0 && outW > 0,
+    OP_CHECK(outN > 0 && outC > 0 && outH > 0 && outW > 0 && inputN > 0 && inputC > 0 && inputH > 0 && inputW > 0,
              OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                  "aclnnUpsampleBicubic2dAAGrad", "gradOutput,inputSize",
                  (std::string(op::ToString(gradOutputShape).GetString()) + "," + std::to_string(inputN) + "," +
                   std::to_string(inputC) + "," + std::to_string(inputH) + "," + std::to_string(inputW))
                      .c_str(),
-                 "gradOutput N,C,H,W and inputSize H,W must be positive"),
+                 "gradOutput N,C,H,W and inputSize N,C,H,W must be positive"),
              return false);
     OP_CHECK(
         (gradOutput->GetStorageFormat() == op::Format::FORMAT_ND ||

@@ -268,7 +268,7 @@ aclnnStatus aclnnUpsampleBicubic2dAAGrad(
       <td>gradOutput的shape不是4维。</td>
     </tr>
     <tr>
-      <td>inputSize的H维或W维的取值小于1。</td>
+      <td>inputSize的任一维取值小于1。</td>
     </tr>
     <tr>
       <td>inputSize的size不为4。</td>
