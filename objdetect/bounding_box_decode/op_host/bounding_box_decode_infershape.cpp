@@ -17,6 +17,7 @@
 #include "error_report_util.h"
 #include "graph/types.h"
 #include "log/log.h"
+#include "op_common/op_host/util/shape_util.h"
 
 using namespace ge;
 
@@ -24,9 +25,37 @@ namespace ops {
 
 namespace {
 
-bool IsUnknownRank(const gert::Shape* shape)
+constexpr int64_t BBD_IDX_ROIS = 0;
+constexpr int64_t BBD_IDX_DELTAS = 1;
+constexpr int64_t BBD_IDX_OUT = 0;
+constexpr size_t BBD_N_DIM_IDX = 0;
+constexpr size_t BBD_RANK = 2;
+constexpr size_t BBD_LAST_DIM_IDX = 1;
+constexpr int64_t BBD_BOX_COORD_NUM = 4;
+
+// Validate one box input (rank == 2, last dim == 4) only when statically known:
+// an unknown-rank ([-2]) input skips the whole check and an UNKNOWN_DIM (-1)
+// dim skips its own check, preserving the dynamic shape/rank contract declared
+// in def.cpp; the runtime tiling PreCheck re-validates with resolved shapes.
+// Same pattern as CheckBoxShape in bounding_box_encode_infershape.cpp.
+ge::graphStatus CheckBoxShape(gert::InferShapeContext* context, const gert::Shape& shape, const char* name)
 {
-    return shape != nullptr && shape->GetDimNum() == 1 && shape->GetDim(0) == ge::UNKNOWN_DIM_NUM;
+    if (Ops::Base::IsUnknownRank(shape)) {
+        return GRAPH_SUCCESS;
+    }
+    if (shape.GetDimNum() != BBD_RANK) {
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), name,
+                                                  std::to_string(shape.GetDimNum()).c_str(),
+                                                  "the rank of rois and deltas must be 2");
+        return GRAPH_FAILED;
+    }
+    const int64_t lastDim = shape.GetDim(BBD_LAST_DIM_IDX);
+    if (lastDim != ge::UNKNOWN_DIM && lastDim != BBD_BOX_COORD_NUM) {
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), name, std::to_string(lastDim).c_str(),
+                                                  "the last dimension of rois and deltas must be 4");
+        return GRAPH_FAILED;
+    }
+    return GRAPH_SUCCESS;
 }
 
 } // namespace
@@ -34,16 +63,18 @@ bool IsUnknownRank(const gert::Shape* shape)
 /**
  * InferShapeForBoundingBoxDecode: GE shape inference callback.
  *
- * boxes.shape = anchor_box.shape (identity).  Validates that both inputs are
- * non-null, rank == 2, last dim == 4, and the two input shapes are equal
- * (DESIGN §3.1).  Empty tensor (N==0) is supported — the identity copy
- * propagates (0, 4) to the output.
+ * boxes.shape = anchor_box.shape (identity).  Each input is validated
+ * independently when statically known (rank == 2, last dim == 4), and the two
+ * input shapes are compared on known dims only (DESIGN §3.1).  Unknown-rank
+ * ([-2]) and UNKNOWN_DIM (-1) states are tolerated per the dynamic shape/rank
+ * contract and re-validated by the runtime tiling PreCheck.  Empty tensor
+ * (N==0) is supported — the identity copy propagates (0, 4) to the output.
  */
 ge::graphStatus InferShapeForBoundingBoxDecode(gert::InferShapeContext* context)
 {
-    const gert::Shape* anchorShape = context->GetInputShape(0);
-    const gert::Shape* deltasShape = context->GetInputShape(1);
-    gert::Shape* boxesShape = context->GetOutputShape(0);
+    const gert::Shape* anchorShape = context->GetInputShape(BBD_IDX_ROIS);
+    const gert::Shape* deltasShape = context->GetInputShape(BBD_IDX_DELTAS);
+    gert::Shape* boxesShape = context->GetOutputShape(BBD_IDX_OUT);
     if (anchorShape == nullptr || deltasShape == nullptr || boxesShape == nullptr) {
         error_report::ReportInferShapeStageError(
             context->GetNodeName(),
@@ -51,42 +82,28 @@ ge::graphStatus InferShapeForBoundingBoxDecode(gert::InferShapeContext* context)
         return GRAPH_FAILED;
     }
 
-    if (IsUnknownRank(anchorShape) || IsUnknownRank(deltasShape)) {
-        boxesShape->SetDimNum(1);
-        boxesShape->SetDim(0, ge::UNKNOWN_DIM_NUM);
-        return GRAPH_SUCCESS;
-    }
-
-    const size_t rank = anchorShape->GetDimNum();
-    if (rank != 2 || deltasShape->GetDimNum() != 2) {
-        const std::string rankMsg = std::to_string(rank) + " and " + std::to_string(deltasShape->GetDimNum());
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "rois and deltas", rankMsg.c_str(),
-                                                  "the rank of rois and deltas must be 2");
+    if (CheckBoxShape(context, *anchorShape, "rois") != GRAPH_SUCCESS) {
         return GRAPH_FAILED;
     }
-    if (anchorShape->GetDim(1) != 4 || deltasShape->GetDim(1) != 4) {
-        const std::string lastDimMsg = std::to_string(anchorShape->GetDim(1)) + " and " +
-                                       std::to_string(deltasShape->GetDim(1));
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "rois and deltas", lastDimMsg.c_str(),
-                                                  "the last dimension of rois and deltas must be 4");
+    if (CheckBoxShape(context, *deltasShape, "deltas") != GRAPH_SUCCESS) {
         return GRAPH_FAILED;
     }
 
-    // Validate anchor_box.shape == deltas.shape (no broadcast, DESIGN §3.1)
-    const int64_t anchorN = anchorShape->GetDim(0);
-    const int64_t deltasN = deltasShape->GetDim(0);
-    if (anchorN != deltasN && anchorN != ge::UNKNOWN_DIM && deltasN != ge::UNKNOWN_DIM) {
-        const std::string nMsg = std::to_string(anchorN) + " and " + std::to_string(deltasN);
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "rois and deltas", nMsg.c_str(),
-                                                  "the first dimension (N) of rois and deltas must be the same");
-        return GRAPH_FAILED;
+    // Validate anchor_box.shape == deltas.shape (no broadcast, DESIGN §3.1);
+    // compare only when both ranks are known, and skip UNKNOWN_DIM dims.
+    if (!Ops::Base::IsUnknownRank(*anchorShape) && !Ops::Base::IsUnknownRank(*deltasShape)) {
+        const int64_t anchorN = anchorShape->GetDim(BBD_N_DIM_IDX);
+        const int64_t deltasN = deltasShape->GetDim(BBD_N_DIM_IDX);
+        if (anchorN != deltasN && anchorN != ge::UNKNOWN_DIM && deltasN != ge::UNKNOWN_DIM) {
+            const std::string nMsg = std::to_string(anchorN) + " and " + std::to_string(deltasN);
+            OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "rois and deltas", nMsg.c_str(),
+                                                      "the first dimension (N) of rois and deltas must be the same");
+            return GRAPH_FAILED;
+        }
     }
 
-    // boxes.shape = anchor_box.shape (identity copy)
-    boxesShape->SetDimNum(rank);
-    for (size_t i = 0; i < rank; ++i) {
-        boxesShape->SetDim(i, anchorShape->GetDim(i));
-    }
+    // boxes.shape = anchor_box.shape (identity copy; propagates -1 dims and [-2] unknown rank as-is)
+    *boxesShape = *anchorShape;
     return GRAPH_SUCCESS;
 }
 
