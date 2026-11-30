@@ -245,7 +245,7 @@ aclnnStatus aclnnGridSampler3DBackward(
       <td>input（aclTensor*）</td>
       <td>输入</td>
       <td>表示反向传播的输入张量，对应公式描述中的`input`。</td>
-      <td><ul><li>支持空Tensor。</li><li>当数据类型为DOUBLE时，数据格式不支持NDHWC。</li><li>`input`和`gradOutput`的N轴和C轴的值保持一致，且`input`的D、H、W值不可为0。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>当数据类型为DOUBLE时，数据格式不支持NDHWC。</li><li>当数据格式为NDHWC时，C轴取值不可超过2048。</li><li>`input`和`gradOutput`的N轴和C轴的值保持一致，且`input`的D、H、W值不可为0。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE</td>
       <td>NCDHW、NDHWC</td>
       <td>5</td>
@@ -375,8 +375,8 @@ aclnnStatus aclnnGridSampler3DBackward(
       <td>传入的gradOutput、input、grid、inputGrad或gridGrad是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>gradOutput、input、grid、inputGrad或gridGrad的数据类型不在支持的范围之内或数据类型不一致。</td>
     </tr>
     <tr>
@@ -384,6 +384,9 @@ aclnnStatus aclnnGridSampler3DBackward(
     </tr>
     <tr>
       <td>gradOutput、input、grid、inputGrad、gridGrad的维度关系不匹配。</td>
+    </tr>
+    <tr>
+      <td>input的数据格式为NDHWC，且C轴取值大于2048。</td>
     </tr>
   </tbody></table>
 

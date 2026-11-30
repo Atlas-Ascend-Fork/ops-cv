@@ -372,6 +372,17 @@ aclnnStatus aclnnGridSampler3DBackwardGetWorkspaceSize(const aclTensor* gradOutp
         return ACLNN_SUCCESS;
     }
 
+    // NDHWC 且 C > 2048时调用AICPU，AICPU不支持NDHWC，进行拦截
+    auto channel = input->GetStorageFormat() == op::Format::FORMAT_NDHWC ? input->GetViewShape().GetDim(FIFTH_DIM) :
+                                                                           input->GetViewShape().GetDim(SECOND_DIM);
+    OP_CHECK(!(input->GetStorageFormat() == op::Format::FORMAT_NDHWC && channel > AICORE_CHANNEL_LIMIT),
+             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                 "aclnnGridSampler3DBackward", "input format and shape",
+                 (std::string("NDHWC, ") + std::string(op::ToString(input->GetViewShape()).GetString())).c_str(),
+                 "channel of NDHWC input exceeds the AICore limit 2048, and the AICPU kernel does not support "
+                 "NDHWC layout"),
+             return ACLNN_ERR_PARAM_INVALID);
+
     // 固定写法，将输入gradOutput转换成连续的tensor
     auto gradOutputContiguous = l0op::Contiguous(gradOutput, uniqueExecutor.get());
     CHECK_RET(gradOutputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
@@ -384,8 +395,6 @@ aclnnStatus aclnnGridSampler3DBackwardGetWorkspaceSize(const aclTensor* gradOutp
     auto gridContiguous = l0op::Contiguous(grid, uniqueExecutor.get());
     CHECK_RET(gridContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    auto channel = input->GetStorageFormat() == op::Format::FORMAT_NDHWC ? input->GetViewShape().GetDim(FIFTH_DIM) :
-                                                                           input->GetViewShape().GetDim(SECOND_DIM);
     bool needTranspose = CheckTranspose(input, channel);
 
     // 进行计算

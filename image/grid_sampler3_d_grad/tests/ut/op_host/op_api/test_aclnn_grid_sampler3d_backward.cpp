@@ -566,3 +566,20 @@ TEST_F(l2_grid_sampler3d_backward_test, input_nchw_should_be_rejected)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// NDHWC 输入会在设备侧抛 AICPU 异常(507018)，应在 host 侧返回 161002
+TEST_F(l2_grid_sampler3d_backward_test, ndhwc_channel_overflow_should_be_rejected)
+{
+    auto gradOutputDesc = TensorDesc({1, 2, 2, 2, 4096}, ACL_FLOAT, ACL_FORMAT_NDHWC);
+    auto inputDesc = TensorDesc({1, 3, 3, 3, 4096}, ACL_FLOAT, ACL_FORMAT_NDHWC);
+    auto gridDesc = TensorDesc({1, 2, 2, 2, 3}, ACL_FLOAT, ACL_FORMAT_NDHWC).ValueRange(-1, 1);
+    auto inputGradDesc = TensorDesc({1, 3, 3, 3, 4096}, ACL_FLOAT, ACL_FORMAT_NDHWC);
+    auto gridGradDesc = TensorDesc({1, 2, 2, 2, 3}, ACL_FLOAT, ACL_FORMAT_NDHWC);
+    auto outputMaskDesc = BoolArrayDesc(vector<bool>{true, true});
+    auto ut = OP_API_UT(aclnnGridSampler3DBackward,
+                        INPUT(gradOutputDesc, inputDesc, gridDesc, 0, 0, false, outputMaskDesc),
+                        OUTPUT(inputGradDesc, gridGradDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
