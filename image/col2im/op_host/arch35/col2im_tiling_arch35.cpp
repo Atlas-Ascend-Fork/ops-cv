@@ -119,50 +119,72 @@ ge::graphStatus Col2imTiling::SetAttrParams()
 
     const auto kernelSizePtr = attrs->GetAttrPointer<gert::ContinuousVector>(ATTR_0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, kernelSizePtr);
-    OP_CHECK_IF(kernelSizePtr->GetSize() != DIM_NUM_2D, OP_LOGE(context_, "The dim of kernelSize should be 2."),
+    OP_CHECK_IF(kernelSizePtr->GetSize() != DIM_NUM_2D,
+                OP_LOGE_FOR_INVALID_LISTSIZE(context_->GetNodeName(), "kernel_size",
+                                             std::to_string(kernelSizePtr->GetSize()).c_str(), "2"),
                 return ge::GRAPH_FAILED);
     kernelSizeH_ = static_cast<int64_t>(
         (reinterpret_cast<const int64_t*>(kernelSizePtr->GetData()))[FIRST_IDX_IN_VECTOR]);
     kernelSizeW_ = static_cast<int64_t>(
         (reinterpret_cast<const int64_t*>(kernelSizePtr->GetData()))[SECOND_IDX_IN_VECTOR]);
     OP_CHECK_IF(kernelSizeH_ <= 0,
-                OP_LOGE(context_, "kernelSizeH must be greater than 0, but this is %ld.", kernelSizeH_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "kernel_size[0]",
+                                                      std::to_string(kernelSizeH_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(kernelSizeW_ <= 0,
-                OP_LOGE(context_, "kernelSizeW must be greater than 0, but this is %ld.", kernelSizeW_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "kernel_size[1]",
+                                                      std::to_string(kernelSizeW_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
 
     const auto dilationPtr = attrs->GetAttrPointer<gert::ContinuousVector>(ATTR_1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, dilationPtr);
-    OP_CHECK_IF(dilationPtr->GetSize() != DIM_NUM_2D, OP_LOGE(context_, "The dim of dilation should be 2."),
+    OP_CHECK_IF(dilationPtr->GetSize() != DIM_NUM_2D,
+                OP_LOGE_FOR_INVALID_LISTSIZE(context_->GetNodeName(), "dilation",
+                                             std::to_string(dilationPtr->GetSize()).c_str(), "2"),
                 return ge::GRAPH_FAILED);
     dilationH_ = static_cast<int64_t>((reinterpret_cast<const int64_t*>(dilationPtr->GetData()))[FIRST_IDX_IN_VECTOR]);
     dilationW_ = static_cast<int64_t>((reinterpret_cast<const int64_t*>(dilationPtr->GetData()))[SECOND_IDX_IN_VECTOR]);
-    OP_CHECK_IF(dilationH_ <= 0, OP_LOGE(context_, "dilationH must be greater than 0, but this is %ld.", dilationH_),
+    OP_CHECK_IF(dilationH_ <= 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dilation[0]",
+                                                      std::to_string(dilationH_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(dilationW_ <= 0, OP_LOGE(context_, "dilationW must be greater than 0, but this is %ld.", dilationW_),
+    OP_CHECK_IF(dilationW_ <= 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dilation[1]",
+                                                      std::to_string(dilationW_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
     const auto paddingPtr = attrs->GetAttrPointer<gert::ContinuousVector>(ATTR_2);
     OP_CHECK_NULL_WITH_CONTEXT(context_, paddingPtr);
-    OP_CHECK_IF(paddingPtr->GetSize() != DIM_NUM_2D, OP_LOGE(context_, "The dim of padding should be 2."),
+    OP_CHECK_IF(paddingPtr->GetSize() != DIM_NUM_2D,
+                OP_LOGE_FOR_INVALID_LISTSIZE(context_->GetNodeName(), "padding",
+                                             std::to_string(paddingPtr->GetSize()).c_str(), "2"),
                 return ge::GRAPH_FAILED);
     paddingH_ = static_cast<int64_t>((reinterpret_cast<const int64_t*>(paddingPtr->GetData()))[FIRST_IDX_IN_VECTOR]);
     paddingW_ = static_cast<int64_t>((reinterpret_cast<const int64_t*>(paddingPtr->GetData()))[SECOND_IDX_IN_VECTOR]);
-    OP_CHECK_IF(paddingH_ < 0,
-                OP_LOGE(context_, "paddingH must be greater or equal than 0, but this is %ld.", paddingH_),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(paddingW_ < 0,
-                OP_LOGE(context_, "paddingW must be greater than or equal to 0, but got %ld.", paddingW_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        paddingH_ < 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "padding[0]", std::to_string(paddingH_).c_str(),
+                                              "must be greater than or equal to 0"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        paddingW_ < 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "padding[1]", std::to_string(paddingW_).c_str(),
+                                              "must be greater than or equal to 0"),
+        return ge::GRAPH_FAILED);
     const auto stridePtr = attrs->GetAttrPointer<gert::ContinuousVector>(ATTR_3);
     OP_CHECK_NULL_WITH_CONTEXT(context_, stridePtr);
-    OP_CHECK_IF(stridePtr->GetSize() != DIM_NUM_2D, OP_LOGE(context_, "The dim of stride should be 2."),
+    OP_CHECK_IF(stridePtr->GetSize() != DIM_NUM_2D,
+                OP_LOGE_FOR_INVALID_LISTSIZE(context_->GetNodeName(), "stride",
+                                             std::to_string(stridePtr->GetSize()).c_str(), "2"),
                 return ge::GRAPH_FAILED);
     strideH_ = static_cast<int64_t>((reinterpret_cast<const int64_t*>(stridePtr->GetData()))[FIRST_IDX_IN_VECTOR]);
     strideW_ = static_cast<int64_t>((reinterpret_cast<const int64_t*>(stridePtr->GetData()))[SECOND_IDX_IN_VECTOR]);
-    OP_CHECK_IF(strideH_ <= 0, OP_LOGE(context_, "strideH must be greater than 0, but this is %ld.", strideH_),
+    OP_CHECK_IF(strideH_ <= 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "stride[0]",
+                                                      std::to_string(strideH_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(strideW_ <= 0, OP_LOGE(context_, "strideW must be greater than 0, but this is %ld.", strideW_),
+    OP_CHECK_IF(strideW_ <= 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "stride[1]",
+                                                      std::to_string(strideW_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -230,9 +252,10 @@ ge::graphStatus Col2imTiling::GetInputTensorInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, gradOut);
     auto& gradOutShape = gradOut->GetOriginShape();
     auto gradOutDimNum = gradOutShape.GetDimNum();
-    OP_CHECK_IF(gradOutDimNum != DIM_NUM_4D,
-                OP_LOGE(context_, "The dim num of gradOut should be 4, but got %ld.", gradOutDimNum),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        gradOutDimNum != DIM_NUM_4D,
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "grad_out", std::to_string(gradOutDimNum).c_str(), "4"),
+        return ge::GRAPH_FAILED);
 
     // 获取outputSize
     int64_t outputSizeArray[MAX_DIM_NUM] = {0};
@@ -243,27 +266,38 @@ ge::graphStatus Col2imTiling::GetInputTensorInfo()
         return ge::GRAPH_FAILED;
     }
     OP_CHECK_IF(outputSizeLength != 2,
-                OP_LOGE(context_, "outputSizeLength must be 2, but this is %ld.", outputSizeLength),
+                OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "output_size",
+                                              std::to_string(outputSizeLength).c_str(), "2"),
                 return ge::GRAPH_FAILED);
     outputSizeH_ = static_cast<int64_t>(outputSizeArray[FIRST_IDX_IN_VECTOR]);
     outputSizeW_ = static_cast<int64_t>(outputSizeArray[SECOND_IDX_IN_VECTOR]);
     OP_CHECK_IF(outputSizeH_ <= 0,
-                OP_LOGE(context_, "outputSizeH must be greater than 0, but this is %ld.", outputSizeH_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "output_size[0]",
+                                                      std::to_string(outputSizeH_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(outputSizeW_ <= 0,
-                OP_LOGE(context_, "outputSizeW must be greater than 0, but this is %ld.", outputSizeW_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "output_size[1]",
+                                                      std::to_string(outputSizeW_).c_str(), "must be greater than 0"),
                 return ge::GRAPH_FAILED);
 
     // 获取所需处理的数据量totalLength以及colH、colW
     totalLength_ = 1;
     totalLength_ *= outputSizeH_ * outputSizeW_;
     OP_CHECK_IF(totalLength_ > INT32_MAX,
-                OP_LOGE(context_, "outputSizeH*outputSizeW must be less than or equal to 2^31-1."),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "output_size",
+                    ("[" + std::to_string(outputSizeH_) + ", " + std::to_string(outputSizeW_) + "]").c_str(),
+                    "the product of output_size values must be less than or equal to 2147483647"),
                 return ge::GRAPH_FAILED);
     totalLength_ *= gradOutShape[N_DIM];
     totalLength_ *= gradOutShape[C_DIM];
     OP_CHECK_IF(totalLength_ > INT32_MAX,
-                OP_LOGE(context_, "N*C*outputSizeH*outputSizeW must be less than or equal to 2^31-1."),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context_->GetNodeName(), "grad_out, output_size",
+                    ("N=" + std::to_string(gradOutShape[N_DIM]) + ", C=" + std::to_string(gradOutShape[C_DIM]) +
+                     ", output_size=[" + std::to_string(outputSizeH_) + ", " + std::to_string(outputSizeW_) + "]")
+                        .c_str(),
+                    "N*C*output_size[0]*output_size[1] must be less than or equal to 2147483647"),
                 return ge::GRAPH_FAILED);
 
     colH_ = (outputSizeH_ + 2 * paddingH_ - dilationH_ * (kernelSizeH_ - 1) - 1) / strideH_ + 1;
@@ -273,7 +307,9 @@ ge::graphStatus Col2imTiling::GetInputTensorInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, gradOutDesc);
     gardInDType_ = gradOutDesc->GetDataType();
     OP_CHECK_IF(GetDataTypeKey(gardInDType_) == false,
-                OP_LOGE(context_, "The dtype of input gradOut must be in [float32, float16, bfloat16]."),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "grad_out",
+                                                      Ops::Base::ToString(gardInDType_).c_str(),
+                                                      "supported dtypes are float32, float16 and bfloat16"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;

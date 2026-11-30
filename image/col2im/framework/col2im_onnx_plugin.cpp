@@ -65,7 +65,10 @@ static Status ParseOnnxParamsCol2im(const ge::Operator& op_src, ge::Operator& op
     }
 
     if (kernel_size.empty() || dilation.empty() || padding.empty() || stride.empty()) {
-        OP_LOGE(GetOpName(op_dest).c_str(), "node must have attr kernel_size/dilation/padding/stride");
+        OP_LOGE_WITH_INVALID_INPUT(GetOpName(op_dest).c_str(), kernel_size.empty() ? "kernel_size" :
+                                                               dilation.empty()    ? "dilation" :
+                                                               padding.empty()     ? "padding" :
+                                                                                     "stride");
         return FAILED;
     }
     if (ChangeFormatFromOnnx(op_dest, 0, ge::FORMAT_NCHW, true) != SUCCESS ||

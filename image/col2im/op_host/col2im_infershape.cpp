@@ -43,14 +43,18 @@ static bool GetOutputSizeValue(const gert::InferShapeContext* context, const ger
     const int32_t* output_size_value = output_size_tensor->GetData<int32_t>();
     const size_t output_size_num = static_cast<size_t>(output_size_tensor->GetShapeSize());
     OP_CHECK_IF(output_size_num != 2,
-                OP_LOGE(context->GetNodeName(), "The length of output_size must be 2, but got %u.", output_size_num),
+                OP_LOGE_FOR_INVALID_SHAPESIZE(context->GetNodeName(), "output_size",
+                                              std::to_string(output_size_num).c_str(), "2"),
                 return false);
     OP_LOGD(context->GetNodeName(), "get output size length %u", output_size_num);
     output_size_info.output_size_h = static_cast<int64_t>(output_size_value[0]);
     output_size_info.output_size_w = static_cast<int64_t>(output_size_value[1]);
     OP_CHECK_IF(output_size_info.output_size_h <= 0 || output_size_info.output_size_w <= 0,
-                OP_LOGE(context->GetNodeName(), "The values of output_size must be greater than 0, but got [%ld, %ld].",
-                        output_size_info.output_size_h, output_size_info.output_size_w),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "output_size",
+                                                      ("[" + std::to_string(output_size_info.output_size_h) + ", " +
+                                                       std::to_string(output_size_info.output_size_w) + "]")
+                                                          .c_str(),
+                                                      "both values must be greater than 0"),
                 return false);
 
     return true;
@@ -89,16 +93,16 @@ static ge::graphStatus InferShape4Col2im(gert::InferShapeContext* context)
         return GRAPH_SUCCESS;
     }
 
-    OP_CHECK_IF(
-        output_size_shape->GetDimNum() != 1,
-        OP_LOGE(context->GetNodeName(), "output_size must be 1D, but got rank %zu.", output_size_shape->GetDimNum()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(output_size_shape->GetDimNum() != 1,
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "output_size",
+                                             std::to_string(output_size_shape->GetDimNum()).c_str(), "1"),
+                return ge::GRAPH_FAILED);
 
     auto x_shape_size = x_shape->GetDimNum();
-    OP_CHECK_IF((x_shape_size != 4),
-                OP_LOGE(context->GetNodeName(), "x's dim length should be 4, but got %s.",
-                        Ops::Base::ToString(*x_shape).c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (x_shape_size != 4),
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "grad_out", std::to_string(x_shape_size).c_str(), "4"),
+        return ge::GRAPH_FAILED);
     y_shape->SetDimNum(x_shape_size);
 
     OutputSizeInfo output_size_info;
