@@ -335,7 +335,7 @@ aclnnStatus aclnnGridSampler2DBackward(
       <td>interpolationMode（int64_t）</td>
       <td>输入</td>
       <td>表示插值模式，对应公式描述中的`interpolationMode`。</td>
-      <td>支持0：bilinear（双线性插值）、1：nearest（最邻近插值）、2：bicubic（双三次插值）三种模式。</td>
+      <td><ul><li>支持0：bilinear（双线性插值）、1：nearest（最邻近插值）、2：bicubic（双三次插值）三种模式。</li><li>当输入`gradOutput`的数据类型为DOUBLE时，不支持bicubic模式。</li><li>当输入`gradOutput`的C轴取值大于2048时，不支持bicubic模式。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -414,12 +414,6 @@ aclnnStatus aclnnGridSampler2DBackward(
   </tbody>
   </table>
 
-  <!-- npu="910" id7 -->
-  - <term>Atlas训练系列产品</term>：
-
-    参数`gradOutput`、`input`、`grid`、`inputGrad`、`gridGrad`的数据类型不支持BFLOAT16、DOUBLE。
-  <!-- end id7 -->
-
 - **返回值**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
@@ -445,8 +439,8 @@ aclnnStatus aclnnGridSampler2DBackward(
       <td>传入的gradOutput、input、grid、inputGrad、gridGrad是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
+      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="11">161002</td>
       <td>gradOutput、input、grid、inputGrad、gridGrad的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -454,6 +448,8 @@ aclnnStatus aclnnGridSampler2DBackward(
     </tr>
     <tr>
       <td>interpolationMode或paddingMode的值不在支持范围内。</td></tr>
+    <tr>
+      <td>interpolationMode的取值不满足约束。</td></tr>
     <tr>
       <td>input的第一个维度和grid、gradOutput的第一个维度值不相同。</td>
     </tr>
@@ -526,6 +522,10 @@ aclnnStatus aclnnGridSampler2DBackward(
   - aclnnGridSampler2DBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。确定性实现需同时满足如下条件：
     - 输入和输出的数据类型不为DOUBLE。
     - 输入和输出的C轴取值小于等于2048。
+
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：输入`interpolationMode`不支持bicubic模式。
+<!-- end id7 -->
 
 ## 调用示例
 

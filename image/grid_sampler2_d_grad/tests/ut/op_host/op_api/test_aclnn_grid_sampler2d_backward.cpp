@@ -991,3 +991,42 @@ TEST_F(l2_grid_sampler2d_backward_test, zero_channel_grid_grad_should_be_zeroed)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+// AICPU 兜底内核未实现 bicubic，凡最终落到 AICPU 的 bicubic 都必须在 host 侧拦截。
+// DOUBLE 在 AICore 侧未注册，必然走 AICPU。
+TEST_F(l2_grid_sampler2d_backward_test, double_bicubic_should_be_rejected)
+{
+    auto gradOutput = TensorDesc({1, 1, 3, 3}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto input = TensorDesc({1, 1, 5, 8}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto grid = TensorDesc({1, 3, 3, 2}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto inputGrad = TensorDesc({1, 1, 5, 8}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto gridGrad = TensorDesc({1, 3, 3, 2}, ACL_DOUBLE, ACL_FORMAT_ND);
+    bool alignCorners = false;
+    auto outputMask = BoolArrayDesc(vector<bool>{true, true});
+    auto ut = OP_API_UT(aclnnGridSampler2DBackward, INPUT(gradOutput, input, grid, 2, 0, alignCorners, outputMask),
+                        OUTPUT(inputGrad, gridGrad));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// channel 超过 AICore 转置上限(2048)时同样只能走 AICPU，bicubic 需一并拦截
+TEST_F(l2_grid_sampler2d_backward_test, overflow_channel_bicubic_should_be_rejected)
+{
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+    auto gradOutput = TensorDesc({1, 4096, 3, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input = TensorDesc({1, 4096, 5, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto grid = TensorDesc({1, 3, 3, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto inputGrad = TensorDesc({1, 4096, 5, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gridGrad = TensorDesc({1, 3, 3, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    bool alignCorners = false;
+    auto outputMask = BoolArrayDesc(vector<bool>{true, true});
+    auto ut = OP_API_UT(aclnnGridSampler2DBackward, INPUT(gradOutput, input, grid, 2, 0, alignCorners, outputMask),
+                        OUTPUT(inputGrad, gridGrad));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}

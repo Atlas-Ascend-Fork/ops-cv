@@ -57,6 +57,7 @@ static const int64_t OUTPUTMASK_MAX_SIZE = 2;
 static const int64_t REGBASE_MAX_CHANNEL_NUM = 32;
 static const int64_t REGBASE_BIG_CHANNEL_NUM = 128;
 static const int64_t BILINEAR = 0;
+static const int64_t BICUBIC = 2;
 static const int64_t BORDER = 1;
 static const int64_t REFLECTION = 2;
 
@@ -241,6 +242,31 @@ static bool CheckDtypeAndChannelCanTranspose(const aclTensor* input, int64_t pad
            channel <= MAX_CHANNEL_SIZE;
 }
 
+static bool IsAiCoreReachable(const aclTensor* input, int64_t paddingMode)
+{
+    if (CheckDtypeAndChannelCanTranspose(input, paddingMode)) {
+        return true;
+    }
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    return (curArch == Ops::Base::DAV_3510 || Is960SocVersion(curArch)) &&
+           input->GetDataType() != op::DataType::DT_DOUBLE;
+}
+
+static bool CheckInterpolationModeValid(const aclTensor* input, int64_t interpolationMode, int64_t paddingMode)
+{
+    if (interpolationMode == BICUBIC && !IsAiCoreReachable(input, paddingMode)) {
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            "aclnnGridSampler2DBackward", "interpolationMode and input dtype/shape",
+            (std::to_string(interpolationMode) + ", " + op::ToString(input->GetDataType()).GetString() + ", " +
+             op::ToString(input->GetViewShape()).GetString())
+                .c_str(),
+            "bicubic is not supported when the operator can only run on AICPU, which implements bilinear and "
+            "nearest only");
+        return false;
+    }
+    return true;
+}
+
 static aclnnStatus CheckParams(const aclTensor* gradOutput, const aclTensor* input, const aclTensor* grid,
                                int64_t interpolationMode, int64_t paddingMode, const aclTensor* inputGrad,
                                const aclTensor* gridGrad, const aclBoolArray* outputMask)
@@ -323,6 +349,11 @@ aclnnStatus aclnnGridSampler2DBackwardGetWorkspaceSize(const aclTensor* gradOutp
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }
+
+    // 空tensor与outputMask全false的场景已在上面短路返回、不会下发设备核，故该校验放在其后，
+    // 避免误拒本来不需要执行kernel的调用
+    auto interpRet = CheckInterpolationModeValid(input, interpolationMode, paddingMode);
+    CHECK_RET(interpRet, ACLNN_ERR_PARAM_INVALID);
 
     // 固定写法，将输入grid转换成连续的tensor
     auto gridContiguous = l0op::Contiguous(grid, uniqueExecutor.get());
