@@ -205,12 +205,9 @@ aclnnStatus aclnnRoiPoolingGradWithArgMax(
       <td>A null pointer is passed for gradOutput, rois, argmax, or gradInputRef.</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
-      <td>The data types of gradOutput, rois, argmax, and gradInputRef are not within the supported range.</td>
-    </tr>
-    <tr>
-      <td>gradOutput, argmax, and gradInputRef have the same data type.</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
+      <td>The data types of gradOutput, rois, argmax, and gradInputRef are not within the supported range (gradOutput, rois, and gradInputRef support FLOAT32 and FLOAT16; argmax supports INT32).</td>
     </tr>
     <tr>
       <td>The shape size of gradOutput, argmax, and gradInputRef is 4, and the shape size of rois is 2.</td>

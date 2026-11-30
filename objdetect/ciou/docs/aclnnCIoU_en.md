@@ -276,6 +276,8 @@ aclnnStatus aclnnCIoU(
 
 - Deterministic Computation:
   - aclnnCIoU defaults to a deterministic implementation.
+- Empty tensor handling:
+  - If any input is an empty tensor, success is returned directly (workspaceSize is 0).
 - If the input format is [x0, y0, x1, y1], (x0, y0) and (x1, y1) indicate the top-left and bottom-right corners of the bounding box, respectively, and must satisfy x1 > x0 and y1 > y0.
 - M and N must be consistent.
 - `isCross` currently supports only `false`.

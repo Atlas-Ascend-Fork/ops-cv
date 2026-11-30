@@ -266,6 +266,8 @@ aclnnStatus aclnnRoiAlignV2(
 
 - Deterministic computation:
   - aclnnRoiAlignV2 defaults to a deterministic implementation.
+- Empty tensor handling:
+  - If self or boxes is an empty tensor, out is filled with 0 and success is returned.
 - pooledHeight and pooledWidth must be less than or equal to INT32_MAX (2147483647).
 - samplingRatio: must satisfy `0 <= value <= 46340` (floor(sqrt(INT32_MAX))).
 
