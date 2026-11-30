@@ -265,12 +265,17 @@ function(merge_graph_headers)
   set(oneValueArgs TARGET OUT_DIR)
   cmake_parse_arguments(MGPROTO "" "${oneValueArgs}" "" ${ARGN})
   get_target_property(proto_headers ${OP_GRAPH_NAME}_proto_headers INTERFACE_SOURCES)
+  if(NOT proto_headers)
+    set(proto_headers "")
+  endif()
   set(proto_headers ${proto_headers} ${CMAKE_SOURCE_DIR}/common/inc/op_graph/op_cv_proto_extend.h)
   add_custom_command(
     OUTPUT ${MGPROTO_OUT_DIR}/ops_proto_cv.h
     COMMAND
       ${ASCEND_PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/util/merge_proto.py ${proto_headers} --output-file
       ${MGPROTO_OUT_DIR}/ops_proto_cv.h
+    DEPENDS ${proto_headers} ${CMAKE_SOURCE_DIR}/scripts/util/merge_proto.py
+    VERBATIM
   )
   add_custom_command(
     OUTPUT ${MGPROTO_OUT_DIR}/ops_proto_cv.cpp
@@ -648,8 +653,6 @@ function(gen_ops_info_and_python)
     TARGET ascendc_kernel_src_copy OP_LIST ${COMPILED_OPS} IMPL_DIR ${COMPILED_OP_DIRS} DST_DIR
     ${ASCEND_KERNEL_SRC_DST}
     )
-
-  merge_graph_headers(TARGET merge_ops_proto ALL OUT_DIR ${ASCEND_GRAPH_CONF_DST})
 
   set(ascendc_impl_gen_depends ascendc_kernel_src_copy opbuild_custom_gen_aclnn_all)
   foreach(compute_unit ${ASCEND_ALL_COMPUTE_UNIT})

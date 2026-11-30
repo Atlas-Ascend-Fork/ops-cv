@@ -342,7 +342,7 @@ function(gen_cust_proto_symbol)
     endif()
   endif()
 
-  if(NEED_MERGE_PROTO AND NOT NEED_LINK_ES)
+  if(NEED_MERGE_PROTO AND NOT TARGET merge_ops_proto_${PKG_NAME}_cust)
     merge_graph_headers(TARGET merge_ops_proto_${PKG_NAME}_cust OUT_DIR ${ASCEND_GRAPH_CONF_DST})
   endif()
 
