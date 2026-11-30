@@ -227,6 +227,23 @@ ge::graphStatus UpsampleBicubic2dAATiling::RunBigKernelTiling(gert::TilingContex
     dataType = tempInputDesc->GetDataType();
     dataTypeSize = GetDataTypeSize();
 
+    auto tempOutputDesc = tilingContext->GetOutputDesc(0);
+    OP_CHECK_IF(
+        tempOutputDesc == nullptr,
+        error_report::ReportTilingStageError(tilingContext->GetNodeName(),
+                                             "the output desc of required output out is missing in the tiling context; "
+                                             "check that the graph node provides all required outputs"),
+        return ge::GRAPH_FAILED);
+    auto inputFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(tempInputDesc->GetStorageFormat()));
+    auto outputFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(tempOutputDesc->GetStorageFormat()));
+    OP_CHECK_IF(inputFormat != outputFormat,
+                OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(tilingContext->GetNodeName(), "input,output",
+                                                        (std::to_string(static_cast<int32_t>(inputFormat)) + ", " +
+                                                         std::to_string(static_cast<int32_t>(outputFormat)))
+                                                            .c_str(),
+                                                        "input and output format must be the same"),
+                return ge::GRAPH_FAILED);
+
     auto srcShape = tilingContext->GetInputShape(0);
     OP_CHECK_IF(
         srcShape == nullptr,
