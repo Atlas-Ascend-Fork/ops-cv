@@ -95,3 +95,195 @@ TEST_F(Col2imTiling, col2im_tiling_test_invalid_output_size_len)
         &compileInfo);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
+
+TEST_F(Col2imTiling, col2im_tiling_test_invalid_kernel_size_len)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5, 22}, {8, 64, 5, 22}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {20, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_FLOAT, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2imTiling, col2im_tiling_test_invalid_kernel_size_value)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5, 22}, {8, 64, 5, 22}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {20, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_FLOAT, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({0, 5})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2imTiling, col2im_tiling_test_invalid_dilation_value)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5, 22}, {8, 64, 5, 22}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {20, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_FLOAT, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({0, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2imTiling, col2im_tiling_test_invalid_padding_value)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5, 22}, {8, 64, 5, 22}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {20, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_FLOAT, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({-1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2imTiling, col2im_tiling_test_invalid_stride_value)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5, 22}, {8, 64, 5, 22}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {20, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_FLOAT, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({0, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2imTiling, col2im_tiling_test_grad_out_not_4d)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5}, {8, 64, 5}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {20, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_FLOAT, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2imTiling, col2im_tiling_test_invalid_output_size_value)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5, 22}, {8, 64, 5, 22}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {0, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_FLOAT, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2imTiling, col2im_tiling_test_unsupported_dtype)
+{
+    gert::StorageShape gradOutShape = {{8, 64, 5, 22}, {8, 64, 5, 22}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape gradInShape = {{8, 64, 20, 21}, {8, 64, 20, 21}};
+    std::vector<int32_t> inputSizeValues = {20, 21};
+    Col2imCompileInfo compileInfo = {40, 196608};
+    gert::TilingContextPara tilingContextPara(
+        "Col2im",
+        {
+            {gradOutShape, ge::DT_INT32, ge::FORMAT_ND},
+            {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {gradInShape, ge::DT_INT32, ge::FORMAT_ND},
+        },
+        {gert::TilingContextPara::OpAttr("kernel_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::TilingContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}

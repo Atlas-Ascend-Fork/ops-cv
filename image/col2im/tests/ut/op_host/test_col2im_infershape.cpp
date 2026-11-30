@@ -18,6 +18,7 @@
 #include "infershape_context_faker.h"
 #include "infershape_case_executor.h"
 #include "base/registry/op_impl_space_registry_v2.h"
+#include "base/context_builder/op_infer_datatype_context_builder.h"
 
 class Col2im : public testing::Test {
 protected:
@@ -185,4 +186,73 @@ TEST_F(Col2im, col2im_infershape_invalid_output_size_value)
                                                  Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))});
         ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
     }
+}
+
+TEST_F(Col2im, col2im_infershape_x_not_4d)
+{
+    int n = 8;
+    int c = 64;
+    int h = 20;
+    int w = 21;
+
+    std::vector<int32_t> inputSizeValues = {h, w};
+    gert::InfershapeContextPara infershapeContextPara(
+        "Col2im",
+        {
+            {{{n, c, 5}, {n, c, 5}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+            {{{2}, {2}}, ge::DT_INT32, ge::FORMAT_ND, true, inputSizeValues.data()},
+        },
+        {
+            {{{n, c, h, w}, {n, c, h, w}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {gert::InfershapeContextPara::OpAttr("kernel_size",
+                                             Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::InfershapeContextPara::OpAttr("dilation", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 7})),
+         gert::InfershapeContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 5})),
+         gert::InfershapeContextPara::OpAttr("stride", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 7}))});
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Col2im, col2im_inferdatatype_preserves_float16)
+{
+    auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+    ASSERT_NE(registry, nullptr);
+    const auto* opImpl = registry->GetOpImpl("Col2im");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->infer_datatype, nullptr);
+
+    gert::OpInferDataTypeContextBuilder builder;
+    builder.OpType("Col2im").OpName("Col2im").IONum(2, 1);
+    builder.InputTensorDesc(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.OutputTensorDesc(0, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    context->SetOutputDataType(0, ge::DT_UNDEFINED);
+
+    EXPECT_EQ(opImpl->infer_datatype(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT16);
+}
+
+TEST_F(Col2im, col2im_inferdatatype_preserves_float32)
+{
+    auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+    ASSERT_NE(registry, nullptr);
+    const auto* opImpl = registry->GetOpImpl("Col2im");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->infer_datatype, nullptr);
+
+    gert::OpInferDataTypeContextBuilder builder;
+    builder.OpType("Col2im").OpName("Col2im").IONum(2, 1);
+    builder.InputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.OutputTensorDesc(0, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    context->SetOutputDataType(0, ge::DT_UNDEFINED);
+
+    EXPECT_EQ(opImpl->infer_datatype(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
 }
