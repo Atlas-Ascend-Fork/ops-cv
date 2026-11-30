@@ -81,7 +81,9 @@ __aicore__ inline void TILING_KEY_DATA_COPY_NHWC_BIG_C<T, IdxType>::ComputeBigC(
 {
     switch (this->tilingData_->condition) {
         case 0: {
-            for (int64_t no = 0; no < this->tilingData_->lenN; no++) {
+            // lenN 为本核分得的 N 迭代次数(switchParams==1 按 N 切分)，不可使用全局 tilingData_->lenN，
+            // 否则 blockIdx>=1 的核 N 基址(blockIdx*splitBlockFactor)叠加全局次数后越界。
+            for (int64_t no = 0; no < lenN; no++) {
                 for (IdxType ho = 0; ho < static_cast<IdxType>(this->tilingData_->lenDesH); ho++) {
                     for (IdxType wo = 0; wo < static_cast<IdxType>(this->tilingData_->lenDesW); wo++) {
                         IdxType h = this->template MinT<IdxType>(
@@ -97,7 +99,7 @@ __aicore__ inline void TILING_KEY_DATA_COPY_NHWC_BIG_C<T, IdxType>::ComputeBigC(
             break;
         }
         case 2: {
-            for (int64_t no = 0; no < this->tilingData_->lenN; no++) {
+            for (int64_t no = 0; no < lenN; no++) {
                 for (IdxType ho = 0; ho < static_cast<IdxType>(this->tilingData_->lenDesH); ho++) {
                     for (IdxType wo = 0; wo < static_cast<IdxType>(this->tilingData_->lenDesW); wo++) {
                         IdxType h = this->template MinT<IdxType>(
