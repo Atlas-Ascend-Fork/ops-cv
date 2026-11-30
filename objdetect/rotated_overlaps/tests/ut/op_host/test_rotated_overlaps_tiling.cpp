@@ -22,17 +22,19 @@
 namespace {
 struct CompileInfo {};
 
-gert::TilingContextPara MakeContext(int64_t batch, int64_t boxes, int64_t queries, uint64_t ubSize = 262144)
+gert::TilingContextPara MakeContext(int64_t batch, int64_t boxes, int64_t queries,
+                                    ge::Format boxesFormat = ge::FORMAT_ND, ge::Format queryFormat = ge::FORMAT_ND,
+                                    ge::Format outputFormat = ge::FORMAT_ND, uint64_t ubSize = 262144)
 {
     static CompileInfo compileInfo;
     return gert::TilingContextPara(
         "RotatedOverlaps",
         {
-            {gert::StorageShape({batch, 5, boxes}, {batch, 5, boxes}), ge::DT_FLOAT, ge::FORMAT_ND},
-            {gert::StorageShape({batch, 5, queries}, {batch, 5, queries}), ge::DT_FLOAT, ge::FORMAT_ND},
+            {gert::StorageShape({batch, 5, boxes}, {batch, 5, boxes}), ge::DT_FLOAT, boxesFormat},
+            {gert::StorageShape({batch, 5, queries}, {batch, 5, queries}), ge::DT_FLOAT, queryFormat},
         },
         {
-            {gert::StorageShape({batch, boxes, queries}, {batch, boxes, queries}), ge::DT_FLOAT, ge::FORMAT_ND},
+            {gert::StorageShape({batch, boxes, queries}, {batch, boxes, queries}), ge::DT_FLOAT, outputFormat},
         },
         {
             gert::TilingContextPara::OpAttr("trans", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
@@ -52,6 +54,27 @@ TEST(RotatedOverlapsTiling, accepts_regular_input_address_products)
     auto context = MakeContext(2, 7, 31);
     TilingInfo info;
     EXPECT_TRUE(ExecuteTiling(context, info));
+}
+
+TEST(RotatedOverlapsTiling, rejects_non_nd_boxes_format)
+{
+    auto context = MakeContext(2, 7, 31, ge::FORMAT_NCHW, ge::FORMAT_ND, ge::FORMAT_ND);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(context, info));
+}
+
+TEST(RotatedOverlapsTiling, rejects_non_nd_query_boxes_format)
+{
+    auto context = MakeContext(2, 7, 31, ge::FORMAT_ND, ge::FORMAT_NCHW, ge::FORMAT_ND);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(context, info));
+}
+
+TEST(RotatedOverlapsTiling, rejects_non_nd_output_format)
+{
+    auto context = MakeContext(2, 7, 31, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_NCHW);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(context, info));
 }
 
 TEST(RotatedOverlapsTiling, rejects_input_bytes_that_overflow_uint64)
@@ -125,7 +148,7 @@ TEST(RotatedOverlapsTiling, rejects_insufficient_ub_for_minimum_tile)
     // 36 KiB UB minus the 32 KiB SIMT Data Cache reserve leaves only 4 KiB,
     // which cannot hold even the minimum 8-element vector tile plus math
     // workspace (8 * 153 * 4 + sincos tmp + 256-byte mask reserve).
-    auto context = MakeContext(1, 4, 4, 36U * 1024U);
+    auto context = MakeContext(1, 4, 4, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, 36U * 1024U);
     TilingInfo info;
     EXPECT_FALSE(ExecuteTiling(context, info));
 }

@@ -161,6 +161,10 @@ ge::graphStatus ParseAndValidate(gert::TilingContext* context, ShapeParams& para
     OP_CHECK_NULL_WITH_CONTEXT(context, boxesDesc);
     OP_CHECK_NULL_WITH_CONTEXT(context, queryDesc);
     OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
+    OP_CHECK_IF(boxesDesc->GetStorageFormat() != ge::FORMAT_ND || queryDesc->GetStorageFormat() != ge::FORMAT_ND ||
+                    outputDesc->GetStorageFormat() != ge::FORMAT_ND,
+                OP_LOGE(context, "RotatedOverlaps: boxes, query_boxes and overlaps must use ND format."),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(boxesDesc->GetDataType() != ge::DT_FLOAT || queryDesc->GetDataType() != ge::DT_FLOAT ||
                     outputDesc->GetDataType() != ge::DT_FLOAT,
                 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "boxes, query_boxes and overlaps",
