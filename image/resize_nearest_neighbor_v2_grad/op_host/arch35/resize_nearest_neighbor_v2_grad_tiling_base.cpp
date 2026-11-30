@@ -52,8 +52,6 @@ constexpr int64_t DIM_4 = 4;
 constexpr int64_t LEN_INPUT_SIZE = 2;
 constexpr int64_t RSV_BLOCK_NUM = 8;
 constexpr int64_t DB_BUFF_NUM = 2;
-constexpr int32_t SIMT_RESERVED_SIZE = 32 * 1024;
-constexpr int32_t SIMD_RESERVED_SIZE = 8 * 1024;
 constexpr int64_t SIMT_DETERMINE_SRC_HW_THRESHOLD = 4096;     // SRC H*W shape >= 4096
 constexpr int64_t SIMT_NOT_DETERMINE_SRC_HW_THRESHOLD = 4096; // SRC H*W shape >= 4096
 constexpr int64_t SIMT_DETERMINE_DST_W_THRESHOLD = 2048;      // Dst W shape >= 2048
@@ -187,6 +185,18 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInOutShape()
         OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context_->GetNodeName(), "grads and y", dimMsg.c_str(),
                                                   "The shapes of input grads and output y must be 4D");
         return ge::GRAPH_FAILED;
+    }
+
+    // {N,C,-1,-1} 等含未知维的乘积可能为正，仅靠 GetShapeSize 判断会放行未知维/零维，
+    // 逐维校验避免未知维进入 SetDims 及后续索引计算；动态 Shape 需运行期具体化后才允许进入 Tiling。
+    for (int64_t i = 0; i < DIM_4; i++) {
+        if (gradsShape_.GetDim(i) <= 0 || yShape_.GetDim(i) <= 0) {
+            std::string shapeMsg = Ops::Base::ToString(gradsShape_) + " and " + Ops::Base::ToString(yShape_);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context_->GetNodeName(), "grads and y", shapeMsg.c_str(),
+                "Each dimension of input grads and output y must be a known positive number");
+            return ge::GRAPH_FAILED;
+        }
     }
 
     return ge::GRAPH_SUCCESS;
@@ -644,8 +654,6 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::RunResizeNearestNeighborV2Gra
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     workspaces[0] = 0;
-    // 32K for simt dcache and 8k for ascendc
-    context_->SetLocalMemorySize(ubSize_ - SIMT_RESERVED_SIZE - SIMD_RESERVED_SIZE);
     OP_LOGD(context_->GetNodeName(), "ResizeNearestNeighborV2GradTiling success.");
     return ge::GRAPH_SUCCESS;
 }

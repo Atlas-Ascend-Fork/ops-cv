@@ -365,3 +365,50 @@ TEST_F(ResizeNearestNeighborV2GradTiling, resize_nearest_neighbor_v2_grad_tiling
     TilingInfo tilingInfo;
     EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
 }
+
+// Test 17: Error case - unknown dims {1, 2, -1, -1}, size {-1,-1} 与 y 的 H/W 自洽
+// Coverage: CheckInOutShape per-dim validation (CODE.04)
+// {1,2,-1,-1} 两个未知维的乘积为正, 仅靠 GetShapeSize 判断会被绕过;
+// 且 size 与 y 的 H/W 均为 -1, 移除逐维校验后 SetDims(origHeight_==lenSrcH_) 仍可通过,
+// 因此只有逐维校验存在时该用例才会失败, 具备针对本次修复的真实回归保护。
+TEST_F(ResizeNearestNeighborV2GradTiling, resize_nearest_neighbor_v2_grad_tiling_error_unknown_dim)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {-1, -1};
+    gert::TilingContextPara tilingContextPara(
+        "ResizeNearestNeighborV2Grad",
+        {{{{1, 2, -1, -1}, {1, 2, -1, -1}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {{{{1, 2, -1, -1}, {1, 2, -1, -1}}, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+// Test 18: Error case - unknown dims only in grads, y/size 自洽
+// Coverage: CheckInOutShape per-dim validation on grads (CODE.04)
+// grads={1,2,-1,-1} 乘积为正且 y={1,2,2,2} 与 size={2,2} 完全自洽, 移除逐维校验后
+// SetDims 不会拦截, 用于验证对 grads 侧未知维的拦截能力。
+TEST_F(ResizeNearestNeighborV2GradTiling, resize_nearest_neighbor_v2_grad_tiling_error_grads_unknown_dim)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {2, 2};
+    gert::TilingContextPara tilingContextPara(
+        "ResizeNearestNeighborV2Grad",
+        {{{{1, 2, -1, -1}, {1, 2, -1, -1}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {{{{1, 2, 2, 2}, {1, 2, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
