@@ -9,6 +9,7 @@
  */
 #include "aclnn_upsample_linear_1d.h"
 #include <cmath>
+#include <cstdint>
 #include "upsample_linear1d.h"
 #include "resize_d.h"
 #include "image/resize_linear/op_api/resize_linear.h"
@@ -117,6 +118,10 @@ static bool CheckShape(const aclTensor* self, const aclTensor* out, const aclInt
     OP_CHECK(outL > 0,
              OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleLinear1d", "output_l", std::to_string(outL).c_str(),
                                                       "the L dim of output must be greater than 0"),
+             return false);
+    OP_CHECK(outL <= static_cast<int64_t>(INT32_MAX),
+             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleLinear1d", "output_l", std::to_string(outL).c_str(),
+                                                      "the L dim of output must not exceed INT32_MAX"),
              return false);
 
     for (size_t i = 0; i < outDimNum; ++i) {

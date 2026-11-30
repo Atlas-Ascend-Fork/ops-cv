@@ -191,6 +191,19 @@ TEST_F(l2_upsamplelinear1d_test, l2_upsamplelinear1d_test_out_shape)
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_upsamplelinear1d_test, l2_upsamplelinear1d_test_output_size_exceed_int32_max)
+{
+    const int64_t overLimit = static_cast<int64_t>(std::numeric_limits<int32_t>::max()) + 1;
+    auto selfDesc = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto outDesc = TensorDesc({1, 1, overLimit}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto sizeDesc = IntArrayDesc({overLimit});
+    const double_t scales_h = -1.0;
+    bool align_corners = false;
+    auto ut = OP_API_UT(aclnnUpsampleLinear1d, INPUT(selfDesc, sizeDesc, align_corners, scales_h), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
 // scale conflict with outputSize
 TEST_F(l2_upsamplelinear1d_test, l2_upsamplelinear1d_test_scale_output_size_conflict)
 {
