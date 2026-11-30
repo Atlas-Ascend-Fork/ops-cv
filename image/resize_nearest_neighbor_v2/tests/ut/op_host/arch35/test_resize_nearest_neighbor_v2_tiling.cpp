@@ -453,3 +453,71 @@ TEST_F(ResizeNearestNeighborV2TilingTest, resize_nearest_neighbor_v2_tiling_15)
     TilingInfo tilingInfo;
     EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
 }
+
+// Test 16: NHWC data-copy(JH_C) with half_pixel_centers=true
+// Regression: UB2UB must be rejected by half_pixel_centers=true and fall to the data-copy branch;
+// TilingData.halfPixelCenters(kernel bias_ 来源) must keep the declared value 1 instead of being
+// silently zeroed, otherwise kernel samples with bias=0 and loses the +0.5 pixel-center offset.
+TEST_F(ResizeNearestNeighborV2TilingTest, resize_nearest_neighbor_v2_tiling_16)
+{
+    gert::StorageShape inputXShape = {{64, 4, 32, 48}, {64, 4, 32, 48}};
+    gert::StorageShape inputSizeShape = {{
+                                             2,
+                                         },
+                                         {
+                                             2,
+                                         }};
+    gert::StorageShape outputShape = {{64, 4, 64, 48}, {64, 4, 64, 48}};
+    int size_value[2] = {4, 64};
+
+    ResizeNearestNeighborV2CompileInfo compileInfo = {64, 253952};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeNearestNeighborV2",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NHWC}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NHWC}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo);
+    TilingInfo tilingInfo;
+    EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
+    // TilingData 裸数据按声明序纯字段布局：halfPixelCenters 为第 4 个 int64 字段(下标 3)，lenN 为第 5 个(下标 4)
+    ASSERT_GE(tilingInfo.tilingDataSize, 5 * sizeof(int64_t));
+    const auto* fields = reinterpret_cast<const int64_t*>(tilingInfo.tilingData.get());
+    EXPECT_EQ(fields[5], 48); // lenC 锚点(=NHWC shape 第 4 维)，校验裸数据布局；JHC 分支会改写 lenN 故不作锚点
+    EXPECT_EQ(fields[3], 1); // halfPixelCenters 必须保持声明值 1
+}
+
+// Test 17: NHWC data-copy(SMALL_C, C not aligned) with half_pixel_centers=true
+// Same regression focus as Test 16 on the SmallC branch
+TEST_F(ResizeNearestNeighborV2TilingTest, resize_nearest_neighbor_v2_tiling_17)
+{
+    gert::StorageShape inputXShape = {{1, 8, 32, 63}, {1, 8, 32, 63}};
+    gert::StorageShape inputSizeShape = {{
+                                             2,
+                                         },
+                                         {
+                                             2,
+                                         }};
+    gert::StorageShape outputShape = {{1, 16, 75, 63}, {1, 16, 75, 63}};
+    int size_value[2] = {16, 75};
+
+    ResizeNearestNeighborV2CompileInfo compileInfo = {64, 253952};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeNearestNeighborV2",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NHWC}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NHWC}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo);
+    TilingInfo tilingInfo;
+    EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
+    // halfPixelCenters 为 TilingData 第 4 个 int64 字段(下标 3)，lenN 为第 5 个(下标 4)
+    ASSERT_GE(tilingInfo.tilingDataSize, 5 * sizeof(int64_t));
+    const auto* fields = reinterpret_cast<const int64_t*>(tilingInfo.tilingData.get());
+    EXPECT_EQ(fields[5], 63); // lenC 锚点(=NHWC shape 第 4 维)，校验裸数据布局
+    EXPECT_EQ(fields[3], 1);
+}

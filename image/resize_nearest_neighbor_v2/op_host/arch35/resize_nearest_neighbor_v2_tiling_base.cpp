@@ -691,8 +691,9 @@ void ResizeNearestNeighborV2AscendCTilingImpl::MatchTilingStrategyAndSetTilingKe
             schId_ = SCHEDULE_ID_DATA_COPY_BIG_C;
         }
         format_ = ge::FORMAT_NHWC;
+        // alignCorners 仅经 condition(mode==2 走 Round) 传递，TPL key 中 SIMD 模板只注册 alignCorners=0；
+        // halfPixelCenters 需保持原值传入 TilingData（kernel bias_ 来源），不可在此清零。
         alignCorners_ = static_cast<int64_t>(0);
-        halfPixelCenters_ = static_cast<int64_t>(0);
         // schId 0/1/2 场景：输入或输出的 shape 乘积任一超过 int32 上限时用 int64 计算，否则用 int32 计算。
         idxUseInt32_ = (xShape_.GetShapeSize() <= INT32_MAX && yShape_.GetShapeSize() <= INT32_MAX) ?
                            static_cast<uint64_t>(1) :
