@@ -28,6 +28,10 @@ import numpy as np
 
 __spec__ = {
     "ExtractGlimpseV2": "ExtractGlimpseV2TestSpec",
+    # E2E（框架 API）通路：key 为 e2e CSV 的 api_name。raw_ops 的 size
+    # 是张量输入（GE infershape 依赖其值，经 attributes 定值后由 ttk
+    # 折叠 Const）。
+    "tf.raw_ops.ExtractGlimpseV2": "ExtractGlimpseV2E2eSpec",
 }
 
 __golden__ = {"kernel": {"ExtractGlimpseV2": "extract_glimpse_v2_golden"}}
@@ -69,6 +73,57 @@ class ExtractGlimpseV2TestSpec:
     # 精度标准与交付件 thirdparty_golden 声明保持一致：cross_check + L1，
     # 三方锚点为 tf.raw_ops.ExtractGlimpseV2（见 _THIRD_PARTY），执行需三方 endpoint 在线。
     tolerance = {"float32": {"standard": "cross_check", "level": "L1"}}
+
+
+class ExtractGlimpseV2E2eSpec:
+    """E2E 流程 — ``tf.raw_ops.ExtractGlimpseV2``（TF NHWC）。
+
+    被测对象是框架调用链：ttk 生成输入后经 npu_device 把 TF
+    ExtractGlimpseV2 下发 NPU（GE -> CANN ExtractGlimpseV2 算子）。
+    golden 在 CPU 上复用与 Kernel 通路同一参考实现
+    （``extract_glimpse_v2_golden``），与被测路径完全分离。
+
+    形参按 TF 2.6 raw_ops 签名 ``ExtractGlimpseV2(input, size, offsets,
+    centered, normalized, uniform_noise, noise)`` 声明；size 由 e2e CSV
+    的 attributes 定值，到达本入口时为 int32 张量或 Python 序列。
+    NPU 侧仅支持 uniform_noise=False + noise="zero" 组合（与 Kernel
+    通路约束一致），e2e 用例同口径。
+    """
+
+    @staticmethod
+    def golden(
+        input,
+        size,
+        offsets,
+        centered=True,
+        normalized=True,
+        uniform_noise=True,
+        noise="uniform",
+        **kwargs,
+    ):
+        x = input.numpy() if hasattr(input, "numpy") else np.asarray(input)
+        off = offsets.numpy() if hasattr(offsets, "numpy") else np.asarray(offsets)
+        sz = size.numpy() if hasattr(size, "numpy") else np.asarray(size)
+        y = extract_glimpse_v2_golden(
+            x,
+            sz,
+            off,
+            centered=centered,
+            normalized=normalized,
+            uniform_noise=uniform_noise,
+            noise=noise,
+        )
+        return [y]
+
+    third_party = _THIRD_PARTY
+
+    # e2e 被测腿为框架 API on NPU，golden 为本插件参考实现；沿用 ops-cv
+    # e2e 通路惯例（如 resize_bilinear_v2）取 mix_tolerance，不依赖三方
+    # endpoint 在线（third_party 仅在显式配置 cross_check 时使用）。
+    tolerance = {
+        "float32": {"standard": "mix_tolerance"},
+        "float16": {"standard": "mix_tolerance"},
+    }
 
 
 def _flatten_dtypes(d):

@@ -10,7 +10,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-"""crop_and_resize 在 Kernel/GEIR 测试路径下的 golden。
+"""crop_and_resize 在 Kernel/GEIR/E2E 测试路径下的 golden。
 
 语义：
     - x 为 ND/NHWC 时按 (N, H, W, C) 解析，y 为 (num_boxes, crop_h, crop_w, C)
@@ -23,6 +23,12 @@
 __spec__ = {
     # key 必须与 CSV op_name 完全一致。
     "crop_and_resize": "CropAndResizeKernelSpec",
+    # E2E（框架 API）通路：key 为 e2e CSV 的 api_name。raw_ops 的
+    # crop_size 是张量输入（GE infershape 依赖其值，经 attributes 定值
+    # 后由 ttk 折叠 Const）；tf.image.crop_and_resize 的 crop_size 为
+    # 普通参数，两者形参位置一致，同一入口按位绑定。
+    "tf.raw_ops.CropAndResize": "CropAndResizeE2eSpec",
+    "tf.image.crop_and_resize": "CropAndResizeE2eSpec",
 }
 
 import numpy as np
@@ -200,4 +206,55 @@ class CropAndResizeKernelSpec:
     tolerance = {
         "float32": {"standard": "cross_check", "level": "L1"},
         "float16": {"standard": "cross_check", "level": "L1"},
+    }
+
+
+class CropAndResizeE2eSpec:
+    """E2E 流程 — ``tf.raw_ops.CropAndResize`` / ``tf.image.crop_and_resize``。
+
+    被测对象是框架调用链：ttk 生成输入后经 npu_device 把 TF CropAndResize
+    下发 NPU（GE -> CANN CropAndResize 算子）。golden 在 CPU 上复用与
+    Kernel 通路同一参考实现（``_run_crop_and_resize``，数学核为
+    tf.image.crop_and_resize），与被测路径完全分离。
+
+    形参按 TF 2.6 raw_ops 签名 ``CropAndResize(image, boxes, box_ind,
+    crop_size, method, extrapolation_value)`` 声明（box_ind 为该版本形参名，
+    框架按位绑定张量输入）；crop_size 由 e2e CSV 的 attributes 定值，
+    到达本入口时为 int32 张量或 Python 序列，两种形态均可被
+    ``_run_crop_and_resize`` 消化。TF raw_ops 恒 NHWC（与 Kernel 通路
+    input_formats=ND 分支同语义）。
+    """
+
+    @staticmethod
+    def golden(
+        image,
+        boxes,
+        box_ind,
+        crop_size,
+        method="bilinear",
+        extrapolation_value=0.0,
+        **kwargs,
+    ):
+        _validate_method(method)
+        x_tf, boxes_tf, box_index_tf, out_dtype, _is_nchw, bad_boxes = _prepare_inputs(
+            image, boxes, box_ind, {}
+        )
+        y = _run_crop_and_resize(
+            x_tf,
+            boxes_tf,
+            box_index_tf,
+            crop_size,
+            out_dtype,
+            False,
+            bad_boxes,
+            method,
+            extrapolation_value,
+        )
+        return [y]
+
+    third_party = {"tf": "tf.raw_ops.CropAndResize"}
+
+    tolerance = {
+        "float32": {"standard": "mix_tolerance"},
+        "float16": {"standard": "mix_tolerance"},
     }
