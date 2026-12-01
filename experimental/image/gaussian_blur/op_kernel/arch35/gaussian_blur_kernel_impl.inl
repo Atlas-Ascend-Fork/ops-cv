@@ -434,6 +434,7 @@ __simt_callee__ inline void ComputeGenericRowC8ChunkMajorSubgroup(
         sum = make_float4(
             center.x * centerWeight, center.y * centerWeight,
             center.z * centerWeight, center.w * centerWeight);
+#pragma unroll 1
         for (uint32_t offset = 1U; offset <= 15U; ++offset) {
             const float4 left = shared4[centerBase - offset * 2U];
             const float4 right = shared4[centerBase + offset * 2U];
@@ -527,7 +528,7 @@ __simt_callee__ inline void ComputeGenericRowGroup(
             sum = make_float4(
                 center.x * centerWeight, center.y * centerWeight,
                 center.z * centerWeight, center.w * centerWeight);
-#pragma unroll
+#pragma unroll 1
             for (uint32_t offset = 1U; offset <= anchor; ++offset) {
                 const float4 left = shared4[localRow * ROW_SHARED_W + sharedCenter - offset];
                 const float4 right = shared4[localRow * ROW_SHARED_W + sharedCenter + offset];
@@ -726,7 +727,7 @@ __simt_callee__ inline void ComputeGenericColumnGroupK31Symmetric(
     float4 sum = make_float4(
         center.x * centerWeight, center.y * centerWeight,
         center.z * centerWeight, center.w * centerWeight);
-#pragma unroll
+#pragma unroll 1
     for (uint32_t offset = 1U; offset <= 15U; ++offset) {
         const float4 upper = shared4[
             (sharedCenter - offset) * GAUSSIAN_BLUR_COLUMN_BLOCK_X + localX];
@@ -1167,6 +1168,7 @@ __simt_vf__ __aicore__ __launch_bounds__(512) inline void RowInteriorUbTile(
                 sum = make_float4(
                     center.x * weights[anchor], center.y * weights[anchor],
                     center.z * weights[anchor], center.w * weights[anchor]);
+#pragma unroll 1
                 for (uint32_t offset = 1U; offset <= anchor; ++offset) {
                     const float4 left = shared4[rowBase + sharedCenter - offset];
                     const float4 right = shared4[rowBase + sharedCenter + offset];
@@ -1205,6 +1207,7 @@ __simt_vf__ __aicore__ __launch_bounds__(512) inline void RowInteriorUbTile(
                 sum.x = shared3[centerOffset].x * weights[anchor];
                 sum.y = shared3[centerOffset].y * weights[anchor];
                 sum.z = shared3[centerOffset].z * weights[anchor];
+#pragma unroll 1
                 for (uint32_t offset = 1U; offset <= anchor; ++offset) {
                     const uint32_t leftOffset = centerOffset - offset;
                     const uint32_t rightOffset = centerOffset + offset;
@@ -1567,7 +1570,7 @@ __simt_vf__ __aicore__ __launch_bounds__(64) inline void ColumnInteriorXMajorSli
         float4 pixel0 = shared4[windowBase];
         float4 pixel1 = shared4[windowBase + 1U];
         float4 pixel2 = shared4[windowBase + 2U];
-#pragma unroll
+#pragma unroll 1
         for (uint32_t kernelIndex = 0U; kernelIndex < KernelSize; ++kernelIndex) {
             const float4 pixel3 = shared4[windowBase + kernelIndex + 3U];
             const float weight = weights[kernelIndex];
@@ -1614,10 +1617,10 @@ __simt_vf__ __aicore__ __launch_bounds__(64) inline void ColumnInteriorXMajorSli
     }
 }
 
-template <uint32_t KernelSize>
 __simt_vf__ __aicore__ __launch_bounds__(512) inline void ColumnInteriorXMajorC8Tile(
     uint32_t width,
     uint32_t channels,
+    uint32_t kernelSize,
     uint32_t tileBaseX,
     uint32_t tileBaseY,
     __ubuf__ const float* weights,
@@ -1626,7 +1629,7 @@ __simt_vf__ __aicore__ __launch_bounds__(512) inline void ColumnInteriorXMajorC8
 {
     const uint32_t localX = threadIdx.x;
     const uint32_t outputX = tileBaseX + localX;
-    constexpr uint32_t anchor = KernelSize / 2U;
+    const uint32_t anchor = kernelSize / 2U;
     auto* shared4 = reinterpret_cast<__ubuf__ const float4*>(shared);
     const uint32_t subgroupOffset = threadIdx.z * 4U;
     if (subgroupOffset >= channels) {
@@ -1637,8 +1640,8 @@ __simt_vf__ __aicore__ __launch_bounds__(512) inline void ColumnInteriorXMajorC8
         const uint32_t sharedCenter = GAUSSIAN_BLUR_COLUMN_BLOCK_Y + threadIdx.y +
             patch * GAUSSIAN_BLUR_COLUMN_BLOCK_Y;
         float4 sum = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
-#pragma unroll
-        for (uint32_t kernelIndex = 0U; kernelIndex < KernelSize; ++kernelIndex) {
+#pragma unroll 1
+        for (uint32_t kernelIndex = 0U; kernelIndex < kernelSize; ++kernelIndex) {
             const uint32_t sharedBase =
                 (localX * COLUMN_SHARED_H + sharedCenter - anchor + kernelIndex) *
                 2U + threadIdx.z;
@@ -1668,75 +1671,10 @@ __aicore__ inline void DispatchColumnInteriorXMajorC8Tile(
     __ubuf__ const float* shared,
     __gm__ float* dst)
 {
-#define LAUNCH_COLUMN_C8(K) \
-    asc_vf_call<ColumnInteriorXMajorC8Tile<K>>( \
-        dim3{GAUSSIAN_BLUR_COLUMN_BLOCK_X, GAUSSIAN_BLUR_COLUMN_BLOCK_Y, 2U}, \
-        width, channels, tileBaseX, tileBaseY, weights, shared, dst)
-    if (kernelSize == 1U) {
-        LAUNCH_COLUMN_C8(1U);
-    } else if (kernelSize == 3U) {
-        LAUNCH_COLUMN_C8(3U);
-    } else if (kernelSize == 5U) {
-        LAUNCH_COLUMN_C8(5U);
-    } else if (kernelSize == 7U) {
-        LAUNCH_COLUMN_C8(7U);
-    } else if (kernelSize == 9U) {
-        LAUNCH_COLUMN_C8(9U);
-    } else if (kernelSize == 11U) {
-        LAUNCH_COLUMN_C8(11U);
-    } else if (kernelSize == 15U) {
-        LAUNCH_COLUMN_C8(15U);
-    } else if (kernelSize == 21U) {
-        LAUNCH_COLUMN_C8(21U);
-    } else {
-        LAUNCH_COLUMN_C8(31U);
-    }
-#undef LAUNCH_COLUMN_C8
+    asc_vf_call<ColumnInteriorXMajorC8Tile>(
+        dim3{GAUSSIAN_BLUR_COLUMN_BLOCK_X, GAUSSIAN_BLUR_COLUMN_BLOCK_Y, 2U},
+        width, channels, kernelSize, tileBaseX, tileBaseY, weights, shared, dst);
 }
-
-template <uint32_t ChannelStride, bool DynamicChannels>
-__simt_callee__ inline void DispatchRowKernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t tilesX,
-    uint32_t tilesY,
-    uint32_t kernelSize,
-    uint32_t borderType,
-    __ubuf__ const float* weights,
-    __gm__ const float* src,
-    __gm__ float* dst,
-    __ubuf__ float* shared)
-{
-#define ARGS height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY, kernelSize, borderType, \
-    weights, src, dst, shared
-    if (kernelSize == 1U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 1U, false>(ARGS);
-    } else if (kernelSize == 3U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 3U, false>(ARGS);
-    } else if (kernelSize == 5U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 5U, false>(ARGS);
-    } else if (kernelSize == 7U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 7U, false>(ARGS);
-    } else if (kernelSize == 9U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 9U, false>(ARGS);
-    } else if (kernelSize == 11U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 11U, false>(ARGS);
-    } else if (kernelSize == 15U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 15U, false>(ARGS);
-    } else if (kernelSize == 21U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 21U, false>(ARGS);
-    } else if (kernelSize == 31U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 31U, false>(ARGS);
-    } else {
-        RunRowTiles<ChannelStride, DynamicChannels, 0U, false>(ARGS);
-    }
-#undef ARGS
-}
-
 template <uint32_t ChannelStride, bool DynamicChannels,
           bool EdgeOnly = false, bool InteriorOnly = false>
 __simt_callee__ inline void DispatchColumnKernel(
@@ -1757,110 +1695,13 @@ __simt_callee__ inline void DispatchColumnKernel(
 {
 #define COLUMN_ARGS height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY, kernelSize, \
     borderType, weights, src, dst, shared
-#if GAUSSIAN_BLUR_ENABLE_COLUMN_HOT_K_SPECIALIZATION
-    if (kernelSize == 3U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 3U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 5U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 5U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 11U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 11U, DynamicChannels, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 21U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 21U, DynamicChannels, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-#if GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS
-    } else if (kernelSize == 31U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 31U, DynamicChannels, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-#endif
-    } else {
-        RunColumnTiles<ChannelStride, DynamicChannels, 0U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    }
-#else
-    if (kernelSize == 1U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 1U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 3U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 3U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 5U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 5U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 7U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 7U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 9U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 9U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 11U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 11U, DynamicChannels, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 15U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 15U, DynamicChannels, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 21U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 21U, DynamicChannels, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else if (kernelSize == 31U) {
-        RunColumnTiles<ChannelStride, DynamicChannels, 31U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    } else {
-        RunColumnTiles<ChannelStride, DynamicChannels, 0U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
-    }
-#endif
+    // Keep the kernel size runtime driven here. Each compile time specialization is
+    // cloned into the enclosing SIMT VF, and the hot-K dispatch made the A5 VF
+    // exceed its 16-bit code-size field. RunColumnTiles<0> already contains the
+    // bounded runtime tap loop and preserves all supported odd kernel sizes.
+    RunColumnTiles<ChannelStride, DynamicChannels, 0U, false, EdgeOnly, InteriorOnly>(COLUMN_ARGS);
 #undef COLUMN_ARGS
 }
-
-#ifndef GAUSSIAN_BLUR_COLUMN_ONLY
-template <bool RowPass>
-__simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurPassKernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t tilesX,
-    uint32_t tilesY,
-    uint32_t kernelSize,
-    uint32_t borderType,
-    uint32_t pathMode,
-    __ubuf__ const float* weights,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    __ubuf__ float shared[ROW_SHARED_ELEMENTS];
-    if (pathMode == GAUSSIAN_BLUR_PATH_C1_FAST) {
-        DispatchRowKernel<1U, false>(height, width, channels, totalTiles, coreIndex, coreCount,
-                                          tilesX, tilesY, kernelSize,
-                                          borderType, weights, src, dst, shared);
-    } else if (pathMode == GAUSSIAN_BLUR_PATH_C3_FAST) {
-        DispatchRowKernel<3U, false>(height, width, channels, totalTiles, coreIndex, coreCount,
-                                          tilesX, tilesY, kernelSize,
-                                          borderType, weights, src, dst, shared);
-    } else if (pathMode == GAUSSIAN_BLUR_PATH_C4_FAST) {
-        DispatchRowKernel<4U, false>(height, width, channels, totalTiles, coreIndex, coreCount,
-                                          tilesX, tilesY, kernelSize,
-                                          borderType, weights, src, dst, shared);
-    } else {
-        DispatchRowKernel<GAUSSIAN_BLUR_CHANNEL_TILE, true>(
-            height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY, kernelSize, borderType,
-            weights, src, dst, shared);
-    }
-}
-#endif
-
-#if !defined(GAUSSIAN_BLUR_COLUMN_ONLY)
-__simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurRowC8Kernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t tilesX,
-    uint32_t tilesY,
-    uint32_t kernelSize,
-    uint32_t borderType,
-    __ubuf__ const float* weights,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    __ubuf__ float shared[
-        GAUSSIAN_BLUR_ROW_TILE_H * ROW_SHARED_W * GAUSSIAN_BLUR_GENERIC_CHANNEL_GROUP];
-    DispatchRowKernel<GAUSSIAN_BLUR_GENERIC_CHANNEL_GROUP, true>(
-        height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY,
-        kernelSize, borderType, weights, src, dst, shared);
-}
-#endif
 
 #ifndef GAUSSIAN_BLUR_ROW_ONLY
 __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurColumnKernel(
@@ -1896,27 +1737,6 @@ __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void Gaus
     }
 }
 
-__simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurColumnC8Kernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t tilesX,
-    uint32_t tilesY,
-    uint32_t kernelSize,
-    uint32_t borderType,
-    __ubuf__ const float* weights,
-    __ubuf__ float* shared,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    DispatchColumnKernel<GAUSSIAN_BLUR_GENERIC_CHANNEL_GROUP, true>(
-        height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY,
-        kernelSize, borderType, weights, src, dst, shared);
-}
-
 __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurColumnC8EdgeKernel(
     uint32_t height,
     uint32_t width,
@@ -1934,27 +1754,6 @@ __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void Gaus
     __gm__ float* dst)
 {
     DispatchColumnKernel<GAUSSIAN_BLUR_GENERIC_CHANNEL_GROUP, true, true, false>(
-        height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY,
-        kernelSize, borderType, weights, src, dst, shared);
-}
-
-__simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurColumnInteriorKernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t tilesX,
-    uint32_t tilesY,
-    uint32_t kernelSize,
-    uint32_t borderType,
-    __ubuf__ const float* weights,
-    __ubuf__ float* shared,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    DispatchColumnKernel<GAUSSIAN_BLUR_CHANNEL_TILE, true, false, true>(
         height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY,
         kernelSize, borderType, weights, src, dst, shared);
 }
@@ -1995,54 +1794,11 @@ __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void Gaus
     __gm__ const float* src,
     __gm__ float* dst)
 {
-    RunColumnTiles<GAUSSIAN_BLUR_CHANNEL_TILE, true, 31U, true, false, false>(
+    RunColumnTiles<GAUSSIAN_BLUR_CHANNEL_TILE, true, 0U, false, false, false>(
         height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY,
         31U, borderType, weights, src, dst, shared);
 }
 
-__simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS)
-inline void GaussianBlurColumnGenericK31InteriorKernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t tilesX,
-    uint32_t tilesY,
-    uint32_t borderType,
-    __ubuf__ const float* weights,
-    __ubuf__ float* shared,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    RunColumnTiles<GAUSSIAN_BLUR_CHANNEL_TILE, true, 31U, true, false, true>(
-        height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY,
-        31U, borderType, weights, src, dst, shared);
-}
-
-#if !GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS
-__simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS)
-inline void GaussianBlurColumnGenericK31TailKernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t tilesX,
-    uint32_t tilesY,
-    uint32_t borderType,
-    __ubuf__ const float* weights,
-    __ubuf__ float* shared,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    RunColumnTiles<GAUSSIAN_BLUR_CHANNEL_TILE, true, 31U, true, false, false, true>(
-        height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY,
-        31U, borderType, weights, src, dst, shared);
-}
-#endif
 #endif
 
 template <uint32_t ChannelStride, bool DynamicChannels, uint32_t KernelSize>
@@ -2086,45 +1842,9 @@ __aicore__ inline void DispatchRowInteriorUbTile(
     LaunchRowInteriorUbTile<ChannelStride, DynamicChannels, K>( \
         height, width, channels, channelOffset, outputChannels, tileBaseX, tileBaseY, kernelSize, weights, shared, dst, \
         threadRows)
-#if GAUSSIAN_BLUR_ENABLE_ROW_HOT_K_SPECIALIZATION
-    if (kernelSize == 3U) {
-        LAUNCH_ROW_UB(3U);
-    } else if (kernelSize == 5U) {
-        LAUNCH_ROW_UB(5U);
-    } else if (kernelSize == 11U) {
-        LAUNCH_ROW_UB(11U);
-    } else if (kernelSize == 21U) {
-        LAUNCH_ROW_UB(21U);
-#if GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS
-    } else if (kernelSize == 31U) {
-        LAUNCH_ROW_UB(31U);
-#endif
-    } else {
-        LAUNCH_ROW_UB(0U);
-    }
-#else
-    if (kernelSize == 1U) {
-        LAUNCH_ROW_UB(1U);
-    } else if (kernelSize == 3U) {
-        LAUNCH_ROW_UB(3U);
-    } else if (kernelSize == 5U) {
-        LAUNCH_ROW_UB(5U);
-    } else if (kernelSize == 7U) {
-        LAUNCH_ROW_UB(7U);
-    } else if (kernelSize == 9U) {
-        LAUNCH_ROW_UB(9U);
-    } else if (kernelSize == 11U) {
-        LAUNCH_ROW_UB(11U);
-    } else if (kernelSize == 15U) {
-        LAUNCH_ROW_UB(15U);
-    } else if (kernelSize == 21U) {
-        LAUNCH_ROW_UB(21U);
-    } else if (kernelSize == 31U) {
-        LAUNCH_ROW_UB(0U);
-    } else {
-        LAUNCH_ROW_UB(0U);
-    }
-#endif
+    // The runtime KernelSize=0 VF has a bounded tap loop and avoids cloning a
+    // separate SIMT VF for every supported kernel size.
+    LAUNCH_ROW_UB(0U);
 #undef LAUNCH_ROW_UB
 }
 
@@ -3292,41 +3012,10 @@ __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void Gaus
         GAUSSIAN_BLUR_ROW_TILE_H * ROW_SHARED_W * ChannelStride];
 #define EDGE_ARGS height, width, channels, totalTiles, coreIndex, coreCount, tilesX, tilesY, kernelSize, borderType, \
     weights, src, dst, shared
-#if GAUSSIAN_BLUR_ENABLE_ROW_HOT_K_SPECIALIZATION
-    if (kernelSize == 3U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 3U, true>(EDGE_ARGS);
-    } else if (kernelSize == 5U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 5U, true>(EDGE_ARGS);
-    } else if (kernelSize == 11U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 11U, true>(EDGE_ARGS);
-    } else if (kernelSize == 21U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 21U, true>(EDGE_ARGS);
-    } else {
-        RunRowTiles<ChannelStride, DynamicChannels, 0U, true>(EDGE_ARGS);
-    }
-#else
-    if (kernelSize == 1U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 1U, true>(EDGE_ARGS);
-    } else if (kernelSize == 3U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 3U, true>(EDGE_ARGS);
-    } else if (kernelSize == 5U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 5U, true>(EDGE_ARGS);
-    } else if (kernelSize == 7U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 7U, true>(EDGE_ARGS);
-    } else if (kernelSize == 9U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 9U, true>(EDGE_ARGS);
-    } else if (kernelSize == 11U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 11U, true>(EDGE_ARGS);
-    } else if (kernelSize == 15U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 15U, true>(EDGE_ARGS);
-    } else if (kernelSize == 21U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 21U, true>(EDGE_ARGS);
-    } else if (kernelSize == 31U) {
-        RunRowTiles<ChannelStride, DynamicChannels, 0U, true>(EDGE_ARGS);
-    } else {
-        RunRowTiles<ChannelStride, DynamicChannels, 0U, true>(EDGE_ARGS);
-    }
-#endif
+    // Keep one runtime tap-loop instance in this enclosing SIMT VF. Cloning
+    // hot kernel sizes here is enough to overflow A5's 16-bit VF code-size
+    // field before the binary linker can discard the untaken branches.
+    RunRowTiles<ChannelStride, DynamicChannels, 0U, true>(EDGE_ARGS);
 #undef EDGE_ARGS
 }
 
@@ -3424,7 +3113,7 @@ __simt_vf__ __aicore__ __launch_bounds__(512) inline void GaussianBlurRowC8K31Se
                     float4 sum = make_float4(
                         center.x * weights[anchor], center.y * weights[anchor],
                         center.z * weights[anchor], center.w * weights[anchor]);
-#pragma unroll
+#pragma unroll 1
                     for (uint32_t offset = 1U; offset <= anchor; ++offset) {
                         const float4 left = shared4[centerBase - offset * 2U];
                         const float4 right = shared4[centerBase + offset * 2U];
@@ -3645,7 +3334,6 @@ __aicore__ inline void ProcessRow(
 }
 #endif
 
-
 #ifndef GAUSSIAN_BLUR_ROW_ONLY
 __aicore__ inline void ProcessColumn(
     GM_ADDR src, GM_ADDR dst, const GaussianBlurTilingData* tilingData)
@@ -3709,655 +3397,8 @@ __aicore__ inline void ProcessColumn(
 #endif
 
 #if GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS
-static constexpr uint32_t K31_RING_TILE_W = 64U;
-static constexpr uint32_t K31_RING_CHANNELS = 8U;
 static constexpr uint32_t K31_RING_ROWS = 31U;
 static constexpr uint32_t K31_RING_RADIUS = 15U;
-static constexpr uint32_t K31_PATCH_W = K31_RING_TILE_W + 2U * K31_RING_RADIUS;
-
-__simt_callee__ inline float ComputeFusedK31HorizontalRuntime(
-    int32_t sourceY,
-    uint32_t outputX,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t channelOffset,
-    uint32_t channel,
-    uint32_t borderType,
-    __ubuf__ const float* weightsX,
-    __gm__ const float* src)
-{
-    if (sourceY < 0) {
-        return 0.0f;
-    }
-
-    const uint32_t sourceYU32 = static_cast<uint32_t>(sourceY);
-    const uint64_t centerOffset =
-        ElementOffset(sourceYU32, outputX, width, channels, channelOffset) + channel;
-    float sum = src[centerOffset] * weightsX[K31_RING_RADIUS];
-#pragma unroll 1
-    for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-        const int32_t leftX = BorderCoord(
-            static_cast<int32_t>(outputX) - static_cast<int32_t>(offset),
-            static_cast<int32_t>(width), borderType);
-        const int32_t rightX = BorderCoord(
-            static_cast<int32_t>(outputX) + static_cast<int32_t>(offset),
-            static_cast<int32_t>(width), borderType);
-        float pair = 0.0f;
-        if (leftX >= 0) {
-            pair += src[ElementOffset(
-                sourceYU32, static_cast<uint32_t>(leftX), width, channels, channelOffset) + channel];
-        }
-        if (rightX >= 0) {
-            pair += src[ElementOffset(
-                sourceYU32, static_cast<uint32_t>(rightX), width, channels, channelOffset) + channel];
-        }
-        sum += pair * weightsX[K31_RING_RADIUS - offset];
-    }
-    return sum;
-}
-
-
-
-__simt_callee__ inline void LoadFusedK31PatchRowFloat4(
-    int32_t sourceY,
-    int32_t tileBaseX,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t channelOffset,
-    uint32_t channelGroup,
-    uint32_t borderType,
-    __ubuf__ float* patch,
-    __gm__ const float* src)
-{
-    const uint32_t subgroupOffset = channelGroup * 4U;
-    const uint32_t channelBase = channelOffset + subgroupOffset;
-    auto* patch4 = reinterpret_cast<__ubuf__ float4*>(patch);
-#pragma unroll 1
-    for (uint32_t patchX = threadIdx.x; patchX < K31_PATCH_W; patchX += K31_RING_TILE_W) {
-        const int32_t sourceX = BorderCoord(
-            tileBaseX + static_cast<int32_t>(patchX), static_cast<int32_t>(width), borderType);
-        float4 value = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
-        if (sourceY >= 0 && sourceX >= 0 && channelBase < channels) {
-            const uint64_t base = ElementOffset(
-                static_cast<uint32_t>(sourceY), static_cast<uint32_t>(sourceX), width,
-                channels, channelBase);
-            value.x = src[base];
-            if (channelBase + 1U < channels) value.y = src[base + 1U];
-            if (channelBase + 2U < channels) value.z = src[base + 2U];
-            if (channelBase + 3U < channels) value.w = src[base + 3U];
-        }
-        patch4[patchX * 2U + channelGroup] = value;
-    }
-}
-
-__simt_callee__ inline float4 ComputeFusedK31HorizontalFromPatchFloat4(
-    uint32_t localX,
-    uint32_t channelGroup,
-    __ubuf__ const float* weightsX,
-    __ubuf__ const float* patch)
-{
-    const auto* patch4 = reinterpret_cast<__ubuf__ const float4*>(patch);
-    const uint32_t centerX = localX + K31_RING_RADIUS;
-    float4 sum = patch4[centerX * 2U + channelGroup] * weightsX[K31_RING_RADIUS];
-#pragma unroll 1
-    for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-        const float4 pair = patch4[(centerX - offset) * 2U + channelGroup] +
-            patch4[(centerX + offset) * 2U + channelGroup];
-        sum += pair * weightsX[K31_RING_RADIUS - offset];
-    }
-    return sum;
-}
-
-__simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurFusedK31RingKernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t tilesX,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t borderType,
-    __ubuf__ const float* weightsX,
-    __ubuf__ const float* weightsY,
-    __ubuf__ float* ring,
-    __ubuf__ float* patch,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    const uint32_t localX = threadIdx.x;
-    const uint32_t channelGroup = threadIdx.y;
-    const uint32_t subgroupOffset = channelGroup * 4U;
-    constexpr uint32_t rowStride = K31_RING_TILE_W * K31_RING_CHANNELS;
-    auto* ring4 = reinterpret_cast<__ubuf__ float4*>(ring);
-
-#if GAUSSIAN_BLUR_K31_RING_DIAGNOSTIC_STAGE == 4
-    if (threadIdx.x == 0U && threadIdx.y == 0U && coreIndex == 0U) {
-#pragma unroll 1
-        for (uint32_t index = 0U; index < GAUSSIAN_BLUR_KERNEL_MAX_SIZE; ++index) {
-            dst[index] = weightsX[index];
-            dst[32U + index] = weightsY[index];
-        }
-        dst[64U] = static_cast<float>(height);
-        dst[65U] = static_cast<float>(width);
-        dst[66U] = static_cast<float>(channels);
-        dst[67U] = static_cast<float>(totalTiles);
-        dst[68U] = static_cast<float>(tilesX);
-        dst[69U] = static_cast<float>(borderType);
-    }
-    return;
-#endif
-
-#if GAUSSIAN_BLUR_K31_RING_DIAGNOSTIC_STAGE == 1
-    const uint32_t markerOffset = localX * K31_RING_CHANNELS + channel;
-    ring[markerOffset] = static_cast<float>(coreIndex + 1U);
-    asc_syncthreads();
-    if (localX == 0U && channel == 0U && coreIndex == 0U) {
-        dst[0] = ring[0];
-    }
-    return;
-#endif
-
-    for (uint32_t tileId = coreIndex; tileId < totalTiles; tileId += coreCount) {
-        const uint32_t tileX = tileId % tilesX;
-        const uint32_t channelOffset = (tileId / tilesX) * K31_RING_CHANNELS;
-        const uint32_t outputX = tileX * K31_RING_TILE_W + localX;
-        const uint32_t channelBase = channelOffset + subgroupOffset;
-        const bool active = outputX < width && channelBase < channels;
-        const int32_t tileBaseX =
-            static_cast<int32_t>(tileX * K31_RING_TILE_W) - static_cast<int32_t>(K31_RING_RADIUS);
-
-#pragma unroll 1
-        for (uint32_t ringRow = 0U; ringRow < K31_RING_ROWS; ++ringRow) {
-            const int32_t sourceY = BorderCoord(
-                static_cast<int32_t>(ringRow) - static_cast<int32_t>(K31_RING_RADIUS),
-                static_cast<int32_t>(height), borderType);
-            LoadFusedK31PatchRowFloat4(
-                sourceY, tileBaseX, width, channels, channelOffset, channelGroup,
-                borderType, patch, src);
-            asc_syncthreads();
-            const float4 sum = active ? ComputeFusedK31HorizontalFromPatchFloat4(
-                localX, channelGroup, weightsX, patch) : make_float4(0.0f, 0.0f, 0.0f, 0.0f);
-            ring4[(ringRow * K31_RING_TILE_W + localX) * 2U + channelGroup] = sum;
-            asc_syncthreads();
-        }
-
-#if GAUSSIAN_BLUR_K31_RING_DIAGNOSTIC_STAGE == 2
-        if (coreIndex == 0U && tileId == 0U && localX == 0U && channel == 0U) {
-#pragma unroll 1
-            for (uint32_t ringRow = 0U; ringRow < K31_RING_ROWS; ++ringRow) {
-                const int32_t sourceY = BorderCoord(
-                    static_cast<int32_t>(ringRow) - static_cast<int32_t>(K31_RING_RADIUS),
-                    static_cast<int32_t>(height), borderType);
-                dst[ringRow] = ring[ringRow * rowStride];
-                dst[32U + ringRow] = static_cast<float>(sourceY);
-                dst[64U + ringRow] = weightsX[ringRow];
-                dst[128U + ringRow] = ComputeFusedK31HorizontalRuntime(
-                    sourceY, 0U, width, channels, 0U, 0U, borderType, weightsX, src);
-                dst[192U + ringRow] = sourceY >= 0 ?
-                    src[ElementOffset(static_cast<uint32_t>(sourceY), 0U, width, channels, 0U)] : 0.0f;
-                ring[ringRow * rowStride] = static_cast<float>(ringRow + 1U);
-            }
-            dst[96U] = static_cast<float>(height);
-            dst[97U] = static_cast<float>(width);
-            dst[98U] = static_cast<float>(channels);
-            dst[99U] = static_cast<float>(borderType);
-        }
-        asc_syncthreads();
-        if (coreIndex == 0U && tileId == 0U && localX == 0U && channel == 0U) {
-#pragma unroll 1
-            for (uint32_t ringRow = 0U; ringRow < K31_RING_ROWS; ++ringRow) {
-                dst[160U + ringRow] = ring[ringRow * rowStride];
-            }
-        }
-        asc_syncthreads();
-        continue;
-#endif
-
-#if GAUSSIAN_BLUR_K31_RING_DIAGNOSTIC_STAGE == 3
-        if (active) {
-            constexpr uint32_t centerSlot = K31_RING_RADIUS;
-            float4 sum = ring4[(centerSlot * K31_RING_TILE_W + localX) * 2U + channelGroup] *
-                weightsY[K31_RING_RADIUS];
-#pragma unroll 1
-            for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-                const uint32_t upperSlot = centerSlot - offset;
-                const uint32_t lowerSlot = centerSlot + offset;
-                const float4 pair =
-                    ring4[(upperSlot * K31_RING_TILE_W + localX) * 2U + channelGroup] +
-                    ring4[(lowerSlot * K31_RING_TILE_W + localX) * 2U + channelGroup];
-                sum += pair * weightsY[K31_RING_RADIUS - offset];
-            }
-            const uint64_t outputBase = outputX * channels + channelBase;
-            dst[outputBase] = sum.x;
-            if (channelBase + 1U < channels) dst[outputBase + 1U] = sum.y;
-            if (channelBase + 2U < channels) dst[outputBase + 2U] = sum.z;
-            if (channelBase + 3U < channels) dst[outputBase + 3U] = sum.w;
-        }
-        asc_syncthreads();
-        continue;
-#endif
-
-        uint32_t centerSlot = K31_RING_RADIUS;
-        uint32_t replaceSlot = 0U;
-        for (uint32_t outputY = 0U; outputY < height; ++outputY) {
-            if (active) {
-                float4 sum = ring4[(centerSlot * K31_RING_TILE_W + localX) * 2U + channelGroup] *
-                    weightsY[K31_RING_RADIUS];
-#pragma unroll 1
-                for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-                    const uint32_t upperSlot = centerSlot >= offset ?
-                        centerSlot - offset : centerSlot + K31_RING_ROWS - offset;
-                    const uint32_t lowerUnwrapped = centerSlot + offset;
-                    const uint32_t lowerSlot = lowerUnwrapped < K31_RING_ROWS ?
-                        lowerUnwrapped : lowerUnwrapped - K31_RING_ROWS;
-                    const float4 pair =
-                        ring4[(upperSlot * K31_RING_TILE_W + localX) * 2U + channelGroup] +
-                        ring4[(lowerSlot * K31_RING_TILE_W + localX) * 2U + channelGroup];
-                    sum += pair * weightsY[K31_RING_RADIUS - offset];
-                }
-                const uint64_t outputBase =
-                    (static_cast<uint64_t>(outputY) * width + outputX) * channels + channelBase;
-                dst[outputBase] = sum.x;
-                if (channelBase + 1U < channels) dst[outputBase + 1U] = sum.y;
-                if (channelBase + 2U < channels) dst[outputBase + 2U] = sum.z;
-                if (channelBase + 3U < channels) dst[outputBase + 3U] = sum.w;
-            }
-            asc_syncthreads();
-
-            if (outputY + 1U < height) {
-                const int32_t sourceY = BorderCoord(
-                    static_cast<int32_t>(outputY) + static_cast<int32_t>(K31_RING_RADIUS) + 1,
-                    static_cast<int32_t>(height), borderType);
-                LoadFusedK31PatchRowFloat4(
-                    sourceY, tileBaseX, width, channels, channelOffset, channelGroup,
-                    borderType, patch, src);
-                asc_syncthreads();
-                const float4 horizontal = active ? ComputeFusedK31HorizontalFromPatchFloat4(
-                    localX, channelGroup, weightsX, patch) : make_float4(0.0f, 0.0f, 0.0f, 0.0f);
-                ring4[(replaceSlot * K31_RING_TILE_W + localX) * 2U + channelGroup] = horizontal;
-            }
-            asc_syncthreads();
-            centerSlot = centerSlot + 1U < K31_RING_ROWS ? centerSlot + 1U : 0U;
-            replaceSlot = replaceSlot + 1U < K31_RING_ROWS ? replaceSlot + 1U : 0U;
-        }
-    }
-}
-
-static constexpr uint32_t K31_CHANNEL_RING_TILE_W = 22U;
-static constexpr uint32_t K31_CHANNEL_RING_CHANNELS = 64U;
-static constexpr uint32_t K31_CHANNEL_PATCH_W =
-    K31_CHANNEL_RING_TILE_W + 2U * K31_RING_RADIUS;
-static constexpr uint32_t K31_CHANNEL_RING_ROW_ELEMENTS =
-    K31_CHANNEL_RING_TILE_W * K31_CHANNEL_RING_CHANNELS;
-
-__simt_vf__ __aicore__ __launch_bounds__(64) inline void GaussianBlurFusedK31ChannelRingKernel(
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t totalTiles,
-    uint32_t tilesX,
-    uint32_t coreIndex,
-    uint32_t coreCount,
-    uint32_t borderType,
-    __ubuf__ const float* weightsX,
-    __ubuf__ const float* weightsY,
-    __ubuf__ float* ring,
-    __ubuf__ float* patch,
-    __gm__ const float* src,
-    __gm__ float* dst)
-{
-    const uint32_t localChannel = threadIdx.x;
-    for (uint32_t tileId = coreIndex; tileId < totalTiles; tileId += coreCount) {
-        const uint32_t tileX = tileId % tilesX;
-        const uint32_t channelOffset =
-            (tileId / tilesX) * K31_CHANNEL_RING_CHANNELS;
-        const uint32_t channel = channelOffset + localChannel;
-        const bool channelActive = channel < channels;
-        const int32_t tileBaseX =
-            static_cast<int32_t>(tileX * K31_CHANNEL_RING_TILE_W) -
-            static_cast<int32_t>(K31_RING_RADIUS);
-
-#pragma unroll 1
-        for (uint32_t ringRow = 0U; ringRow < K31_RING_ROWS; ++ringRow) {
-            const int32_t sourceY = BorderCoord(
-                static_cast<int32_t>(ringRow) - static_cast<int32_t>(K31_RING_RADIUS),
-                static_cast<int32_t>(height), borderType);
-#pragma unroll 1
-            for (uint32_t patchX = 0U; patchX < K31_CHANNEL_PATCH_W; ++patchX) {
-                const int32_t sourceX = BorderCoord(
-                    tileBaseX + static_cast<int32_t>(patchX),
-                    static_cast<int32_t>(width), borderType);
-                float value = 0.0f;
-                if (channelActive && sourceY >= 0 && sourceX >= 0) {
-                    value = src[ElementOffset(
-                        static_cast<uint32_t>(sourceY), static_cast<uint32_t>(sourceX),
-                        width, channels, channel)];
-                }
-                patch[patchX * K31_CHANNEL_RING_CHANNELS + localChannel] = value;
-            }
-            asc_syncthreads();
-
-#pragma unroll 1
-            for (uint32_t localX = 0U; localX < K31_CHANNEL_RING_TILE_W; ++localX) {
-                const uint32_t centerX = localX + K31_RING_RADIUS;
-                float sum = patch[centerX * K31_CHANNEL_RING_CHANNELS + localChannel] *
-                    weightsX[K31_RING_RADIUS];
-#pragma unroll 1
-                for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-                    const float pair =
-                        patch[(centerX - offset) * K31_CHANNEL_RING_CHANNELS + localChannel] +
-                        patch[(centerX + offset) * K31_CHANNEL_RING_CHANNELS + localChannel];
-                    sum += pair * weightsX[K31_RING_RADIUS - offset];
-                }
-                ring[ringRow * K31_CHANNEL_RING_ROW_ELEMENTS +
-                     localX * K31_CHANNEL_RING_CHANNELS + localChannel] = sum;
-            }
-            asc_syncthreads();
-        }
-
-        uint32_t centerSlot = K31_RING_RADIUS;
-        uint32_t replaceSlot = 0U;
-        for (uint32_t outputY = 0U; outputY < height; ++outputY) {
-#pragma unroll 1
-            for (uint32_t localX = 0U; localX < K31_CHANNEL_RING_TILE_W; ++localX) {
-                const uint32_t outputX = tileX * K31_CHANNEL_RING_TILE_W + localX;
-                if (channelActive && outputX < width) {
-                    float sum = ring[centerSlot * K31_CHANNEL_RING_ROW_ELEMENTS +
-                        localX * K31_CHANNEL_RING_CHANNELS + localChannel] *
-                        weightsY[K31_RING_RADIUS];
-#pragma unroll 1
-                    for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-                        const uint32_t upperSlot = centerSlot >= offset ?
-                            centerSlot - offset : centerSlot + K31_RING_ROWS - offset;
-                        const uint32_t lowerUnwrapped = centerSlot + offset;
-                        const uint32_t lowerSlot = lowerUnwrapped < K31_RING_ROWS ?
-                            lowerUnwrapped : lowerUnwrapped - K31_RING_ROWS;
-                        const float pair =
-                            ring[upperSlot * K31_CHANNEL_RING_ROW_ELEMENTS +
-                                localX * K31_CHANNEL_RING_CHANNELS + localChannel] +
-                            ring[lowerSlot * K31_CHANNEL_RING_ROW_ELEMENTS +
-                                localX * K31_CHANNEL_RING_CHANNELS + localChannel];
-                        sum += pair * weightsY[K31_RING_RADIUS - offset];
-                    }
-                    dst[ElementOffset(outputY, outputX, width, channels, channel)] = sum;
-                }
-            }
-            asc_syncthreads();
-
-            if (outputY + 1U < height) {
-                const int32_t sourceY = BorderCoord(
-                    static_cast<int32_t>(outputY) + static_cast<int32_t>(K31_RING_RADIUS) + 1,
-                    static_cast<int32_t>(height), borderType);
-#pragma unroll 1
-                for (uint32_t patchX = 0U; patchX < K31_CHANNEL_PATCH_W; ++patchX) {
-                    const int32_t sourceX = BorderCoord(
-                        tileBaseX + static_cast<int32_t>(patchX),
-                        static_cast<int32_t>(width), borderType);
-                    float value = 0.0f;
-                    if (channelActive && sourceY >= 0 && sourceX >= 0) {
-                        value = src[ElementOffset(
-                            static_cast<uint32_t>(sourceY), static_cast<uint32_t>(sourceX),
-                            width, channels, channel)];
-                    }
-                    patch[patchX * K31_CHANNEL_RING_CHANNELS + localChannel] = value;
-                }
-                asc_syncthreads();
-
-#pragma unroll 1
-                for (uint32_t localX = 0U; localX < K31_CHANNEL_RING_TILE_W; ++localX) {
-                    const uint32_t centerX = localX + K31_RING_RADIUS;
-                    float sum = patch[centerX * K31_CHANNEL_RING_CHANNELS + localChannel] *
-                        weightsX[K31_RING_RADIUS];
-#pragma unroll 1
-                    for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-                        const float pair =
-                            patch[(centerX - offset) * K31_CHANNEL_RING_CHANNELS + localChannel] +
-                            patch[(centerX + offset) * K31_CHANNEL_RING_CHANNELS + localChannel];
-                        sum += pair * weightsX[K31_RING_RADIUS - offset];
-                    }
-                    ring[replaceSlot * K31_CHANNEL_RING_ROW_ELEMENTS +
-                         localX * K31_CHANNEL_RING_CHANNELS + localChannel] = sum;
-                }
-            }
-            asc_syncthreads();
-            centerSlot = centerSlot + 1U < K31_RING_ROWS ? centerSlot + 1U : 0U;
-            replaceSlot = replaceSlot + 1U < K31_RING_ROWS ? replaceSlot + 1U : 0U;
-        }
-    }
-}
-
-static constexpr uint32_t K31_BLOCK_CHANNELS = 2U;
-static constexpr uint32_t K31_BLOCK_ROW_ELEMENTS = K31_RING_TILE_W * K31_BLOCK_CHANNELS;
-
-__simt_vf__ __aicore__ __launch_bounds__(128) inline void GaussianBlurK31HorizontalBlockKernel(
-    uint32_t sourceBaseY,
-    uint32_t inputRows,
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t tileX,
-    uint32_t channelOffset,
-    uint32_t borderType,
-    __ubuf__ const float* weightsX,
-    __ubuf__ float* horizontal,
-    __ubuf__ float* patch,
-    __gm__ const float* src)
-{
-    const uint32_t localX = threadIdx.x;
-    const uint32_t outputX = tileX * K31_RING_TILE_W + localX;
-    const bool active = outputX < width && channelOffset < channels;
-    const int32_t tileBaseX =
-        static_cast<int32_t>(tileX * K31_RING_TILE_W) - static_cast<int32_t>(K31_RING_RADIUS);
-    for (uint32_t inputRow = 0U; inputRow < inputRows; ++inputRow) {
-        const int32_t sourceY = BorderCoord(
-            static_cast<int32_t>(sourceBaseY + inputRow) - static_cast<int32_t>(K31_RING_RADIUS),
-            static_cast<int32_t>(height), borderType);
-#pragma unroll 1
-        for (uint32_t patchX = localX; patchX < K31_PATCH_W; patchX += K31_RING_TILE_W) {
-            const int32_t sourceX = BorderCoord(
-                tileBaseX + static_cast<int32_t>(patchX), static_cast<int32_t>(width), borderType);
-            float value0 = 0.0f;
-            float value1 = 0.0f;
-            if (sourceY >= 0 && sourceX >= 0 && channelOffset < channels) {
-                const uint64_t base = ElementOffset(
-                    static_cast<uint32_t>(sourceY), static_cast<uint32_t>(sourceX), width,
-                    channels, channelOffset);
-                value0 = src[base];
-                if (channelOffset + 1U < channels) value1 = src[base + 1U];
-            }
-            patch[patchX * K31_BLOCK_CHANNELS] = value0;
-            patch[patchX * K31_BLOCK_CHANNELS + 1U] = value1;
-        }
-        asc_syncthreads();
-        if (active) {
-            const uint32_t centerX = localX + K31_RING_RADIUS;
-            float sum0 = patch[centerX * K31_BLOCK_CHANNELS] * weightsX[K31_RING_RADIUS];
-            float sum1 = patch[centerX * K31_BLOCK_CHANNELS + 1U] * weightsX[K31_RING_RADIUS];
-#pragma unroll 1
-            for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-                const uint32_t leftBase = (centerX - offset) * K31_BLOCK_CHANNELS;
-                const uint32_t rightBase = (centerX + offset) * K31_BLOCK_CHANNELS;
-                sum0 += (patch[leftBase] + patch[rightBase]) * weightsX[K31_RING_RADIUS - offset];
-                sum1 += (patch[leftBase + 1U] + patch[rightBase + 1U]) *
-                    weightsX[K31_RING_RADIUS - offset];
-            }
-            const uint32_t horizontalBase =
-                (inputRow * K31_RING_TILE_W + localX) * K31_BLOCK_CHANNELS;
-            horizontal[horizontalBase] = sum0;
-            horizontal[horizontalBase + 1U] = sum1;
-        }
-        asc_syncthreads();
-    }
-}
-
-
-__simt_vf__ __aicore__ __launch_bounds__(2048) inline void GaussianBlurK31VerticalBlockSimtVF(
-    __ubuf__ const float* horizontal,
-    __ubuf__ const float* weightsY,
-    __ubuf__ float* output,
-    uint32_t outputRows)
-{
-    const uint32_t totalPixels = outputRows * K31_RING_TILE_W;
-    for (uint32_t pixel = threadIdx.x; pixel < totalPixels; pixel += blockDim.x) {
-        const uint32_t outputRow = pixel / K31_RING_TILE_W;
-        const uint32_t localX = pixel - outputRow * K31_RING_TILE_W;
-        const uint32_t centerBase =
-            ((outputRow + K31_RING_RADIUS) * K31_RING_TILE_W + localX) *
-            K31_BLOCK_CHANNELS;
-        float sum0 = horizontal[centerBase] * weightsY[K31_RING_RADIUS];
-        float sum1 = horizontal[centerBase + 1U] * weightsY[K31_RING_RADIUS];
-#pragma unroll 1
-        for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-            const uint32_t elementOffset = offset * K31_BLOCK_ROW_ELEMENTS;
-            sum0 += (horizontal[centerBase - elementOffset] +
-                horizontal[centerBase + elementOffset]) * weightsY[K31_RING_RADIUS - offset];
-            sum1 += (horizontal[centerBase - elementOffset + 1U] +
-                horizontal[centerBase + elementOffset + 1U]) * weightsY[K31_RING_RADIUS - offset];
-        }
-        const uint32_t outputBase = pixel * K31_BLOCK_CHANNELS;
-        output[outputBase] = sum0;
-        output[outputBase + 1U] = sum1;
-    }
-}
-
-__simt_vf__ __aicore__ __launch_bounds__(128) inline void GaussianBlurK31StoreBlockKernel(
-    uint32_t outputBaseY,
-    uint32_t outputRows,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t tileX,
-    uint32_t channelOffset,
-    __ubuf__ const float* output,
-    __gm__ float* dst)
-{
-    const uint32_t localX = threadIdx.x;
-    const uint32_t outputX = tileX * K31_RING_TILE_W + localX;
-    if (outputX >= width || channelOffset >= channels) {
-        return;
-    }
-    for (uint32_t outputRow = 0U; outputRow < outputRows; ++outputRow) {
-        const uint32_t localBase =
-            (outputRow * K31_RING_TILE_W + localX) * K31_BLOCK_CHANNELS;
-        const uint64_t outputBase =
-            (static_cast<uint64_t>(outputBaseY + outputRow) * width + outputX) * channels + channelOffset;
-        dst[outputBase] = output[localBase];
-        if (channelOffset + 1U < channels) dst[outputBase + 1U] = output[localBase + 1U];
-    }
-}
-
-static constexpr uint32_t K31_DUAL_SIMD_CHANNELS = 2U;
-static constexpr uint32_t K31_DUAL_SIMD_RAW_ROW_ELEMENTS = 192U;
-
-__simt_vf__ __aicore__ __launch_bounds__(128) inline void GaussianBlurK31GatherBlockKernel(
-    uint32_t sourceBaseY,
-    uint32_t inputRows,
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t tileX,
-    uint32_t channelOffset,
-    uint32_t borderType,
-    __ubuf__ float* raw,
-    __gm__ const float* src)
-{
-    const uint32_t localX = threadIdx.x;
-    const int32_t tileBaseX =
-        static_cast<int32_t>(tileX * K31_RING_TILE_W) - static_cast<int32_t>(K31_RING_RADIUS);
-    for (uint32_t inputRow = 0U; inputRow < inputRows; ++inputRow) {
-        const int32_t sourceY = BorderCoord(
-            static_cast<int32_t>(sourceBaseY + inputRow) - static_cast<int32_t>(K31_RING_RADIUS),
-            static_cast<int32_t>(height), borderType);
-#pragma unroll 1
-        for (uint32_t patchX = localX; patchX < K31_PATCH_W; patchX += K31_RING_TILE_W) {
-            const int32_t sourceX = BorderCoord(
-                tileBaseX + static_cast<int32_t>(patchX), static_cast<int32_t>(width), borderType);
-            float value0 = 0.0f;
-            float value1 = 0.0f;
-            if (sourceY >= 0 && sourceX >= 0 && channelOffset < channels) {
-                const uint64_t sourceBase = ElementOffset(
-                    static_cast<uint32_t>(sourceY), static_cast<uint32_t>(sourceX), width,
-                    channels, channelOffset);
-                value0 = src[sourceBase];
-                if (channelOffset + 1U < channels) value1 = src[sourceBase + 1U];
-            }
-            const uint32_t rawBase =
-                inputRow * K31_DUAL_SIMD_RAW_ROW_ELEMENTS + patchX * K31_DUAL_SIMD_CHANNELS;
-            raw[rawBase] = value0;
-            raw[rawBase + 1U] = value1;
-        }
-    }
-}
-
-__simt_vf__ __aicore__ __launch_bounds__(128) inline void GaussianBlurK31GatherHaloKernel(
-    uint32_t sourceBaseY,
-    uint32_t inputRows,
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t tileX,
-    uint32_t channelOffset,
-    uint32_t borderType,
-    __ubuf__ float* raw,
-    __gm__ const float* src,
-    uint32_t haloBegin,
-    uint32_t haloEnd)
-{
-    const uint32_t patchX = haloBegin + threadIdx.x;
-    if (patchX >= haloEnd) {
-        return;
-    }
-    const int32_t tileBaseX =
-        static_cast<int32_t>(tileX * K31_RING_TILE_W) - static_cast<int32_t>(K31_RING_RADIUS);
-    const int32_t sourceX = BorderCoord(
-        tileBaseX + static_cast<int32_t>(patchX), static_cast<int32_t>(width), borderType);
-    for (uint32_t inputRow = 0U; inputRow < inputRows; ++inputRow) {
-        const int32_t sourceY = BorderCoord(
-            static_cast<int32_t>(sourceBaseY + inputRow) - static_cast<int32_t>(K31_RING_RADIUS),
-            static_cast<int32_t>(height), borderType);
-        float value0 = 0.0f;
-        float value1 = 0.0f;
-        if (sourceY >= 0 && sourceX >= 0 && channelOffset < channels) {
-            const uint64_t sourceBase = ElementOffset(
-                static_cast<uint32_t>(sourceY), static_cast<uint32_t>(sourceX), width,
-                channels, channelOffset);
-            value0 = src[sourceBase];
-            if (channelOffset + 1U < channels) value1 = src[sourceBase + 1U];
-        }
-        const uint32_t rawBase =
-            inputRow * K31_DUAL_SIMD_RAW_ROW_ELEMENTS + patchX * K31_DUAL_SIMD_CHANNELS;
-        raw[rawBase] = value0;
-        raw[rawBase + 1U] = value1;
-    }
-}
-
-
-__simt_vf__ __aicore__ __launch_bounds__(2048) inline void GaussianBlurK31HorizontalBlockSimtVF(
-    __ubuf__ const float* raw,
-    __ubuf__ const float* weightsX,
-    __ubuf__ float* horizontal,
-    uint32_t inputRows)
-{
-    const uint32_t totalPixels = inputRows * K31_RING_TILE_W;
-    for (uint32_t pixel = threadIdx.x; pixel < totalPixels; pixel += blockDim.x) {
-        const uint32_t inputRow = pixel / K31_RING_TILE_W;
-        const uint32_t localX = pixel - inputRow * K31_RING_TILE_W;
-        const uint32_t centerBase = inputRow * K31_DUAL_SIMD_RAW_ROW_ELEMENTS +
-            (localX + K31_RING_RADIUS) * K31_DUAL_SIMD_CHANNELS;
-        float sum0 = raw[centerBase] * weightsX[K31_RING_RADIUS];
-        float sum1 = raw[centerBase + 1U] * weightsX[K31_RING_RADIUS];
-#pragma unroll 1
-        for (uint32_t offset = 1U; offset <= K31_RING_RADIUS; ++offset) {
-            const uint32_t elementOffset = offset * K31_DUAL_SIMD_CHANNELS;
-            sum0 += (raw[centerBase - elementOffset] + raw[centerBase + elementOffset]) *
-                weightsX[K31_RING_RADIUS - offset];
-            sum1 += (raw[centerBase - elementOffset + 1U] +
-                raw[centerBase + elementOffset + 1U]) * weightsX[K31_RING_RADIUS - offset];
-        }
-        const uint32_t outputBase = pixel * K31_DUAL_SIMD_CHANNELS;
-        horizontal[outputBase] = sum0;
-        horizontal[outputBase + 1U] = sum1;
-    }
-}
 
 static constexpr uint32_t K31_STREAM_TILE_W = 128U;
 static constexpr uint32_t K31_STREAM_CHANNELS = 8U;
@@ -4382,9 +3423,6 @@ static constexpr uint32_t K31_C1_PENDING_OFFSET = 1024U;
 static constexpr uint32_t K31_C1_K31_TILE_W = 128U;
 static constexpr uint32_t K31_C1_OUTPUT_BATCH_ROWS =
     K31_STREAM_OUTPUT_BATCH_ROWS * K31_STREAM_CHANNELS;
-static constexpr uint32_t K31_C1_SCRATCH_ELEMENTS =
-    K31_RING_ROWS * K31_STREAM_RING_ROW_ELEMENTS;
-
 __aicore__ inline uint32_t GaussianBlurC1TileWeight(
     uint32_t width,
     uint32_t kernelSizeX,
@@ -4959,26 +3997,6 @@ __simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurHorizontal
     }
 }
 
-template <uint32_t KernelSize>
-__simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurHorizontalC1FixedVF(
-    __ubuf__ float* raw,
-    __ubuf__ const float* weightsX,
-    uint32_t outputWidth,
-    __ubuf__ float* ringRow)
-{
-    constexpr uint32_t radiusX = KernelSize / 2U;
-    for (uint32_t outputX = threadIdx.x; outputX < outputWidth;
-         outputX += blockDim.x) {
-        const uint32_t center = outputX + radiusX;
-        float sum = raw[center] * weightsX[radiusX];
-#pragma unroll
-        for (uint32_t offset = 1U; offset <= radiusX; ++offset) {
-            sum += (raw[center - offset] + raw[center + offset]) *
-                weightsX[radiusX - offset];
-        }
-        ringRow[outputX] = sum;
-    }
-}
 
 __simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurHorizontalC1K31PairVF(
     __ubuf__ float* raw,
@@ -4999,7 +4017,7 @@ __simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurHorizontal
             float sum1 = center1 * weightsX[radiusX];
             float previousLeft = center0;
             float previousRight = center1;
-#pragma unroll
+#pragma unroll 1
             for (uint32_t offset = 1U; offset <= radiusX; ++offset) {
                 const float left = raw[center - offset];
                 const float right = raw[center + 1U + offset];
@@ -5011,7 +4029,7 @@ __simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurHorizontal
             }
             ringRow[outputX + 1U] = sum1;
         } else {
-#pragma unroll
+#pragma unroll 1
             for (uint32_t offset = 1U; offset <= radiusX; ++offset) {
                 sum0 += (raw[center - offset] + raw[center + offset]) *
                     weightsX[radiusX - offset];
@@ -5048,7 +4066,7 @@ __simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurHorizontal
     }
     const uint32_t center = outputX + radiusX;
     float sum = rawRow[center] * weightsX[radiusX];
-#pragma unroll
+#pragma unroll 1
     for (uint32_t offset = 1U; offset <= radiusX; ++offset) {
         sum += (rawRow[center - offset] + rawRow[center + offset]) *
             weightsX[radiusX - offset];
@@ -5158,291 +4176,10 @@ __aicore__ inline void RunGaussianBlurVerticalC1(
             dim3{256U, 1U, 1U}, ring, weightsY, centerSlot, outputWidth, output);
         return;
     }
-    if (ringRows == 31U) {
-        asc_vf_call<GaussianBlurVerticalC1FixedVF<31U>>(
-            dim3{256U, 1U, 1U}, ring, weightsY, centerSlot, outputWidth, output);
-        return;
-    }
+    // Keep the 31-tap loop dynamic: unrolling all 15 pairs exceeds the A5 VF branch-offset limit.
     asc_vf_call<GaussianBlurVerticalC1RuntimeVF>(
         dim3{256U, 1U, 1U}, ring, weightsY, ringRows, radiusY,
         centerSlot, outputWidth, output);
-}
-
-template <uint32_t FixedKernelSizeX = 0U, uint32_t FixedKernelSizeY = 0U>
-__simt_vf__ __aicore__ __launch_bounds__(256) inline void GaussianBlurC1TileVF(
-    __gm__ const float* src,
-    __gm__ float* dst,
-    __ubuf__ float* horizontal,
-    __ubuf__ const float* weightsX,
-    __ubuf__ const float* weightsY,
-    uint32_t height,
-    uint32_t width,
-    uint32_t kernelSizeX,
-    uint32_t kernelSizeY,
-    uint32_t borderType,
-    uint32_t outputBaseY,
-    uint32_t outputRows,
-    uint32_t outputBaseX,
-    uint32_t outputWidth)
-{
-    const uint32_t effectiveKernelSizeX = FixedKernelSizeX != 0U ?
-        FixedKernelSizeX : kernelSizeX;
-    const uint32_t effectiveKernelSizeY = FixedKernelSizeY != 0U ?
-        FixedKernelSizeY : kernelSizeY;
-    const uint32_t radiusX = effectiveKernelSizeX / 2U;
-    const uint32_t radiusY = effectiveKernelSizeY / 2U;
-    const uint32_t horizontalRows = outputRows + effectiveKernelSizeY - 1U;
-    const uint32_t rowGroups = blockDim.x / outputWidth;
-    const uint32_t activeThreads = rowGroups * outputWidth;
-    const bool interiorX = outputBaseX >= radiusX &&
-        outputBaseX + outputWidth + radiusX <= width;
-    if constexpr (FixedKernelSizeX != 0U) {
-        if (interiorX) {
-            const uint32_t pairsPerRow = (outputWidth + 1U) / 2U;
-            const uint32_t pairElements = horizontalRows * pairsPerRow;
-            for (uint32_t pairElement = threadIdx.x; pairElement < pairElements;
-                 pairElement += blockDim.x) {
-                const uint32_t localRow = pairElement / pairsPerRow;
-                const uint32_t localX = (pairElement % pairsPerRow) * 2U;
-                const int32_t sourceY = BorderCoord(
-                    static_cast<int32_t>(outputBaseY + localRow) - static_cast<int32_t>(radiusY),
-                    static_cast<int32_t>(height), borderType);
-                float sum0 = 0.0f;
-                float sum1 = 0.0f;
-                if (sourceY >= 0) {
-                    const uint64_t sourceRow = static_cast<uint64_t>(sourceY) * width;
-                    const uint32_t centerX = outputBaseX + localX;
-                    const float center0 = src[sourceRow + centerX];
-                    sum0 = center0 * weightsX[FixedKernelSizeX / 2U];
-                    if (localX + 1U < outputWidth) {
-                        const float center1 = src[sourceRow + centerX + 1U];
-                        sum1 = center1 * weightsX[FixedKernelSizeX / 2U];
-                        float previousLeft = center0;
-                        float previousRight = center1;
-#pragma unroll
-                        for (uint32_t offset = 1U; offset <= FixedKernelSizeX / 2U; ++offset) {
-                            const float left = src[sourceRow + centerX - offset];
-                            const float right = src[sourceRow + centerX + 1U + offset];
-                            const float weight = weightsX[FixedKernelSizeX / 2U - offset];
-                            sum0 += (left + previousRight) * weight;
-                            sum1 += (previousLeft + right) * weight;
-                            previousLeft = left;
-                            previousRight = right;
-                        }
-                    } else {
-#pragma unroll
-                        for (uint32_t offset = 1U; offset <= FixedKernelSizeX / 2U; ++offset) {
-                            const float pair = src[sourceRow + centerX - offset] +
-                                src[sourceRow + centerX + offset];
-                            sum0 += pair * weightsX[FixedKernelSizeX / 2U - offset];
-                        }
-                    }
-                }
-                horizontal[localRow * outputWidth + localX] = sum0;
-                if (localX + 1U < outputWidth) {
-                    horizontal[localRow * outputWidth + localX + 1U] = sum1;
-                }
-            }
-        }
-    }
-    if (FixedKernelSizeX == 0U || !interiorX) {
-        const uint32_t interiorBegin = outputBaseX < radiusX ?
-            (radiusX - outputBaseX < outputWidth ? radiusX - outputBaseX : outputWidth) : 0U;
-        const uint32_t interiorGlobalEnd = width > radiusX ? width - radiusX : 0U;
-        const uint32_t interiorEnd = interiorGlobalEnd > outputBaseX ?
-            (interiorGlobalEnd - outputBaseX < outputWidth ?
-                interiorGlobalEnd - outputBaseX : outputWidth) : interiorBegin;
-        const uint32_t interiorWidth = interiorEnd > interiorBegin ?
-            interiorEnd - interiorBegin : 0U;
-        if constexpr (FixedKernelSizeX != 0U) {
-            const uint32_t pairsPerRow = (interiorWidth + 1U) / 2U;
-            const uint32_t pairElements = horizontalRows * pairsPerRow;
-            for (uint32_t pairElement = threadIdx.x; pairElement < pairElements;
-                 pairElement += blockDim.x) {
-                const uint32_t localRow = pairElement / pairsPerRow;
-                const uint32_t localX = interiorBegin + (pairElement % pairsPerRow) * 2U;
-                const int32_t sourceY = BorderCoord(
-                    static_cast<int32_t>(outputBaseY + localRow) - static_cast<int32_t>(radiusY),
-                    static_cast<int32_t>(height), borderType);
-                float sum0 = 0.0f;
-                float sum1 = 0.0f;
-                if (sourceY >= 0) {
-                    const uint64_t sourceRow = static_cast<uint64_t>(sourceY) * width;
-                    const uint32_t centerX = outputBaseX + localX;
-                    const float center0 = src[sourceRow + centerX];
-                    sum0 = center0 * weightsX[FixedKernelSizeX / 2U];
-                    if (localX + 1U < interiorEnd) {
-                        const float center1 = src[sourceRow + centerX + 1U];
-                        sum1 = center1 * weightsX[FixedKernelSizeX / 2U];
-                        float previousLeft = center0;
-                        float previousRight = center1;
-#pragma unroll
-                        for (uint32_t offset = 1U; offset <= FixedKernelSizeX / 2U; ++offset) {
-                            const float left = src[sourceRow + centerX - offset];
-                            const float right = src[sourceRow + centerX + 1U + offset];
-                            const float weight = weightsX[FixedKernelSizeX / 2U - offset];
-                            sum0 += (left + previousRight) * weight;
-                            sum1 += (previousLeft + right) * weight;
-                            previousLeft = left;
-                            previousRight = right;
-                        }
-                    } else {
-#pragma unroll
-                        for (uint32_t offset = 1U; offset <= FixedKernelSizeX / 2U; ++offset) {
-                            const float pair = src[sourceRow + centerX - offset] +
-                                src[sourceRow + centerX + offset];
-                            sum0 += pair * weightsX[FixedKernelSizeX / 2U - offset];
-                        }
-                    }
-                }
-                horizontal[localRow * outputWidth + localX] = sum0;
-                if (localX + 1U < interiorEnd) {
-                    horizontal[localRow * outputWidth + localX + 1U] = sum1;
-                }
-            }
-        } else {
-            const uint32_t interiorElements = horizontalRows * interiorWidth;
-            for (uint32_t element = threadIdx.x; element < interiorElements; element += blockDim.x) {
-                const uint32_t localRow = element / interiorWidth;
-                const uint32_t localX = interiorBegin + element % interiorWidth;
-                const int32_t sourceY = BorderCoord(
-                    static_cast<int32_t>(outputBaseY + localRow) - static_cast<int32_t>(radiusY),
-                    static_cast<int32_t>(height), borderType);
-                float sum = 0.0f;
-                if (sourceY >= 0) {
-                    const uint64_t sourceRow = static_cast<uint64_t>(sourceY) * width;
-                    const uint32_t centerX = outputBaseX + localX;
-                    sum = src[sourceRow + centerX] * weightsX[radiusX];
-#pragma unroll 1
-                    for (uint32_t offset = 1U; offset <= radiusX; ++offset) {
-                        const float pair = src[sourceRow + centerX - offset] +
-                            src[sourceRow + centerX + offset];
-                        sum += pair * weightsX[radiusX - offset];
-                    }
-                }
-                horizontal[localRow * outputWidth + localX] = sum;
-            }
-        }
-
-        const uint32_t boundaryWidth = interiorBegin + outputWidth - interiorEnd;
-        const uint32_t boundaryElements = horizontalRows * boundaryWidth;
-        for (uint32_t element = threadIdx.x; element < boundaryElements; element += blockDim.x) {
-            const uint32_t localRow = element / boundaryWidth;
-            const uint32_t boundaryX = element % boundaryWidth;
-            const uint32_t localX = boundaryX < interiorBegin ?
-                boundaryX : interiorEnd + boundaryX - interiorBegin;
-            const int32_t logicalCenterX = static_cast<int32_t>(outputBaseX + localX);
-            const int32_t sourceY = BorderCoord(
-                static_cast<int32_t>(outputBaseY + localRow) - static_cast<int32_t>(radiusY),
-                static_cast<int32_t>(height), borderType);
-            float sum = 0.0f;
-            if (sourceY >= 0) {
-                const uint64_t sourceRow = static_cast<uint64_t>(sourceY) * width;
-                const int32_t centerX = BorderCoord(
-                    logicalCenterX, static_cast<int32_t>(width), borderType);
-                if (centerX >= 0) {
-                    sum = src[sourceRow + static_cast<uint32_t>(centerX)] * weightsX[radiusX];
-                }
-                if constexpr (FixedKernelSizeX != 0U) {
-#pragma unroll
-                    for (uint32_t offset = 1U; offset <= FixedKernelSizeX / 2U; ++offset) {
-                        const int32_t leftX = BorderCoord(
-                            logicalCenterX - static_cast<int32_t>(offset),
-                            static_cast<int32_t>(width), borderType);
-                        const int32_t rightX = BorderCoord(
-                            logicalCenterX + static_cast<int32_t>(offset),
-                            static_cast<int32_t>(width), borderType);
-                        float pair = 0.0f;
-                        if (leftX >= 0) {
-                            pair += src[sourceRow + static_cast<uint32_t>(leftX)];
-                        }
-                        if (rightX >= 0) {
-                            pair += src[sourceRow + static_cast<uint32_t>(rightX)];
-                        }
-                        sum += pair * weightsX[FixedKernelSizeX / 2U - offset];
-                    }
-                } else {
-#pragma unroll 1
-                    for (uint32_t offset = 1U; offset <= radiusX; ++offset) {
-                        const int32_t leftX = BorderCoord(
-                            logicalCenterX - static_cast<int32_t>(offset),
-                            static_cast<int32_t>(width), borderType);
-                        const int32_t rightX = BorderCoord(
-                            logicalCenterX + static_cast<int32_t>(offset),
-                            static_cast<int32_t>(width), borderType);
-                        float pair = 0.0f;
-                        if (leftX >= 0) {
-                            pair += src[sourceRow + static_cast<uint32_t>(leftX)];
-                        }
-                        if (rightX >= 0) {
-                            pair += src[sourceRow + static_cast<uint32_t>(rightX)];
-                        }
-                        sum += pair * weightsX[radiusX - offset];
-                    }
-                }
-            }
-            horizontal[localRow * outputWidth + localX] = sum;
-        }
-    }
-    asc_syncthreads();
-
-    if constexpr (FixedKernelSizeY != 0U) {
-        const uint32_t outputPairs = (outputRows + 1U) / 2U;
-        const uint32_t pairElements = outputPairs * outputWidth;
-        for (uint32_t pairElement = threadIdx.x; pairElement < pairElements;
-             pairElement += blockDim.x) {
-            const uint32_t localX = pairElement % outputWidth;
-            const uint32_t localRow = (pairElement / outputWidth) * 2U;
-            const uint32_t centerRow = localRow + FixedKernelSizeY / 2U;
-            const float center0 = horizontal[centerRow * outputWidth + localX];
-            float sum0 = center0 * weightsY[FixedKernelSizeY / 2U];
-            if (localRow + 1U < outputRows) {
-                const float center1 = horizontal[(centerRow + 1U) * outputWidth + localX];
-                float sum1 = center1 * weightsY[FixedKernelSizeY / 2U];
-                float previousUpper = center0;
-                float previousLower = center1;
-#pragma unroll
-                for (uint32_t offset = 1U; offset <= FixedKernelSizeY / 2U; ++offset) {
-                    const float upper =
-                        horizontal[(centerRow - offset) * outputWidth + localX];
-                    const float lower =
-                        horizontal[(centerRow + 1U + offset) * outputWidth + localX];
-                    const float weight = weightsY[FixedKernelSizeY / 2U - offset];
-                    sum0 += (upper + previousLower) * weight;
-                    sum1 += (previousUpper + lower) * weight;
-                    previousUpper = upper;
-                    previousLower = lower;
-                }
-                dst[static_cast<uint64_t>(outputBaseY + localRow) * width +
-                    outputBaseX + localX] = sum0;
-                dst[static_cast<uint64_t>(outputBaseY + localRow + 1U) * width +
-                    outputBaseX + localX] = sum1;
-            } else {
-#pragma unroll
-                for (uint32_t offset = 1U; offset <= FixedKernelSizeY / 2U; ++offset) {
-                    const float pair =
-                        horizontal[(centerRow - offset) * outputWidth + localX] +
-                        horizontal[(centerRow + offset) * outputWidth + localX];
-                    sum0 += pair * weightsY[FixedKernelSizeY / 2U - offset];
-                }
-                dst[static_cast<uint64_t>(outputBaseY + localRow) * width +
-                    outputBaseX + localX] = sum0;
-            }
-        }
-    } else if (threadIdx.x < activeThreads) {
-        const uint32_t localX = threadIdx.x % outputWidth;
-        const uint32_t rowGroup = threadIdx.x / outputWidth;
-        for (uint32_t localRow = rowGroup; localRow < outputRows; localRow += rowGroups) {
-            float sum = horizontal[(localRow + radiusY) * outputWidth + localX] * weightsY[radiusY];
-#pragma unroll 1
-            for (uint32_t offset = 1U; offset <= radiusY; ++offset) {
-                const float pair = horizontal[(localRow + radiusY - offset) * outputWidth + localX] +
-                    horizontal[(localRow + radiusY + offset) * outputWidth + localX];
-                sum += pair * weightsY[radiusY - offset];
-            }
-            dst[static_cast<uint64_t>(outputBaseY + localRow) * width + outputBaseX + localX] = sum;
-        }
-    }
 }
 
 __aicore__ inline void CopyC1RowToUb(
@@ -5616,124 +4353,6 @@ __aicore__ inline void StoreK31C16RowToGm(
     }
 }
 
-static constexpr uint32_t FUSED_DIRECT_SIMT_THREADS = 256U;
-static constexpr uint64_t FUSED_DIRECT_SIMT_MAX_OUTPUTS = 512U;
-static constexpr uint64_t FUSED_DIRECT_SIMT_MAX_WORK = 262144U;
-
-__simt_vf__ __aicore__ __launch_bounds__(FUSED_DIRECT_SIMT_THREADS) inline void
-GaussianBlurFusedDirectSimtVF(
-    __gm__ const float* src,
-    __gm__ float* dst,
-    __ubuf__ const float* weightsX,
-    __ubuf__ const float* weightsY,
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t kernelSizeX,
-    uint32_t kernelSizeY,
-    uint32_t borderType,
-    uint32_t coreIndex,
-    uint32_t coreCount)
-{
-    const uint64_t total = static_cast<uint64_t>(height) * width * channels;
-    const uint64_t threadBase =
-        static_cast<uint64_t>(coreIndex) * blockDim.x + threadIdx.x;
-    const uint64_t threadStride = static_cast<uint64_t>(coreCount) * blockDim.x;
-    const int32_t radiusX = static_cast<int32_t>(kernelSizeX / 2U);
-    const int32_t radiusY = static_cast<int32_t>(kernelSizeY / 2U);
-    for (uint64_t outputIndex = threadBase; outputIndex < total; outputIndex += threadStride) {
-        const uint32_t channel = static_cast<uint32_t>(outputIndex % channels);
-        const uint64_t pixelIndex = outputIndex / channels;
-        const uint32_t outputX = static_cast<uint32_t>(pixelIndex % width);
-        const uint32_t outputY = static_cast<uint32_t>(pixelIndex / width);
-        float sum = 0.0f;
-#pragma unroll 1
-        for (uint32_t kernelY = 0U; kernelY < kernelSizeY; ++kernelY) {
-            const int32_t sourceY = BorderCoord(
-                static_cast<int32_t>(outputY) + static_cast<int32_t>(kernelY) - radiusY,
-                static_cast<int32_t>(height), borderType);
-            if (sourceY < 0) {
-                continue;
-            }
-            const float weightY = weightsY[kernelY];
-#pragma unroll 1
-            for (uint32_t kernelX = 0U; kernelX < kernelSizeX; ++kernelX) {
-                const int32_t sourceX = BorderCoord(
-                    static_cast<int32_t>(outputX) + static_cast<int32_t>(kernelX) - radiusX,
-                    static_cast<int32_t>(width), borderType);
-                if (sourceX < 0) {
-                    continue;
-                }
-                const uint64_t sourceOffset = ElementOffset(
-                    static_cast<uint32_t>(sourceY), static_cast<uint32_t>(sourceX),
-                    width, channels, channel);
-                sum += src[sourceOffset] * weightsX[kernelX] * weightY;
-            }
-        }
-        dst[outputIndex] = sum;
-    }
-}
-
-__simt_vf__ __aicore__ __launch_bounds__(FUSED_DIRECT_SIMT_THREADS) inline void
-GaussianBlurFusedSeparableSimtVF(
-    __gm__ const float* src,
-    __gm__ float* dst,
-    __ubuf__ float* horizontal,
-    __ubuf__ const float* weightsX,
-    __ubuf__ const float* weightsY,
-    uint32_t height,
-    uint32_t width,
-    uint32_t channels,
-    uint32_t kernelSizeX,
-    uint32_t kernelSizeY,
-    uint32_t borderType)
-{
-    const uint64_t total = static_cast<uint64_t>(height) * width * channels;
-    const int32_t radiusX = static_cast<int32_t>(kernelSizeX / 2U);
-    const int32_t radiusY = static_cast<int32_t>(kernelSizeY / 2U);
-    for (uint64_t outputIndex = threadIdx.x; outputIndex < total; outputIndex += blockDim.x) {
-        const uint32_t channel = static_cast<uint32_t>(outputIndex % channels);
-        const uint64_t pixelIndex = outputIndex / channels;
-        const uint32_t outputX = static_cast<uint32_t>(pixelIndex % width);
-        const uint32_t outputY = static_cast<uint32_t>(pixelIndex / width);
-        float sum = 0.0f;
-#pragma unroll 1
-        for (uint32_t kernelX = 0U; kernelX < kernelSizeX; ++kernelX) {
-            const int32_t sourceX = BorderCoord(
-                static_cast<int32_t>(outputX) + static_cast<int32_t>(kernelX) - radiusX,
-                static_cast<int32_t>(width), borderType);
-            if (sourceX < 0) {
-                continue;
-            }
-            const uint64_t sourceOffset = ElementOffset(
-                outputY, static_cast<uint32_t>(sourceX), width, channels, channel);
-            sum += src[sourceOffset] * weightsX[kernelX];
-        }
-        horizontal[outputIndex] = sum;
-    }
-    asc_syncthreads();
-    for (uint64_t outputIndex = threadIdx.x; outputIndex < total; outputIndex += blockDim.x) {
-        const uint32_t channel = static_cast<uint32_t>(outputIndex % channels);
-        const uint64_t pixelIndex = outputIndex / channels;
-        const uint32_t outputX = static_cast<uint32_t>(pixelIndex % width);
-        const uint32_t outputY = static_cast<uint32_t>(pixelIndex / width);
-        float sum = 0.0f;
-#pragma unroll 1
-        for (uint32_t kernelY = 0U; kernelY < kernelSizeY; ++kernelY) {
-            const int32_t sourceY = BorderCoord(
-                static_cast<int32_t>(outputY) + static_cast<int32_t>(kernelY) - radiusY,
-                static_cast<int32_t>(height), borderType);
-            if (sourceY < 0) {
-                continue;
-            }
-            const uint64_t horizontalOffset = ElementOffset(
-                static_cast<uint32_t>(sourceY), outputX, width, channels, channel);
-            sum += horizontal[horizontalOffset] * weightsY[kernelY];
-        }
-        dst[outputIndex] = sum;
-    }
-}
-
 __aicore__ inline void ProcessFusedK31DualSimd(
     GM_ADDR src, GM_ADDR dst, const GaussianBlurTilingData* tilingData)
 {
@@ -5763,36 +4382,6 @@ __aicore__ inline void ProcessFusedK31DualSimd(
         weightsY[index] = tilingData->weightsY[index];
     }
     AscendC::DataSyncBarrier<AscendC::MemDsbT::UB>();
-
-    const uint64_t directOutputs =
-        static_cast<uint64_t>(tilingData->h) * tilingData->w * tilingData->c;
-    const uint64_t directWork =
-        directOutputs * tilingData->kernelSize * tilingData->kernelSizeY;
-    if (tilingData->w < K31_STREAM_TILE_W &&
-        directOutputs <= FUSED_DIRECT_SIMT_MAX_OUTPUTS &&
-        directWork <= FUSED_DIRECT_SIMT_MAX_WORK) {
-        if (AscendC::GetBlockNum() == 1U) {
-            asc_vf_call<GaussianBlurFusedSeparableSimtVF>(
-                dim3{FUSED_DIRECT_SIMT_THREADS, 1U, 1U},
-                reinterpret_cast<__gm__ const float*>(src),
-                reinterpret_cast<__gm__ float*>(dst),
-                output, weightsX, weightsY,
-                tilingData->h, tilingData->w, tilingData->c,
-                tilingData->kernelSize, tilingData->kernelSizeY,
-                tilingData->borderType);
-            return;
-        }
-        asc_vf_call<GaussianBlurFusedDirectSimtVF>(
-            dim3{FUSED_DIRECT_SIMT_THREADS, 1U, 1U},
-            reinterpret_cast<__gm__ const float*>(src),
-            reinterpret_cast<__gm__ float*>(dst),
-            weightsX, weightsY,
-            tilingData->h, tilingData->w, tilingData->c,
-            tilingData->kernelSize, tilingData->kernelSizeY,
-            tilingData->borderType,
-            AscendC::GetBlockIdx(), AscendC::GetBlockNum());
-        return;
-    }
 
     AscendC::GlobalTensor<float> srcGlobal;
     AscendC::GlobalTensor<float> dstGlobal;
@@ -5849,61 +4438,6 @@ __aicore__ inline void ProcessFusedK31DualSimd(
                 (8U - c1ValidLocalStart % 8U) % 8U;
             __ubuf__ float* alignedRaw = raw + c1RawAlignment;
             __ubuf__ float* alignedRaw1 = raw + K31_C1_RAW_ROW_STRIDE + c1RawAlignment;
-            const uint32_t tileScratchElements =
-                (outputRows + kernelSizeY - 1U) * activeWidth;
-            const bool c1TilePreferred = kernelSizeX != 31U || activeWidth <= 16U;
-            if (c1TilePreferred && tileScratchElements <= K31_C1_SCRATCH_ELEMENTS) {
-                if (kernelSizeX == 7U && kernelSizeY == 31U) {
-                    asc_vf_call<GaussianBlurC1TileVF<7U, 31U>>(
-                        dim3{256U, 1U, 1U},
-                        reinterpret_cast<__gm__ const float*>(src),
-                        reinterpret_cast<__gm__ float*>(dst),
-                        ring, weightsX, weightsY,
-                        tilingData->h, tilingData->w, kernelSizeX, kernelSizeY,
-                        tilingData->borderType, outputBaseY, outputRows, outputBaseX, activeWidth);
-                } else if (kernelSizeX == 21U && kernelSizeY == 15U) {
-                    asc_vf_call<GaussianBlurC1TileVF<21U, 15U>>(
-                        dim3{256U, 1U, 1U},
-                        reinterpret_cast<__gm__ const float*>(src),
-                        reinterpret_cast<__gm__ float*>(dst),
-                        ring, weightsX, weightsY,
-                        tilingData->h, tilingData->w, kernelSizeX, kernelSizeY,
-                        tilingData->borderType, outputBaseY, outputRows, outputBaseX, activeWidth);
-                } else if (kernelSizeX == 3U && kernelSizeY == 21U) {
-                    asc_vf_call<GaussianBlurC1TileVF<3U, 21U>>(
-                        dim3{256U, 1U, 1U},
-                        reinterpret_cast<__gm__ const float*>(src),
-                        reinterpret_cast<__gm__ float*>(dst),
-                        ring, weightsX, weightsY,
-                        tilingData->h, tilingData->w, kernelSizeX, kernelSizeY,
-                        tilingData->borderType, outputBaseY, outputRows, outputBaseX, activeWidth);
-                } else if (kernelSizeX == 15U && kernelSizeY == 3U) {
-                    asc_vf_call<GaussianBlurC1TileVF<15U, 3U>>(
-                        dim3{256U, 1U, 1U},
-                        reinterpret_cast<__gm__ const float*>(src),
-                        reinterpret_cast<__gm__ float*>(dst),
-                        ring, weightsX, weightsY,
-                        tilingData->h, tilingData->w, kernelSizeX, kernelSizeY,
-                        tilingData->borderType, outputBaseY, outputRows, outputBaseX, activeWidth);
-                } else if (kernelSizeX == 11U && kernelSizeY == 3U) {
-                    asc_vf_call<GaussianBlurC1TileVF<11U, 3U>>(
-                        dim3{256U, 1U, 1U},
-                        reinterpret_cast<__gm__ const float*>(src),
-                        reinterpret_cast<__gm__ float*>(dst),
-                        ring, weightsX, weightsY,
-                        tilingData->h, tilingData->w, kernelSizeX, kernelSizeY,
-                        tilingData->borderType, outputBaseY, outputRows, outputBaseX, activeWidth);
-                } else {
-                    asc_vf_call<GaussianBlurC1TileVF<>>(
-                        dim3{256U, 1U, 1U},
-                        reinterpret_cast<__gm__ const float*>(src),
-                        reinterpret_cast<__gm__ float*>(dst),
-                        ring, weightsX, weightsY,
-                        tilingData->h, tilingData->w, kernelSizeX, kernelSizeY,
-                        tilingData->borderType, outputBaseY, outputRows, outputBaseX, activeWidth);
-                }
-                continue;
-            }
             uint32_t ringRow = 0U;
             if (kernelSizeX == 31U) {
                 for (; ringRow + 1U < kernelSizeY; ringRow += 2U) {
@@ -5984,11 +4518,20 @@ __aicore__ inline void ProcessFusedK31DualSimd(
                                     K31_C1_RAW_ROW_STRIDE + c1RawAlignment,
                                     eventMte2ToV, raw,
                                     reinterpret_cast<__gm__ const float*>(src));
-                                asc_vf_call<GaussianBlurHorizontalC1K31DualVF>(
-                                    dim3{256U, 1U, 1U}, alignedRaw, alignedRaw1,
-                                    weightsX, activeWidth,
-                                    ring + replaceSlot * K31_C1_RING_ROW_ELEMENTS,
-                                    pending);
+                                if (kernelSizeX == 31U) {
+                                    asc_vf_call<GaussianBlurHorizontalC1K31DualVF>(
+                                        dim3{256U, 1U, 1U}, alignedRaw, alignedRaw1,
+                                        weightsX, activeWidth,
+                                        ring + replaceSlot * K31_C1_RING_ROW_ELEMENTS,
+                                        pending);
+                                } else {
+                                    RunGaussianBlurHorizontalC1(
+                                        alignedRaw, weightsX, radiusX, activeWidth,
+                                        ring + replaceSlot * K31_C1_RING_ROW_ELEMENTS);
+                                    RunGaussianBlurHorizontalC1(
+                                        alignedRaw1, weightsX, radiusX, activeWidth,
+                                        pending);
+                                }
                                 pendingHorizontalRow = true;
                             } else {
                                 RunGaussianBlurHorizontalC1(
@@ -6348,46 +4891,6 @@ __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void Gaus
     }
 }
 
-__simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurFusedInteriorKernel(
-    uint32_t width,
-    uint32_t channels,
-    uint32_t channelOffset,
-    uint32_t outputBaseX,
-    uint32_t outputBaseY,
-    uint32_t kernelSizeX,
-    __ubuf__ const float* weightsX,
-    __ubuf__ const float* weightsY,
-    __ubuf__ const float* inputTile,
-    __ubuf__ float* horizontalTile,
-    __gm__ float* dst)
-{
-    const uint32_t thread = threadIdx.x;
-    const uint32_t inputWidth = FUSED_TILE_W + kernelSizeX - 1U;
-    constexpr uint32_t horizontalElements = FUSED_INPUT_H * FUSED_TILE_W * FUSED_CHANNELS;
-    for (uint32_t index = thread; index < horizontalElements; index += GAUSSIAN_BLUR_THREADS) {
-        const uint32_t channel = index % FUSED_CHANNELS;
-        const uint32_t pixel = index / FUSED_CHANNELS;
-        const uint32_t localX = pixel % FUSED_TILE_W;
-        const uint32_t localRow = pixel / FUSED_TILE_W;
-        horizontalTile[index] = ComputeFusedHorizontalSymmetric(
-            kernelSizeX, inputWidth, localX, localRow, channel, weightsX, inputTile);
-    }
-    asc_syncthreads();
-
-    constexpr uint32_t outputElements = FUSED_TILE_H * FUSED_TILE_W * FUSED_CHANNELS;
-    for (uint32_t index = thread; index < outputElements; index += GAUSSIAN_BLUR_THREADS) {
-        const uint32_t channel = index % FUSED_CHANNELS;
-        const uint32_t pixel = index / FUSED_CHANNELS;
-        const uint32_t localX = pixel % FUSED_TILE_W;
-        const uint32_t localRow = pixel / FUSED_TILE_W;
-        const float sum = ComputeFusedVerticalSymmetric(
-            localX, localRow, channel, weightsY, horizontalTile);
-        const uint64_t outputOffset =
-            (static_cast<uint64_t>(outputBaseY + localRow) * width + outputBaseX + localX) * channels +
-            channelOffset + channel;
-        dst[outputOffset] = sum;
-    }
-}
 
 template <uint32_t KernelSizeX>
 __simt_vf__ __aicore__ __launch_bounds__(GAUSSIAN_BLUR_THREADS) inline void GaussianBlurFusedHorizontalKernel(
