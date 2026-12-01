@@ -276,3 +276,16 @@ class TfDilation2DBackpropInputSpec:
                 name=name,
             )
         ]
+
+    class ThirdPartyImpl:
+        """通过 TF 原生 API 签名绑定三方输入。"""
+
+        def __call__(
+            self, input, filter, out_backprop, strides, rates, padding, name=None
+        ):
+            return TfDilation2DBackpropInputSpec.golden(
+                input, filter, out_backprop, strides, rates, padding, name
+            )
+
+    third_party = {"tf": ThirdPartyImpl}
+    tolerance = {"float32": {"standard": "cross_check", "level": "L1"}}
