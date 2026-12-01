@@ -978,5 +978,15 @@ All operator categories and operators provided by the project are as follows:
     <td>AI Core</td>
     <td>Decodes the object detection regression offset (boxes) combined with anchor boxes into absolute coordinate boxes (ymin, xmin, ymax, xmax).</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/roi_extractor/README.md">roi_extractor</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Multi-level FPN RoI feature extraction: assigns each RoI to a feature level by scale and performs bilinear RoIAlign pooling.</td>
+  </tr>
 </tbody>
 </table>

@@ -976,5 +976,15 @@
     <td>AI Core</td>
     <td>将目标检测回归偏移量（boxes）结合锚框（anchors）解码为绝对坐标框（ymin, xmin, ymax, xmax）。</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/roi_extractor/README.md">roi_extractor</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>多级FPN特征金字塔的RoI特征提取：按RoI尺度分配特征层级并做双线性池化，输出各RoI的池化特征。</td>
+  </tr>
 </tbody>
 </table>
