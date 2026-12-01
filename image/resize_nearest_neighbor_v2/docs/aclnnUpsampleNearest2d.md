@@ -241,8 +241,11 @@ aclnnStatus aclnnUpsampleNearest2d(
 ## 约束说明
 
 - 参数`self`、`out`的shape约束：
-  - 每个维度的取值小于等于2^20。
   - 参数`out`的N轴和C轴与`self`保持一致。
+
+<!-- npu="A3,910b,310p,910" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：
+  - 每个维度的取值小于等于2^20。
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
@@ -253,6 +256,12 @@ aclnnStatus aclnnUpsampleNearest2d(
     - N代表输入和输出的N轴。
     - C代表输入和输出的C轴。
     - dtype代表输入张量的数据类型。
+<!-- end id8 -->
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>：
+
+  算子不校验“每个维度的取值小于等于2^20”与“内存占用需小于60GB”约束；实际可处理的shape规模由调用者保证，并受设备可用内存限制。
+<!-- end id9 -->
 
 - 确定性计算：
   - aclnnUpsampleNearest2d默认确定性实现。

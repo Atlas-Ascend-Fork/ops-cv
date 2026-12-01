@@ -240,8 +240,11 @@ aclnnStatus aclnnUpsampleNearest2d(
 ## Constraints
 
 - Shape constraints for parameters `self` and `out`:
-  - The value of each dimension is less than or equal to 2^20.
   - The N and C axes of parameter `out` are the same as those of `self`.
+
+<!-- npu="A3,910b,310p,910" id8 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, and <term>Atlas training products</term>:
+  - The value of each dimension is less than or equal to 2^20.
   - The memory usage must be less than 60 GB. The formula for memory usage is as follows:
 
     $$
@@ -252,6 +255,13 @@ aclnnStatus aclnnUpsampleNearest2d(
     - N represents the N axis of the input and output.
     - C represents the C axis of the input and output.
     - dtype represents the data type of the input tensor.
+<!-- end id8 -->
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT products</term>:
+
+  The operator does not validate the constraints "The value of each dimension is less than or equal to 2^20" or "The memory usage must be less than 60 GB". The shape scale that can actually be processed is guaranteed by the caller and is subject to the available device memory.
+<!-- end id9 -->
+
 - Deterministic computation:
   - aclnnUpsampleNearest2d defaults to a deterministic implementation.
 
