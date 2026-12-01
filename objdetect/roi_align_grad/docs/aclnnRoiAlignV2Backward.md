@@ -95,7 +95,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <td class="tg-0pky">必须与gradOutput、gradInput数据类型一致。</td>
       <td class="tg-0pky">FLOAT</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">2维，shape为（K，5）<br>5代表box相关信息（image_id，x1，y1，x2，y2）。<br>image_id取值范围[0, B)，向下取整到图像id，B为inputShape第一个值。<br>坐标需满足0 &lt;= x1 &lt;= x2 &lt;= inputWidth/spatialScale、0 &lt;= y1 &lt;= y2 &lt;= inputHeight/spatialScale，由调用方保证。</td>
+      <td class="tg-0pky">2维，shape为（K，5）<br>5代表box相关信息（image_id，x1，y1，x2，y2）。<br>image_id取值范围[0, B)，向下取整到图像id，B为inputShape第一个值。<br>坐标需满足0 &lt;= x1 &lt;= x2 &lt;= inputWidth/spatialScale、0 &lt;= y1 &lt;= y2 &lt;= inputHeight/spatialScale，由调用方保证。<br>坐标为NaN/±Inf属于违反上述约束的输入，算子不做有限值校验也不报错，可能使gradInput对应像素输出NaN梯度，请勿依赖。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -103,7 +103,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">正向输入的shape，用来指定反向传播的输出shape。</td>
       <td class="tg-0lax">-</td>
-      <td class="tg-0lax">INT32、INT64</td>
+      <td class="tg-0lax">INT64</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">size大小为4，值为（B，C，inputHeight，inputWidth）<br>表示正向RoiAlign的输入张量一个batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、C、inputHeight、inputWidth均需大于0。</td>
       <td class="tg-0lax">-</td>
@@ -280,7 +280,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
   - <term>Ascend 950PR&950DT系列产品</term>：确定性实现。
   <!-- end id8 -->
 - inputShape：B、C、inputHeight、inputWidth均需大于0且不超过INT32_MAX；pooledHeight/pooledWidth需大于0且不超过INT32_MAX。
-- boxes：坐标需满足 `0 <= x1 <= x2 <= inputWidth/spatialScale`、`0 <= y1 <= y2 <= inputHeight/spatialScale`，由调用方保证；坐标超出inputWidth/spatialScale、inputHeight/spatialScale上界时算子不报错，换算到特征图尺度后落在采样窗口`[-1, inputWidth]×[-1, inputHeight]`之外的采样点不产生梯度（梯度按窗口外采样点的占比相应减少）；反转框（`x1 > x2`或`y1 > y2`）属于违反上述约束的输入，算子不报错，不保证贡献为0。
+- boxes：坐标需满足 `0 <= x1 <= x2 <= inputWidth/spatialScale`、`0 <= y1 <= y2 <= inputHeight/spatialScale`，由调用方保证；坐标超出inputWidth/spatialScale、inputHeight/spatialScale上界时算子不报错，换算到特征图尺度后落在采样窗口`[-1, inputWidth]×[-1, inputHeight]`之外的采样点不产生梯度（梯度按窗口外采样点的占比相应减少）；反转框（`x1 > x2`或`y1 > y2`）属于违反上述约束的输入，算子不报错，不保证贡献为0。坐标为NaN/±Inf属于违反上述约束的输入，算子不做有限值校验也不报错，可能使gradInput对应像素输出NaN梯度，请勿依赖。
 
   <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT系列产品</term>：反转框（`x1 > x2`或`y1 > y2`）在aligned=false时ROI宽或高按不小于1.0计算，aligned=true时按负的宽或高参与采样；不保证贡献为0，请勿依赖。
