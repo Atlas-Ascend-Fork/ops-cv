@@ -807,3 +807,66 @@ TEST_F(l2_upsample_bilinear2d_backward_v2_test, Ascend910B2_l2_upsample_bilinear
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_upsample_bilinear2d_backward_v2_test, Ascend910B2_l2_upsample_bilinear2d_backward_v2_test_038)
+{
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+    bool align_corners = false;
+    vector<int64_t> output_size = {8, 8};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+
+    auto self_desc = TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    auto output_desc = TensorDesc({1, 1, 5, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleBilinear2dBackwardV2,
+                        INPUT(self_desc, output_size_desc, input_size_desc, align_corners, scales_h, scales_w),
+                        OUTPUT(output_desc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_upsample_bilinear2d_backward_v2_test, Ascend910B2_l2_upsample_bilinear2d_backward_v2_test_039)
+{
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+    bool align_corners = false;
+    vector<int64_t> output_size = {3, 3};
+    vector<int64_t> input_size = {1, 3, 3, 1};
+
+    auto self_desc = TensorDesc({1, 3, 3, 1}, ACL_FLOAT, ACL_FORMAT_NHWC);
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    auto output_desc = TensorDesc({1, 3, 4, 1}, ACL_FLOAT, ACL_FORMAT_NHWC);
+
+    auto ut = OP_API_UT(aclnnUpsampleBilinear2dBackwardV2,
+                        INPUT(self_desc, output_size_desc, input_size_desc, align_corners, scales_h, scales_w),
+                        OUTPUT(output_desc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+// gradOut与out的format不一致
+TEST_F(l2_upsample_bilinear2d_backward_v2_test, l2_upsample_bilinear2d_backward_v2_test_040_format_mismatch)
+{
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+    bool align_corners = false;
+    vector<int64_t> output_size = {8, 8};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+
+    auto self_desc = TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    auto output_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NHWC);
+
+    auto ut = OP_API_UT(aclnnUpsampleBilinear2dBackwardV2,
+                        INPUT(self_desc, output_size_desc, input_size_desc, align_corners, scales_h, scales_w),
+                        OUTPUT(output_desc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}

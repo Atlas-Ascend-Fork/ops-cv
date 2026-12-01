@@ -276,7 +276,7 @@ TEST_F(l2_upsamplelinear1d_backward_test, l2_upsamplelinear1d_backward_test_012)
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
 
-// 支持空tensor
+// 空tensor（N=0）第一段返回161002
 TEST_F(l2_upsamplelinear1d_backward_test, l2_upsamplelinear1d_backward_test_013)
 {
     const double_t scales_l = 2.0;
@@ -294,7 +294,7 @@ TEST_F(l2_upsamplelinear1d_backward_test, l2_upsamplelinear1d_backward_test_013)
                         OUTPUT(output_desc));
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
     // ut.TestPrecision();
 }
 
@@ -752,6 +752,27 @@ TEST_F(l2_upsamplelinear1d_backward_test, l2_upsamplelinear1d_backward_test_scal
     auto output_size_desc = IntArrayDesc(output_size);
     auto input_size_desc = IntArrayDesc(input_size);
     auto output_desc = TensorDesc({1, 1, 3}, ACL_FLOAT, ACL_FORMAT_NCL);
+
+    auto ut = OP_API_UT(aclnnUpsampleLinear1dBackward,
+                        INPUT(self_desc, output_size_desc, input_size_desc, align_corners, scales_l),
+                        OUTPUT(output_desc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 空tensor（C=0）第一段返回161002
+TEST_F(l2_upsamplelinear1d_backward_test, l2_upsamplelinear1d_backward_test_022_empty_c_zero)
+{
+    const double_t scales_l = 2.0;
+    bool align_corners = false;
+    vector<int64_t> output_size = {3};
+    vector<int64_t> input_size = {1, 0, 6};
+
+    auto self_desc = TensorDesc({1, 0, 3}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    auto output_desc = TensorDesc({1, 0, 6}, ACL_FLOAT, ACL_FORMAT_NCL);
 
     auto ut = OP_API_UT(aclnnUpsampleLinear1dBackward,
                         INPUT(self_desc, output_size_desc, input_size_desc, align_corners, scales_l),

@@ -46,7 +46,6 @@ static constexpr size_t DIM_ONE = 1;
 static constexpr size_t DIM_TWO = 2;
 static constexpr size_t DIM_THREE = 3;
 static constexpr size_t DIM_FOUR = 4;
-static constexpr int64_t EXPECT_SIZE = 1;
 static const double MAX_SUPPORT_SCALE = 500.0;
 
 // 根据API定义，需要列出所能支持的所有dtype
@@ -153,35 +152,6 @@ static bool CheckShapeValid(const aclTensor* gradOut, const aclIntArray* outputS
     return true;
 }
 
-static bool CheckShape(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
-                       const aclTensor* out)
-{
-    size_t outputSizeNum = outputSize->Size();
-    size_t inputSizeNum = inputSize->Size();
-    OP_CHECK_WRONG_DIMENSION(gradOut, DIM_LIMIT, return false);
-    OP_CHECK_WRONG_DIMENSION(out, DIM_LIMIT, return false);
-    OP_CHECK(outputSizeNum == EXPECT_SIZE,
-             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnUpsampleLinear1dBackward", "output_size",
-                                          std::to_string(outputSizeNum).c_str(), "1"),
-             return false);
-
-    OP_CHECK(inputSizeNum == DIM_LIMIT,
-             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnUpsampleLinear1dBackward", "input_size",
-                                          std::to_string(inputSizeNum).c_str(), "3"),
-             return false);
-
-    // out的shape必须与inputSize(N/C/L)一致，否则下发kernel后会因out与inputSize不匹配导致设备侧异常
-    auto outShape = out->GetViewShape();
-    for (size_t i = 0; i < DIM_LIMIT; ++i) {
-        OP_CHECK(outShape.GetDim(i) == (*inputSize)[i],
-                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleLinear1dBackward", "out_dim",
-                                                          std::to_string(outShape.GetDim(i)).c_str(),
-                                                          "each dim of out must match the expected size"),
-                 return false);
-    }
-    return true;
-}
-
 static bool CheckInputElement(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
                               double scales)
 {
@@ -261,16 +231,11 @@ static bool CheckUplimit(const aclTensor* gradOut, const aclTensor* out)
 static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
                                double scales, const aclTensor* out)
 {
-    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     // 1. 检查参数是否为空指针
     CHECK_RET(CheckNotNull(gradOut, outputSize, inputSize, out), ACLNN_ERR_PARAM_NULLPTR);
 
-    // 2. 检查shape
-    if (IsRegBase(curArch)) {
-        CHECK_RET(CheckShapeValid(gradOut, outputSize, inputSize, out), ACLNN_ERR_PARAM_INVALID);
-    } else {
-        CHECK_RET(CheckShape(gradOut, outputSize, inputSize, out), ACLNN_ERR_PARAM_INVALID);
-    }
+    // 2. 检查shape，各架构统一走CheckShapeValid，保证校验面一致（空Tensor等非法入参第一段返回161002）
+    CHECK_RET(CheckShapeValid(gradOut, outputSize, inputSize, out), ACLNN_ERR_PARAM_INVALID);
 
     // 3. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     CHECK_RET(CheckDtypeValid(gradOut, out, inputSize), ACLNN_ERR_PARAM_INVALID);

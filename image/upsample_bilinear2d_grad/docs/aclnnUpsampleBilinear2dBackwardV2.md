@@ -209,7 +209,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardV2(
       <td>out(aclTensor*)</td>
       <td>输出</td>
       <td>表示反向计算的输出张量，对应公式中的`gradInput`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型、数据格式、shape与入参`gradOut`保持一致。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>数据类型、数据格式与入参`gradOut`保持一致；N、C维与入参`gradOut`保持一致，H、W维分别与`inputSize`中的值一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、NHWC</td>
       <td>4</td>
@@ -269,8 +269,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardV2(
       <td>传入的gradOut、outputSize、inputSize或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
+      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="11">161002</td>
       <td>gradOut、out的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -299,6 +299,9 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardV2(
     </tr>
     <tr>
       <td>gradOut和out的N/C轴的维度大小不相等。</td>
+    </tr>
+    <tr>
+      <td>out在H、W维度上的size与inputSize中H、W维的值不一致。</td>
     </tr>
   </tbody></table>
 
