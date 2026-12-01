@@ -39,7 +39,6 @@ extern "C" {
 static const int64_t TENSOR_DIM_NUM = 2;
 static const int64_t INPUT_FIRST_DIM = 4;
 static const int64_t CIoU_RESULT_SIZE = 2;
-static const int64_t INPUT_SECOND_DIM_CONSTRAINT = 1024;
 
 static const std::initializer_list<op::DataType> TYPE_SUPPORT_LIST = {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16};
 
@@ -56,13 +55,13 @@ static bool CheckNotNull(const aclTensor* bBoxes, const aclTensor* gtBoxes, cons
 static aclnnStatus CheckSocValid()
 {
     SocVersion socVersion = GetCurrentPlatformInfo().GetSocVersion();
-    if (!IsRegBase()) {
+    if (socVersion != SocVersion::ASCEND950) {
         const std::string soc = op::ToString(socVersion).GetString();
         const std::string reason = "SoC " + soc +
-                                   " is not supported. Supported SoC is regbase (Ascend950). Kernel is CIoU, dtype is "
+                                   " is not supported. Supported SoC is Ascend950. Kernel is CIoU, dtype is "
                                    "FLOAT or FLOAT16, "
                                    "format is ND.";
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_RUNTIME_ERROR, "%s", reason.c_str());
+        // Formal SoC capability report (EZ1009); avoid OP_LOGE which maps to internal E*9***.
         const std::vector<const char*> keys = {"opName", "reason"};
         const std::vector<const char*> values = {"aclnnCIoU", reason.c_str()};
         REPORT_PREDEFINED_ERR_MSG("EZ1009", keys, values);
@@ -124,9 +123,6 @@ static bool CheckShape(const aclTensor* bBoxes, const aclTensor* gtBoxes, bool i
     OP_CHECK(
         bBoxes->GetViewShape().GetDim(0) == INPUT_FIRST_DIM && gtBoxes->GetViewShape().GetDim(0) == INPUT_FIRST_DIM,
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the first dim of inputs should be 4."), return false);
-    OP_CHECK(bBoxes->GetViewShape().GetDim(1) % INPUT_SECOND_DIM_CONSTRAINT == 0 &&
-                 gtBoxes->GetViewShape().GetDim(1) % INPUT_SECOND_DIM_CONSTRAINT == 0,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the second dim of inputs should be a multiple of 1024."), return false);
     if (isCross == false) {
         OP_CHECK(
             bBoxes->GetViewShape().GetDim(1) == gtBoxes->GetViewShape().GetDim(1) &&

@@ -39,6 +39,20 @@ TEST_F(l2_ciou_test, ascend910_95_success_case_0)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
+TEST_F(l2_ciou_test, ascend910_95_success_case_arbitrary_n)
+{
+    // Arbitrary N (including non-aligned VL/tail sizes).
+    auto bBoxes = TensorDesc({4, 127}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gtBoxes = TensorDesc({4, 127}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto overlap = TensorDesc({1, 127}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto atanSub = TensorDesc({1, 127}, ACL_FLOAT, ACL_FORMAT_ND);
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto ut = OP_API_UT(aclnnCIoU, INPUT(bBoxes, gtBoxes, false, false, "iou"), OUTPUT(overlap, atanSub));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 TEST_F(l2_ciou_test, ascend910_95_success_case_1)
 {
     auto bBoxes = TensorDesc({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND);
