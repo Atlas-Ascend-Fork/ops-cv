@@ -31,7 +31,7 @@
 |  依赖  | 不涉及  | scripts/tools/third_lib_download.py | [json-3.11.3.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/json/json-3.11.3.tar.gz) | 从OBS下载json源码，作用编译依赖 |
 |  依赖  | 不涉及  | scripts/tools/third_lib_download.py | [googletest-1.14.0.tar.gz](https://gitcode.com/cann-src-third-party/googletest/releases/download/v1.14.0/googletest-1.14.0.tar.gz) | 从gitcode下载googletest源码，作用编译依赖 |
 |  依赖  | 不涉及  | scripts/tools/third_lib_download.py | [eigen-5.0.0.tar.gz](https://gitcode.com/cann-src-third-party/eigen/releases/download/5.0.0-h0.trunk/eigen-5.0.0.tar.gz) | 从gitcode下载eigen源码，作用编译依赖 |
-|  依赖  | 不涉及  | cmake/fetch_cann_cmake.cmake | [cmake-master-044.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-044.tar.gz) | 从OBS下载cann-cmake源码，作用编译依赖 |
+|  依赖  | 不涉及  | cmake/fetch_cann_cmake.cmake | [cmake-master-066.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-066.tar.gz) | 从OBS下载cann-cmake源码，作用编译依赖 |
 
 ---
 

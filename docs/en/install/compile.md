@@ -18,7 +18,7 @@ The third-party open-source software that the compilation process of this projec
 | protobuf | 25.1.0 | [protobuf-25.1.tar.gz](https://gitcode.com/cann-src-third-party/protobuf/releases/download/v25.1/protobuf-25.1.tar.gz) |
 | abseil-cpp | 20230802.1 | [abseil-cpp-20230802.1.tar.gz](https://gitcode.com/cann-src-third-party/abseil-cpp/releases/download/20230802.1/abseil-cpp-20230802.1.tar.gz) |
 | opbase (download required for CANN 9.0.0 and later) | master | [opbase](https://gitcode.com/cann/opbase) |
-| cann-cmake | master-044 | [cmake-master-044.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-044.tar.gz) |
+| cann-cmake | master-066 | [cmake-master-066.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-066.tar.gz) |
 
 If the compilation environment can access the network, refer to [Online Compilation](#online-compilation). The build script will automatically download third-party software online. Otherwise, refer to [Offline Compilation](#offline-compilation) to manually download third-party software.
 

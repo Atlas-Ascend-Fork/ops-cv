@@ -31,7 +31,7 @@ The public network address statement contained in the code of this project is as
 |  Dependency  | N/A  | scripts/tools/third_lib_download.py | [json-3.11.3.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/json/json-3.11.3.tar.gz) | Download the json source code from OBS. It serves as a compilation dependency |
 |  Dependency  | N/A  | scripts/tools/third_lib_download.py | [googletest-1.14.0.tar.gz](https://gitcode.com/cann-src-third-party/googletest/releases/download/v1.14.0/googletest-1.14.0.tar.gz) | Download the googletest source code from gitcode. It serves as a compilation dependency |
 |  Dependency  | N/A  | scripts/tools/third_lib_download.py | [eigen-5.0.0.tar.gz](https://gitcode.com/cann-src-third-party/eigen/releases/download/5.0.0-h0.trunk/eigen-5.0.0.tar.gz) | Download the eigen source code from gitcode. It serves as a compilation dependency |
-|  Dependency  | N/A  | cmake/fetch_cann_cmake.cmake | [cmake-master-044.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-044.tar.gz) | Download the cann-cmake source code from OBS. It serves as a compilation dependency |
+|  Dependency  | N/A  | cmake/fetch_cann_cmake.cmake | [cmake-master-066.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-066.tar.gz) | Download the cann-cmake source code from OBS. It serves as a compilation dependency |
 
 ---
 
