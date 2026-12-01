@@ -80,7 +80,7 @@ static bool CheckInputElement(const aclTensor* gradOut, const aclIntArray* outpu
     auto gradInShape = gradInput->GetViewShape();
     size_t dimNum = gradOutShape.GetDimNum();
 
-    OP_CHECK(inputD > 0 && inputH > 0 && inputW > 0 && outD > 0 && outH > 0 && outW > 0,
+    OP_CHECK(batch > 0 && channels > 0 && inputD > 0 && inputH > 0 && inputW > 0 && outD > 0 && outH > 0 && outW > 0,
              OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleTrilinear3dBackward", "input_h",
                                                       std::to_string(inputH).c_str(),
                                                       "all input and output dims must be greater than 0"),

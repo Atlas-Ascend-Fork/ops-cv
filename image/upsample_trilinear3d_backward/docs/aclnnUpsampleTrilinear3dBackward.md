@@ -36,7 +36,9 @@
 
     $$
     scale\_d =\begin{cases}
-    (inputSize[2]-1) / (outputSize[0]-1) & alignCorners=true \\
+    1 & outputSize[0] = inputSize[2] \\
+    (inputSize[2]-1) / (outputSize[0]-1) & alignCorners=true\&outputSize[0]>1 \\
+    0 & alignCorners=true\&outputSize[0]=1 \\
     1 / scales\_d & alignCorners=false\&scales\_d>0\\
     inputSize[2] / outputSize[0] & alignCorners=false
     \end{cases}
@@ -44,7 +46,9 @@
 
     $$
     scale\_h =\begin{cases}
-    (inputSize[3]-1) / (outputSize[1]-1) & alignCorners=true \\
+    1 & outputSize[1] = inputSize[3] \\
+    (inputSize[3]-1) / (outputSize[1]-1) & alignCorners=true\&outputSize[1]>1 \\
+    0 & alignCorners=true\&outputSize[1]=1 \\
     1 / scales\_h & alignCorners=false\&scales\_h>0\\
     inputSize[3] / outputSize[1] & alignCorners=false
     \end{cases}
@@ -52,7 +56,9 @@
 
     $$
     scale\_w =\begin{cases}
-    (inputSize[4]-1) / (outputSize[2]-1) & alignCorners=true \\
+    1 & outputSize[2] = inputSize[4] \\
+    (inputSize[4]-1) / (outputSize[2]-1) & alignCorners=true\&outputSize[2]>1 \\
+    0 & alignCorners=true\&outputSize[2]=1 \\
     1 / scales\_w & alignCorners=false\&scales\_w>0\\
     inputSize[4] / outputSize[2] & alignCorners=false
     \end{cases}
@@ -183,7 +189,7 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
       <td>inputSize(aclIntArray*)</td>
       <td>输入</td>
       <td>表示输出`gradInput`分别在N、C、D、H和W维度上的空间大小，对应公式中的`inputSize`。</td>
-      <td>size为5，且最后三个元素均大于零。</td>
+      <td>size为5，且各元素均大于零。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -313,7 +319,7 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
       <td>inputSize的size不等于5。</td>
     </tr>
     <tr>
-      <td>inputSize最后三个元素中某个元素值不大于0。</td>
+      <td>inputSize的某个元素值不大于0。</td>
     </tr>
     <tr>
       <td>gradOut与inputSize在N、C维度上的size不同。</td>

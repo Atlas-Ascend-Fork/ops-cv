@@ -115,6 +115,24 @@ static bool CheckShape(const aclTensor* gradOutput, const aclTensor* out, const 
              OP_LOGE_FOR_INVALID_FORMAT("aclnnUpsampleBilinear2dAABackward", "self",
                                         op::ToString(gradOutputFormat).GetString(), "NCHW"),
              return false);
+    // H/W一致性前置校验：gradOutput的H/W须与outputSize一致、out的H/W须与inputSize一致，
+    OP_CHECK(
+        gradOutput->GetViewShape().GetDim(DIM_TWO) == (*outputSize)[DIM_ZERO] &&
+            gradOutput->GetViewShape().GetDim(DIM_THREE) == (*outputSize)[DIM_ONE],
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleBilinear2dAABackward", "gradoutput_dim",
+                                                 (std::to_string(gradOutput->GetViewShape().GetDim(DIM_TWO)) + ", " +
+                                                  std::to_string(gradOutput->GetViewShape().GetDim(DIM_THREE)))
+                                                     .c_str(),
+                                                 "H/W dims of gradOutput must match outputSize"),
+        return false);
+    OP_CHECK(out->GetViewShape().GetDim(DIM_TWO) == (*inputSize)[DIM_TWO] &&
+                 out->GetViewShape().GetDim(DIM_THREE) == (*inputSize)[DIM_THREE],
+             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleBilinear2dAABackward", "out_dim",
+                                                      (std::to_string(out->GetViewShape().GetDim(DIM_TWO)) + ", " +
+                                                       std::to_string(out->GetViewShape().GetDim(DIM_THREE)))
+                                                          .c_str(),
+                                                      "H/W dims of out must match inputSize"),
+             return false);
     return true;
 }
 

@@ -242,8 +242,8 @@ aclnnStatus aclnnUpsampleBilinear2dAABackward(
       <td>传入的gradOutput、outputSize、inputSize或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>gradOutput或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -266,6 +266,12 @@ aclnnStatus aclnnUpsampleBilinear2dAABackward(
     </tr>
     <tr>
       <td>scalesH、scalesW的取值为负数。</td>
+    </tr>
+    <tr>
+      <td>gradOutput在H、W维度上的size与outputSize[0]和outputSize[1]不一致。</td>
+    </tr>
+    <tr>
+      <td>out在H、W维度上的size与inputSize[2]和inputSize[3]不一致。</td>
     </tr>
   </tbody></table>
 

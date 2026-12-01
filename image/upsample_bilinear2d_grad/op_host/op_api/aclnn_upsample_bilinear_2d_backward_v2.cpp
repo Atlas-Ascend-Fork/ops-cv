@@ -80,7 +80,8 @@ static bool CheckNotNull(const aclTensor* gradOut, const aclIntArray* outputSize
     return true;
 }
 
-bool CheckInputsElement(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize)
+bool CheckInputsElement(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
+                        const aclTensor* out)
 {
     int64_t outH = (*outputSize)[DIM_ZERO];
     int64_t outW = (*outputSize)[DIM_ONE];
@@ -115,6 +116,13 @@ bool CheckInputsElement(const aclTensor* gradOut, const aclIntArray* outputSize,
             return false;
         }
     }
+
+    // out即gradInput，其shape须为(N, C, inputSize[2], inputSize[3])，NHWC时按(N, inputSize[1], inputSize[2], C)排列
+    op::Shape expectShape = op::Shape{batch, channel, inputH, inputW};
+    if (gradOut->GetStorageFormat() == op::Format::FORMAT_NHWC) {
+        expectShape = op::Shape{batch, inputH, inputW, channel};
+    }
+    OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(out, expectShape, return false);
     return true;
 }
 
@@ -144,7 +152,7 @@ static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* out, cons
     return true;
 }
 
-static bool CheckFormat(const aclTensor* out)
+static bool CheckFormat(const aclTensor* gradOut, const aclTensor* out)
 {
     auto format_out = out->GetStorageFormat();
     if (format_out != op::Format::FORMAT_NCHW && format_out != op::Format::FORMAT_NHWC) {
@@ -152,6 +160,14 @@ static bool CheckFormat(const aclTensor* out)
                                    "NCHW or NHWC");
         return false;
     }
+    OP_CHECK(
+        gradOut->GetStorageFormat() == format_out,
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnUpsampleBilinear2dBackwardV2", "gradOut,out",
+                                                (std::string(op::ToString(gradOut->GetStorageFormat()).GetString()) +
+                                                 ", " + op::ToString(format_out).GetString())
+                                                    .c_str(),
+                                                "format of gradOut and out must be the same"),
+        return false);
     return true;
 }
 
@@ -207,10 +223,10 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outp
     CHECK_RET(CheckShape(gradOut, outputSize, inputSize), ACLNN_ERR_PARAM_INVALID);
 
     // 3. 输入输出格式校验
-    CHECK_RET(CheckFormat(out), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckFormat(gradOut, out), ACLNN_ERR_PARAM_INVALID);
 
-    // 4. 校验gradOut的shape是否与输出的output的shape一致
-    CHECK_RET(CheckInputsElement(gradOut, outputSize, inputSize), ACLNN_ERR_PARAM_INVALID);
+    // 4. 校验gradOut的shape是否与输出的output的shape一致，并校验out的shape与inputSize一致
+    CHECK_RET(CheckInputsElement(gradOut, outputSize, inputSize, out), ACLNN_ERR_PARAM_INVALID);
 
     // 5.检查gradOut和out N/C轴的大小是否一致
     CHECK_RET(CheckNCDimValid(gradOut, out), ACLNN_ERR_PARAM_INVALID);
