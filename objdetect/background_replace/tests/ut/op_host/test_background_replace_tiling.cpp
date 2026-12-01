@@ -55,7 +55,7 @@ TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_float16_case1)
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_uint8_case2)
+TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_uint8_image_fp16_mask_case2)
 {
     int h = 20;
     int w = 20;
@@ -69,7 +69,7 @@ TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_uint8_case2)
     gert::TilingContextPara tilingContextPara("BackgroundReplace",
                                               {{bkgShape, ge::DT_UINT8, ge::FORMAT_ND},
                                                {srcShape, ge::DT_UINT8, ge::FORMAT_ND},
-                                               {maskShape, ge::DT_UINT8, ge::FORMAT_ND}},
+                                               {maskShape, ge::DT_FLOAT16, ge::FORMAT_ND}},
                                               {
                                                   {outShape, ge::DT_UINT8, ge::FORMAT_ND},
                                               },
@@ -80,7 +80,7 @@ TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_uint8_case2)
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_uint8_c3)
+TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_uint8_image_fp16_mask_c3)
 {
     int h = 20;
     int w = 20;
@@ -95,7 +95,7 @@ TEST_F(BackgroundReplaceTiling, background_replace_tiling_test_uint8_c3)
     gert::TilingContextPara tilingContextPara("BackgroundReplace",
                                               {{bkgShape, ge::DT_UINT8, ge::FORMAT_ND},
                                                {srcShape, ge::DT_UINT8, ge::FORMAT_ND},
-                                               {maskShape, ge::DT_UINT8, ge::FORMAT_ND}},
+                                               {maskShape, ge::DT_FLOAT16, ge::FORMAT_ND}},
                                               {
                                                   {outShape, ge::DT_UINT8, ge::FORMAT_ND},
                                               },
@@ -210,9 +210,9 @@ TEST_F(BackgroundReplaceTiling, background_replace_dtype_contract_matching_is_ac
     ExecuteTestCase(para, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-TEST_F(BackgroundReplaceTiling, background_replace_dtype_contract_uint8_c3_is_accepted)
+TEST_F(BackgroundReplaceTiling, background_replace_dtype_contract_uint8_image_fp16_mask_is_accepted)
 {
-    auto para = MakeBackgroundReplaceTilingParaDtypes(4, 2, 3, 4, 2, 1, ge::DT_UINT8, ge::DT_UINT8, ge::DT_UINT8,
+    auto para = MakeBackgroundReplaceTilingParaDtypes(4, 2, 3, 4, 2, 1, ge::DT_UINT8, ge::DT_UINT8, ge::DT_FLOAT16,
                                                       ge::DT_UINT8);
     uint64_t expectTilingKey = 4;
     string expectTilingData = "8 ";
