@@ -85,7 +85,7 @@ static bool CheckIOSizesIsSame(const aclTensor* gradOut, const aclIntArray* inpu
     return true;
 }
 
-static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* out, const aclIntArray* inputSize)
+static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* out)
 {
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     bool isAscend910SocVersion = (curArch == NpuArch::DAV_2201 || curArch == NpuArch::DAV_1001 || IsRegBase(curArch));
@@ -273,7 +273,7 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outp
     }
 
     // 3. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
-    CHECK_RET(CheckDtypeValid(gradOut, out, inputSize), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckDtypeValid(gradOut, out), ACLNN_ERR_PARAM_INVALID);
 
     // 4. 校验gradOut的shape是否与输出的output的shape一致
     CHECK_RET(CheckInputElement(gradOut, outputSize, inputSize, scales), ACLNN_ERR_PARAM_INVALID);

@@ -242,7 +242,7 @@ static aclnnStatus CheckParams(const aclTensor* gradOutput, const aclIntArray* o
     return ACLNN_SUCCESS;
 }
 
-static const aclTensor* GetOutTensorWithValueZero(aclTensor* out, aclOpExecutor* executor)
+static const aclTensor* GetOutTensorWithValueZero(const aclTensor* out, aclOpExecutor* executor)
 {
     aclScalar* scalar = executor->AllocScalar(0);
     auto valueTensor = executor->ConvertToTensor(scalar, out->GetDataType());
