@@ -228,6 +228,18 @@ ge::graphStatus UpsampleNearestTiling::ParseInputAttrs()
     }
 
     auto srcDtype = tilingContext->GetInputDesc(0)->GetDataType();
+    auto outputDesc = tilingContext->GetOutputDesc(0);
+    OP_CHECK_IF(outputDesc == nullptr,
+                error_report::ReportTilingStageError(
+                    tilingContext->GetNodeName(),
+                    "outputDesc (output index 0) is null in the tiling context; check the TilingContext construction"),
+                return ge::GRAPH_FAILED);
+    auto outputDtype = outputDesc->GetDataType();
+    OP_CHECK_IF(outputDtype != srcDtype,
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(tilingContext->GetNodeName(), "output",
+                                                      std::to_string(outputDtype).c_str(),
+                                                      "input and output dtype must be the same"),
+                return ge::GRAPH_FAILED);
     if (dataType == ge::DT_UNDEFINED) {
         dataType = srcDtype;
     } else if (srcDtype != dataType) {
