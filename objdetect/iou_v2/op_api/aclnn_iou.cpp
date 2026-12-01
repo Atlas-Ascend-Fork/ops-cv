@@ -10,6 +10,7 @@
 
 #include "aclnn_iou.h"
 #include "iou_v2.h"
+#include <cmath>
 #include <dlfcn.h>
 #include <acl/acl.h>
 #include "aclnn_kernels/common/op_error_check.h"
@@ -75,7 +76,7 @@ static bool CheckAttr(const char* mode, float eps)
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mode should be [iou] or [iof], but got [%s].", mode);
         return false;
     }
-    if (eps < 0) {
+    if (std::isnan(eps) || eps < 0) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "eps should be greater than or equal to 0, but got [%f].", eps);
         return false;
     }

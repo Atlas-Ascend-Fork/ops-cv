@@ -10,6 +10,7 @@
 #include <array>
 #include <vector>
 #include <float.h>
+#include <limits>
 #include "gtest/gtest.h"
 #include <gmock/gmock.h>
 #include "../../../../op_api/aclnn_iou.h"
@@ -448,6 +449,20 @@ TEST_F(l2_iou_test, case_attr_invalid_1)
 }
 
 // 非法attr场景2
+// eps 为 NaN 时不满足资料要求的 eps>=0，第一段应返回 161002
+TEST_F(l2_iou_test, case_attr_invalid_nan_eps)
+{
+    auto bBoxes = TensorDesc({20, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gtBoxes = TensorDesc({20, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto overlap = TensorDesc({20, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", std::numeric_limits<float>::quiet_NaN(), true),
+                        OUTPUT(overlap));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_iou_test, case_attr_invalid_2)
 {
     auto bBoxes = TensorDesc({20, 4}, ACL_FLOAT, ACL_FORMAT_ND);
