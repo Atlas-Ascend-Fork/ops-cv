@@ -388,6 +388,16 @@ All operator categories and operators provided by the project are as follows:
       <td>AI CPU</td>
       <td>Performs two-dimensional resampling on the input image according to the given output size, scaling factor, and translation amount.</td>
     </tr>
+    <tr>
+      <td>image</td>
+      <td><a href="../../image/sync_resize_bilinear_v2_grad/README_en.md">sync_resize_bilinear_v2_grad</a></td>
+      <td>&check;</td>
+      <td>&check;</td>
+      <td>&cross;</td>
+      <td>&check;</td>
+      <td>AI Core</td>
+      <td>Computes the backward gradient of SyncResizeBilinearV2 by accumulating resized gradients into the original resolution using bilinear interpolation weights. Supports dynamic shapes and restores sampling coordinates for width-sliced parallel resizing.</td>
+    </tr>
    <tr>
     <td>image</td>
     <td><a href="../../image/three_interpolate/README.md">three_interpolate</a></td>

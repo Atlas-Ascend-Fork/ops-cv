@@ -386,6 +386,16 @@
       <td>AI CPU</td>
       <td>按给定输出尺寸、缩放因子和平移量对输入图像执行二维重采样。</td>
     </tr>
+    <tr>
+      <td>image</td>
+      <td><a href="../../image/sync_resize_bilinear_v2_grad/README.md">sync_resize_bilinear_v2_grad</a></td>
+      <td>&check;</td>
+      <td>&check;</td>
+      <td>&cross;</td>
+      <td>&check;</td>
+      <td>AI Core</td>
+      <td>SyncResizeBilinearV2的反向传播，将缩放后梯度按双线性插值权重散射回原分辨率，支持动态shape与按宽切分并行resize的坐标还原。</td>
+    </tr>
    <tr>
     <td>image</td>
     <td><a href="../../image/three_interpolate/README.md">three_interpolate</a></td>
