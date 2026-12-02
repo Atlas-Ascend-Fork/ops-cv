@@ -120,7 +120,7 @@ def get_operator_info_from_ci(changed_file_info_from_ci, is_experimental):
             operator_file_map[operator_name].append(line)
 
     return OperatorChangeInfo(
-        changed_operators=list(changed_operators), operator_file_map=operator_file_map
+        changed_operators=sorted(changed_operators), operator_file_map=operator_file_map
     )
 
 
