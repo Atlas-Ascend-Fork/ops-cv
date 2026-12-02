@@ -20,6 +20,13 @@
 constexpr int32_t RBE_BOX_CHANNELS = 5; // spec.yaml shape[1]==5
 constexpr float RBE_PI_OVER_180 = 3.14159265358979323846f / 180.0f;
 
+// FLT_MIN: floor for the Ln(1+t) input in DxDwVF/DyDhVF. Far-ratio lanes can compute
+// 1+t <= 0 in FP32 ((w_g−w_a)/w_a rounds to −1, e.g. w_a=16777220, w_g=1); those lanes
+// select the Ln(w_g/w_a) result instead, but the Ln input itself must stay positive.
+// Never binds for |t| < 0.5 lanes (their 1+t > 0.5), so near/middle outputs stay
+// bit-identical to the two-band path.
+constexpr float RBE_LN_INPUT_FLOOR = 1.17549435e-38f;
+
 // VF LoadAlign may read up to one vector (64 elements) past 5*ubStride on the
 // last channel; every TBuf carries this many extra tail elements and the
 // zero-init covers them so masked overread lanes always see zeros.
@@ -36,7 +43,7 @@ constexpr int32_t RBE_CH_ANG = 4;
 // Each operates on a [5, ubStride] channel-contiguous UB view; the per-channel
 // stride equals ubStride. Callers pass anchor as `b1` and gt as `b2`.
 
-// DxDwVF: dx (ch0) = (cx_g − cx_a) / w_a × wx, dw (ch2) = log1p((w_g − w_a) / w_a) × ww
+// DxDwVF: dx (ch0) = (cx_g − cx_a) / w_a × wx, dw (ch2) = ln(w_g/w_a) × ww (three-band)
 __simd_vf__ inline void DxDwVF(__ubuf__ float* b3, // output [5, ubStride], writes ch0 & ch2
                                __ubuf__ float* b1, // anchor [5, ubStride], reads ch0 & ch2
                                __ubuf__ float* b2, // gt     [5, ubStride], reads ch0 & ch2
@@ -92,18 +99,26 @@ __simd_vf__ inline void DxDwVF(__ubuf__ float* b3, // output [5, ubStride], writ
         AscendC::Reg::Muls(dx, dxn, wx, mask);
         AscendC::Reg::StoreAlign(dxPtr + off, dx, mask);
 
-        // dw = Log1p((w_g - w_a) / w_a) * ww — log1p instead of ln(w_g)−ln(w_a)
-        // avoids catastrophic cancellation when w_g ≈ w_a (near-zero dw is the
-        // common case); w_g−w_a is exact by Sterbenz for w_g/w_a ∈ [0.5,2].
-        // Taylor t−t²/2+t³/3 for |t| < 2^-6, hardware Ln(1+t) otherwise;
-        // w_g,w_a ≥ 1.0 (Maxs clamp) ⇒ Ln input always positive.
-        AscendC::Reg::RegTensor<float> t, tNeg, tAbs, poly, coef, onePlusT, lnVal, dwVal, dw;
+        // dw = ln(w_g/w_a) * ww — three-band evaluation (issue #1521):
+        //   |t| < 2^-6        : Taylor t−t²/2+t³/3 — near-equal; avoids the catastrophic
+        //                       cancellation of ln(w_g)−ln(w_a) when w_g ≈ w_a
+        //   2^-6 ≤ |t| < 0.5 : Ln(1+t) — w_g−w_a is exact by Sterbenz for
+        //                       w_g/w_a ∈ [0.5,2], so 1+t carries at most one rounding
+        //   |t| ≥ 0.5         : Ln(w_g/w_a) — far ratio: (w_g−w_a)/w_a can round to
+        //                       exactly −1 in FP32 (e.g. w_a=16777220, w_g=1), which
+        //                       would make Ln(1+t) = −inf/NaN; the direct ratio is
+        //                       always positive and finite
+        // The Ln(1+t) input is floored at RBE_LN_INPUT_FLOOR: far-negative lanes may
+        // compute 1+t ≤ 0, and the (discarded) Ln result must stay in the valid domain.
+        AscendC::Reg::RegTensor<float> t, tNeg, tAbs, poly, coef, onePlusT, lnVal;
+        AscendC::Reg::RegTensor<float> rFar, lnFar, lnNear, dwVal, dw;
         AscendC::Reg::Sub(t, wg, wa, mask);
         AscendC::Reg::Div(t, t, wa, mask);
         AscendC::Reg::Muls(tNeg, t, -1.0f, mask);
         AscendC::Reg::Max(tAbs, t, tNeg, mask); // |t|
-        AscendC::Reg::MaskReg bigMask;
+        AscendC::Reg::MaskReg bigMask, farMask;
         AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::GE>(bigMask, tAbs, 0.015625f, mask);
+        AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::GE>(farMask, tAbs, 0.5f, mask);
         AscendC::Reg::Duplicate<float>(poly, 0.333333343267440796f); // 1/3
         AscendC::Reg::Duplicate<float>(coef, -0.5f);
         AscendC::Reg::FusedMulDstAdd<float>(poly, t, coef, mask);
@@ -111,14 +126,18 @@ __simd_vf__ inline void DxDwVF(__ubuf__ float* b3, // output [5, ubStride], writ
         AscendC::Reg::FusedMulDstAdd<float>(poly, t, coef, mask);
         AscendC::Reg::Mul(poly, poly, t, mask); // t − t²/2 + t³/3
         AscendC::Reg::Adds(onePlusT, t, 1.0f, mask);
+        AscendC::Reg::Maxs(onePlusT, onePlusT, RBE_LN_INPUT_FLOOR, mask); // keep Ln input > 0
         AscendC::Reg::Ln(lnVal, onePlusT, mask);
-        AscendC::Reg::Select(dwVal, lnVal, poly, bigMask); // |t| ≥ 2^-6 ? Ln(1+t) : Taylor
+        AscendC::Reg::Div(rFar, wg, wa, mask); // w_g/w_a > 0 (both Maxs-clamped ≥ 1)
+        AscendC::Reg::Ln(lnFar, rFar, mask);
+        AscendC::Reg::Select(lnNear, lnVal, poly, bigMask);  // |t| ≥ 2^-6 ? Ln(1+t) : Taylor
+        AscendC::Reg::Select(dwVal, lnFar, lnNear, farMask); // |t| ≥ 0.5 ? Ln(w_g/w_a) : near
         AscendC::Reg::Muls(dw, dwVal, ww, mask);
         AscendC::Reg::StoreAlign(dwPtr + off, dw, mask);
     }
 }
 
-// DyDhVF: dy (ch1) = (cy_g − cy_a) / h_a × wy, dh (ch3) = log1p((h_g − h_a) / h_a) × wh
+// DyDhVF: dy (ch1) = (cy_g − cy_a) / h_a × wy, dh (ch3) = ln(h_g/h_a) × wh (mirror of dw)
 __simd_vf__ inline void DyDhVF(__ubuf__ float* b3, __ubuf__ float* b1, __ubuf__ float* b2, uint32_t boxCount,
                                uint32_t ubStride, float wy, float wh)
 {
@@ -170,14 +189,16 @@ __simd_vf__ inline void DyDhVF(__ubuf__ float* b3, __ubuf__ float* b1, __ubuf__ 
         AscendC::Reg::Muls(dy, dyn, wy, mask);
         AscendC::Reg::StoreAlign(dyPtr + off, dy, mask);
 
-        // dh = Log1p((h_g - h_a) / h_a) * wh — mirror of DxDwVF dw (log1p rationale)
-        AscendC::Reg::RegTensor<float> t, tNeg, tAbs, poly, coef, onePlusT, lnVal, dhVal, dh;
+        // dh = ln(h_g/h_a) * wh — mirror of DxDwVF dw (three-band, issue #1521)
+        AscendC::Reg::RegTensor<float> t, tNeg, tAbs, poly, coef, onePlusT, lnVal;
+        AscendC::Reg::RegTensor<float> rFar, lnFar, lnNear, dhVal, dh;
         AscendC::Reg::Sub(t, hg, ha, mask);
         AscendC::Reg::Div(t, t, ha, mask);
         AscendC::Reg::Muls(tNeg, t, -1.0f, mask);
         AscendC::Reg::Max(tAbs, t, tNeg, mask); // |t|
-        AscendC::Reg::MaskReg bigMask;
+        AscendC::Reg::MaskReg bigMask, farMask;
         AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::GE>(bigMask, tAbs, 0.015625f, mask);
+        AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::GE>(farMask, tAbs, 0.5f, mask);
         AscendC::Reg::Duplicate<float>(poly, 0.333333343267440796f); // 1/3
         AscendC::Reg::Duplicate<float>(coef, -0.5f);
         AscendC::Reg::FusedMulDstAdd<float>(poly, t, coef, mask);
@@ -185,8 +206,12 @@ __simd_vf__ inline void DyDhVF(__ubuf__ float* b3, __ubuf__ float* b1, __ubuf__ 
         AscendC::Reg::FusedMulDstAdd<float>(poly, t, coef, mask);
         AscendC::Reg::Mul(poly, poly, t, mask); // t − t²/2 + t³/3
         AscendC::Reg::Adds(onePlusT, t, 1.0f, mask);
+        AscendC::Reg::Maxs(onePlusT, onePlusT, RBE_LN_INPUT_FLOOR, mask); // keep Ln input > 0
         AscendC::Reg::Ln(lnVal, onePlusT, mask);
-        AscendC::Reg::Select(dhVal, lnVal, poly, bigMask); // |t| ≥ 2^-6 ? Ln(1+t) : Taylor
+        AscendC::Reg::Div(rFar, hg, ha, mask); // h_g/h_a > 0 (both Maxs-clamped ≥ 1)
+        AscendC::Reg::Ln(lnFar, rFar, mask);
+        AscendC::Reg::Select(lnNear, lnVal, poly, bigMask);  // |t| ≥ 2^-6 ? Ln(1+t) : Taylor
+        AscendC::Reg::Select(dhVal, lnFar, lnNear, farMask); // |t| ≥ 0.5 ? Ln(h_g/h_a) : near
         AscendC::Reg::Muls(dh, dhVal, wh, mask);
         AscendC::Reg::StoreAlign(dhPtr + off, dh, mask);
     }
