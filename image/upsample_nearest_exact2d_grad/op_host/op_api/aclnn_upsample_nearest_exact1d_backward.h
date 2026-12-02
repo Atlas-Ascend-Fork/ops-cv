@@ -23,14 +23,14 @@ extern "C" {
  * 算子功能：aclnnUpsampleNearesrExact1d的反向传播。
  *
  * @param [in] gradOutput: Device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16。
- * 支持非连续的Tensor，数据格式支持NCHW，shape仅支持四维Tensor。数据类型与出参out的数据类型一致。
+ * 支持非连续的Tensor，数据格式支持NCL，shape仅支持三维Tensor。数据类型与出参out的数据类型一致。
  * @param [in] outputSize:
- * Host侧的aclIntArray，数据类型支持INT64，size大小为2。表示输入gradOutput在H和W维度上的空间大小。
+ * Host侧的aclIntArray，数据类型支持INT64，size大小为1。表示输入gradOutput在L维度上的空间大小。
  * @param [in] inputSize:
- * Host侧的aclIntArray，数据类型支持INT64，size大小为4。表示输出out分别在N、C、H和W维度上的空间大小。
+ * Host侧的aclIntArray，数据类型支持INT64，size大小为3。表示输出out分别在N、C和L维度上的空间大小。
  * @param [in] scales: Host侧的浮点型，表示输出out的维度乘数。
  * @param [out] out: Device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16。
- * 支持非连续的Tensor，数据格式支持NCHW，shape仅支持四维Tensor。数据类型与入参gradOutput的数据类型一致。
+ * 支持非连续的Tensor，数据格式支持NCL，shape仅支持三维Tensor。数据类型与入参gradOutput的数据类型一致。
  * @param [out] workspaceSize: 返回用户需要在Device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含了算子计算流程。
  * @return aclnnStatus: 返回状态码。

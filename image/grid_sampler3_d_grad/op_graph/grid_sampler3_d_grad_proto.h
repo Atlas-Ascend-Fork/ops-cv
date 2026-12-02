@@ -31,7 +31,7 @@ namespace ge {
 * @par Inputs:
 * @li grad: 5-D Tensor with shape `[batch, channels, depth, height, width]`.
 * @li x: 5-D Tensor with shape `[batch, channels, depth, height, width]`.
-* @li grid: flow field grid, 5-D Tensor with shape `[batch, depth, height, width, 2]`.
+* @li grid: flow field grid, 5-D Tensor with shape `[batch, depth, height, width, 3]`.
 
 * @par Attributes:
 * @li interpolation_mode: An optional string specifying the interpolation method.
