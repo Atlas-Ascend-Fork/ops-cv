@@ -132,6 +132,16 @@ def _triangle_bbox(xs, ys, i0, i1, i2, width, height):
     ymax_t = torch.clamp(
         torch.maximum(torch.maximum(ys[i0], ys[i1]), ys[i2]), 0.0, float(height - 1)
     )
+    if not (
+        bool(torch.isfinite(xmin_t))
+        and bool(torch.isfinite(xmax_t))
+        and bool(torch.isfinite(ymin_t))
+        and bool(torch.isfinite(ymax_t))
+    ):
+        # inf/nan 顶点经 inf-inf、inf/inf 等运算会产生 NaN，clamp 拦不住 NaN。
+        # NPU kernel 对 NaN 屏幕坐标的覆盖与深度比较全部为假，该面不更新任何像素；
+        # 返回空包围盒跳过该面，既避免 int(NaN) 崩溃，也与 kernel 语义一致。
+        return 0, -1, 0, -1
     return int(xmin_t), int(xmax_t), int(ymin_t), int(ymax_t)
 
 

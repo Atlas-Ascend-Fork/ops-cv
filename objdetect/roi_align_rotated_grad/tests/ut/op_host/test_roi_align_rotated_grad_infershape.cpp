@@ -139,3 +139,112 @@ TEST_F(RoiAlignRotatedGradInfershape, roi_align_rotated_grad_infershape_invalid_
     std::vector<std::vector<int64_t>> expectOutputShape = {};
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
 }
+
+// 用例5：动态-2 场景（GEIR 通路 dyn_input_shapes=((-2,),(-2,),)）：输入 rank 未知，
+// 输出置为 unknown rank 并推导成功，具体校验由 tiling 侧运行时兜底
+TEST_F(RoiAlignRotatedGradInfershape, roi_align_rotated_grad_infershape_unknown_rank)
+{
+    gert::InfershapeContextPara infershapeContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{-2}, {-2}}, ge::DT_FLOAT, ge::FORMAT_ND}, // x_grad rank 未知
+            {{{-2}, {-2}}, ge::DT_FLOAT, ge::FORMAT_ND}, // rois rank 未知
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr("y_grad_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::InfershapeContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
+            gert::InfershapeContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::InfershapeContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::InfershapeContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {
+        {-2},
+    };
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+// 用例6：仅 rois 未知 rank（x_grad 已知 4D），输出同样置为 unknown rank
+TEST_F(RoiAlignRotatedGradInfershape, roi_align_rotated_grad_infershape_rois_unknown_rank)
+{
+    gert::InfershapeContextPara infershapeContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{10, 2, 2, 6}, {10, 2, 2, 6}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{-2}, {-2}}, ge::DT_FLOAT, ge::FORMAT_ND}, // 仅 rois rank 未知
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr("y_grad_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::InfershapeContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
+            gert::InfershapeContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::InfershapeContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::InfershapeContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {
+        {-2},
+    };
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+// 用例7：必选输入缺失防护（节点仅挂 x_grad 一个输入，rois 无 desc），
+// GetInputShape 返回空指针，期望推导失败（覆盖 nullptr 防护分支）
+TEST_F(RoiAlignRotatedGradInfershape, roi_align_rotated_grad_infershape_input_shape_nullptr)
+{
+    gert::InfershapeContextPara infershapeContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{10, 2, 2, 6}, {10, 2, 2, 6}}, ge::DT_FLOAT, ge::FORMAT_ND}, // x_grad（rois 缺失）
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr("y_grad_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::InfershapeContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
+            gert::InfershapeContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::InfershapeContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::InfershapeContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
+
+// 用例8：未知 rank 输入 + 输出实例数为 0 的防护（节点输出实例声明为 0），
+// 未知 rank 分支内 GetOutputShape 返回空指针，期望推导失败（覆盖 nullptr 防护分支）
+TEST_F(RoiAlignRotatedGradInfershape, roi_align_rotated_grad_infershape_output_shape_nullptr)
+{
+    gert::InfershapeContextPara infershapeContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{-2}, {-2}}, ge::DT_FLOAT, ge::FORMAT_ND}, // x_grad rank 未知
+            {{{-2}, {-2}}, ge::DT_FLOAT, ge::FORMAT_ND}, // rois rank 未知
+        },
+        {},
+        {
+            gert::InfershapeContextPara::OpAttr("y_grad_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::InfershapeContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
+            gert::InfershapeContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::InfershapeContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::InfershapeContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+        },
+        {1, 1}, {0});
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
