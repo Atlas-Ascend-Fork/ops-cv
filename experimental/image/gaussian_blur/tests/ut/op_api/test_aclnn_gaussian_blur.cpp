@@ -9,6 +9,7 @@
  */
 
 #include <cstdint>
+#include <limits>
 #include <vector>
 #include <gtest/gtest.h>
 #include "../../../op_api/aclnn_gaussian_blur.h"
@@ -41,6 +42,36 @@ TEST_F(AclnnGaussianBlurTest, rejects_unsupported_dtype_and_kernel)
     auto src = TensorDesc({8, 8, 3}, ACL_UINT8, ACL_FORMAT_ND).Value(vector<uint8_t>(8 * 8 * 3, 1));
     auto dst = TensorDesc({8, 8, 3}, ACL_UINT8, ACL_FORMAT_ND).Value(vector<uint8_t>(8 * 8 * 3, 0));
     auto ksize = IntArrayDesc(vector<int64_t>{4, 3});
+    auto test = OP_API_UT(aclnnGaussianBlur, INPUT(src, ksize, 1.0, 1.0, 1, dst), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(test.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(AclnnGaussianBlurTest, rejects_sigma_outside_float_range)
+{
+    auto src = TensorDesc({8, 8, 3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>(8 * 8 * 3, 1.0f));
+    auto dst = TensorDesc({8, 8, 3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>(8 * 8 * 3, 0.0f));
+    auto ksize = IntArrayDesc(vector<int64_t>{5, 5});
+    auto sigmaXTooLarge = OP_API_UT(aclnnGaussianBlur,
+                                    INPUT(src, ksize, std::numeric_limits<double>::max(), 1.0, 1, dst), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(sigmaXTooLarge.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto sigmaYTooLarge = OP_API_UT(aclnnGaussianBlur,
+                                    INPUT(src, ksize, 1.0, std::numeric_limits<double>::max(), 1, dst), OUTPUT());
+    EXPECT_EQ(sigmaYTooLarge.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto ignoredNegativeSigmaY = OP_API_UT(
+        aclnnGaussianBlur, INPUT(src, ksize, 1.0, -std::numeric_limits<double>::max(), 1, dst), OUTPUT());
+    EXPECT_EQ(ignoredNegativeSigmaY.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
+TEST_F(AclnnGaussianBlurTest, rejects_dimensions_outside_uint32_range)
+{
+    const auto oversizedDim = static_cast<int64_t>(std::numeric_limits<uint32_t>::max()) + 1;
+    auto src = TensorDesc({oversizedDim, 8, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dst = TensorDesc({oversizedDim, 8, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ksize = IntArrayDesc(vector<int64_t>{3, 3});
     auto test = OP_API_UT(aclnnGaussianBlur, INPUT(src, ksize, 1.0, 1.0, 1, dst), OUTPUT());
     uint64_t workspaceSize = 0;
     EXPECT_EQ(test.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);

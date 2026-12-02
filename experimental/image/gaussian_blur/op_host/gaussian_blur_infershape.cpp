@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cmath>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "gaussian_blur_utils.h"
@@ -53,6 +54,8 @@ static ge::graphStatus InferShapeGaussianBlur(gert::InferShapeContext* context)
     const int64_t* kernelData = ksize->GetData();
     const uint32_t height = static_cast<uint32_t>(inputShape->GetDim(0));
     const uint32_t width = static_cast<uint32_t>(inputShape->GetDim(1));
+    OP_CHECK_IF(!std::isfinite(*sigmaX) || !std::isfinite(*sigmaY),
+                OP_LOGE(context, "GaussianBlur sigma must be finite."), return ge::GRAPH_FAILED);
     gaussian_blur::CanonicalParams params;
     OP_CHECK_IF(!gaussian_blur::CanonicalizeParams(kernelData[0], kernelData[1], static_cast<double>(*sigmaX),
                                                    static_cast<double>(*sigmaY), *borderType, width, height, params),

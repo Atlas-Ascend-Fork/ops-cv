@@ -18,6 +18,7 @@
 namespace gaussian_blur {
 
 static constexpr uint32_t MAX_KERNEL_SIZE = 255U;
+static constexpr uint32_t MAX_SUPPORTED_KERNEL_SIZE = 31U;
 static constexpr int64_t BORDER_CONSTANT = 0;
 static constexpr int64_t BORDER_REPLICATE = 1;
 static constexpr int64_t BORDER_REFLECT = 2;
@@ -44,6 +45,11 @@ inline bool IsRuntimeKernelSizeSupported(int64_t value)
 inline bool InferKernelSizeFromSigma(double sigma, int64_t& inferredKernel)
 {
     if (!(sigma > 0.0)) {
+        return false;
+    }
+    const double maxSupportedSigma = (static_cast<double>(MAX_SUPPORTED_KERNEL_SIZE) - 0.5) /
+                                     (SIGMA_INFER_SCALE_FLOAT * 2.0);
+    if (sigma >= maxSupportedSigma) {
         return false;
     }
     inferredKernel = static_cast<int64_t>(std::llround(sigma * SIGMA_INFER_SCALE_FLOAT * 2.0 + 1.0));

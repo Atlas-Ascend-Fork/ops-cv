@@ -11,6 +11,7 @@
 #include "aclnn_gaussian_blur.h"
 #include <array>
 #include <cmath>
+#include <limits>
 #include "../op_host/gaussian_blur_utils.h"
 #include "gaussian_blur.h"
 #include "aclnn_kernels/contiguous.h"
@@ -148,8 +149,12 @@ static bool CheckPublicKernelSizeValid(const aclIntArray* ksize)
 
 static bool CheckSigmaValid(double sigmaX, double sigmaY)
 {
+    const double maxFloat = static_cast<double>(std::numeric_limits<float>::max());
     OP_CHECK(std::isfinite(sigmaX) && std::isfinite(sigmaY), OP_LOGE(ACLNN_ERR_PARAM_INVALID, "sigma must be finite."),
              return false);
+    OP_CHECK(
+        sigmaX >= -maxFloat && sigmaX <= maxFloat && (sigmaY <= 0.0 || (sigmaY >= -maxFloat && sigmaY <= maxFloat)),
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "sigma must be representable as float."), return false);
     OP_CHECK(sigmaX >= 0.0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "sigmaX must be greater than or equal to 0."),
              return false);
     return true;

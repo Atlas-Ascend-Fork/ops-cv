@@ -22,8 +22,8 @@
 #define GAUSSIAN_BLUR_PASS_FUSED_GENERIC_C8 6
 #define GAUSSIAN_BLUR_PASS_FUSED_K31_C4_RING 7
 
-// Compile only the production row, column, and fused tiling keys. This keeps
-// package build time bounded while retaining every runtime delivery path.
+// Host tiling selects one fused kernel per mode, so do not register the
+// unreachable row and column variants for OPC to compile.
 #ifndef GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS
 #define GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS 1
 #endif
@@ -48,19 +48,15 @@
 
 #if GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS
 ASCENDC_TPL_ARGS_DECL(GaussianBlur,
-                      ASCENDC_TPL_UINT_DECL(passVariant, 4, ASCENDC_TPL_UI_LIST, GAUSSIAN_BLUR_PASS_ROW_W128,
-                                            GAUSSIAN_BLUR_PASS_COLUMN_H96, GAUSSIAN_BLUR_PASS_FUSED_K31_C4_RING));
+                      ASCENDC_TPL_UINT_DECL(passVariant, 4, ASCENDC_TPL_UI_LIST, GAUSSIAN_BLUR_PASS_FUSED_K31_C4_RING));
 
-ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(passVariant, ASCENDC_TPL_UI_LIST, GAUSSIAN_BLUR_PASS_ROW_W128,
-                                                          GAUSSIAN_BLUR_PASS_COLUMN_H96,
+ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(passVariant, ASCENDC_TPL_UI_LIST,
                                                           GAUSSIAN_BLUR_PASS_FUSED_K31_C4_RING)));
 #else
 ASCENDC_TPL_ARGS_DECL(GaussianBlur,
-                      ASCENDC_TPL_UINT_DECL(passVariant, 4, ASCENDC_TPL_UI_LIST, GAUSSIAN_BLUR_PASS_ROW_W128,
-                                            GAUSSIAN_BLUR_PASS_COLUMN_H96, GAUSSIAN_BLUR_PASS_FUSED_GENERIC_C8));
+                      ASCENDC_TPL_UINT_DECL(passVariant, 4, ASCENDC_TPL_UI_LIST, GAUSSIAN_BLUR_PASS_FUSED_GENERIC_C8));
 
-ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(passVariant, ASCENDC_TPL_UI_LIST, GAUSSIAN_BLUR_PASS_ROW_W128,
-                                                          GAUSSIAN_BLUR_PASS_COLUMN_H96,
+ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(passVariant, ASCENDC_TPL_UI_LIST,
                                                           GAUSSIAN_BLUR_PASS_FUSED_GENERIC_C8)));
 #endif
 

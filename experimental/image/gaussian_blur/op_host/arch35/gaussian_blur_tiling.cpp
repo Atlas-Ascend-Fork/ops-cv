@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -141,6 +142,8 @@ static ge::graphStatus TilingGaussianBlur(gert::TilingContext* context)
     constexpr bool fusedPass = true;
 
     const int64_t* kernelData = ksize->GetData();
+    OP_CHECK_IF(!std::isfinite(*sigmaX) || !std::isfinite(*sigmaY),
+                OP_LOGE(context, "GaussianBlur sigma must be finite."), return ge::GRAPH_FAILED);
     gaussian_blur::CanonicalParams params;
     OP_CHECK_IF(!gaussian_blur::CanonicalizeParams(kernelData[0], kernelData[1], static_cast<double>(*sigmaX),
                                                    static_cast<double>(*sigmaY), *borderType, width, height, params),
