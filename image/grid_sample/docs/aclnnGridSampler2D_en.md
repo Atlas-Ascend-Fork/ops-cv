@@ -1,5 +1,7 @@
 # aclnnGridSampler2D
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:40:24.902Z pushedAt=2026-11-25T07:55:34.737Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -23,10 +25,10 @@
 
 ## Function
 
-- Description: Provide an input tensor and a corresponding grid. Then, based on the coordinate information at each position in the grid, fill the pixel values at the corresponding positions in input into the positions specified by the grid to obtain the final output.
+- Description: Provides an input tensor and a corresponding grid. Then, based on the coordinate information at each position in the grid, fill the pixel values at the corresponding positions in input into the positions specified by the grid to obtain the final output.
 - Formula:
 
-The dimensions of the input, grid, and output are as follows:
+  The dimensions of input, grid, and output are as follows:
 
   $$
   input: (N, C, H_{in}, W_{in})\\
@@ -40,33 +42,33 @@ The dimensions of the input, grid, and output are as follows:
     - alignCorners=true means the feature value is located at the pixel center.
 
       $$
-      x' = (grid\_x + 1) / 2 * (W_{in} - 1)
+      x = (grid_x + 1) / 2 * (W_{in} - 1)
       $$
 
       $$
-      y' = (grid\_y +1) / 2 * (H_{in} - 1)
+      y = (grid_y +1) / 2 * (H_{in} - 1)
       $$
 
     - alignCorners=false means the feature value is located at the pixel corner.
 
       $$
-      x' = ((grid\_x +1) * W_{in} - 1) / 2
+      x = ((grid_x +1) * W_{in} - 1) / 2
       $$
 
       $$
-      y' = ((grid\_y +1) * H_{in} - 1) / 2
+      y = ((grid_y +1) * H_{in} - 1) / 2
       $$
 
-  - Corner sampling example: when input has shape (1, 1, 2, 2), its only channel contains `[[1, 2], [3, 4]]`, and alignCorners=true, the normalized coordinates and nearest-neighbor sampling results are as follows:
+  - Four-corner sampling example: when the shape of input is (1, 1, 2, 2), the single-channel pixels are `[[1, 2], [3, 4]]`, and alignCorners=true, the normalized coordinates and nearest neighbor sampling results are as follows:
 
-    | Grid coordinate (x, y) | Image position | Sampled value |
+    | grid coordinate (x, y) | image position | sampling result |
     | --- | --- | --- |
-    | (-1, -1) | Top-left | 1 |
-    | (1, -1) | Top-right | 2 |
-    | (-1, 1) | Bottom-left | 3 |
-    | (1, 1) | Bottom-right | 4 |
+    | (-1, -1) | top-left corner | 1 |
+    | (1, -1) | top-right corner | 2 |
+    | (-1, 1) | bottom-left corner | 3 |
+    | (1, 1) | bottom-right corner | 4 |
 
-    When alignCorners=true, -1 and 1 map to the centers of the first and last pixels. When alignCorners=false, they map to the outer image boundaries: -0.5 and W<sub>in</sub>-0.5 for x, and -0.5 and H<sub>in</sub>-0.5 for y. The sampled values then also depend on interpolationMode and paddingMode.
+    When alignCorners=true, -1 and 1 are mapped to the centers of the first and last pixels, respectively. When alignCorners=false, they are mapped to the outer boundaries of the image, that is, x is -0.5 and W<sub>in</sub>-0.5, and y is -0.5 and H<sub>in</sub>-0.5. The sampling result also depends on interpolationMode and paddingMode.
 
   - Coordinates out of range are handled differently according to paddingMode:
 
@@ -79,23 +81,23 @@ The dimensions of the input, grid, and output are as follows:
     - interpolationMode=0 means taking the weighted average of the four coordinates around (x, y).
 
       $$
-      output(N, C, H_{out}, W_{out}) = \sum_{i=0}^{1}\sum_{j=0}^{1}{w(i, j)} * {f(x', y')}
+      output(grad_y, grad_x) = \sum_{i=0}^{1}\sum_{j=0}^{1}{w(i, j)} * {f(x_i, y_j)}
       $$
 
-      where:
-      - $f(x', y')$ is the pixel value of the original image at $(x', y')$.
+      Where:
+      - $f(x_i, y_j)$ is the pixel value of the original image at $(x_i, y_j)$, and $(x_i, y_j)$ are the four coordinates surrounding (x, y).
       - $w(i, j)$ is the weight of the four neighboring points for bilinear interpolation, calculated as:
 
         $$
           w(i) = \begin{cases}
-          1 - |x'_i - x_i| & |x'_i - x_i| < 1 \\
+          1 - |x_i - x| & |x_i - x| < 1 \\
           0 & otherwise
           \end{cases}
         $$
 
         $$
           w(j) = \begin{cases}
-          1 - |y'_j - y_j| & |y'_j - y_j| < 1 \\
+          1 - |y_j - y| & |y_j - y| < 1 \\
           0 & otherwise
           \end{cases}
         $$
@@ -107,30 +109,29 @@ The dimensions of the input, grid, and output are as follows:
     - interpolationMode=1 means taking the coordinate value closest to (x, y) in input.
 
       $$
-      output(N, C, H_{out}, W_{out}) = input(N, C, H_{in}, W_{in})
+      output(grad_y, grad_x) = input(y_{in}, x_{in})
       $$
 
-      where:
+      Where:
 
       $$
-      W_{out} = min(round(x'),  W_{in} - 1)\\
-      W_{out} = max(round(x'),  0)
+      x_{in} = min(round(x),  W_{in} - 1)\\
+      x_{in} = max(x_{in},  0)
       $$
 
       $$
-      H_{out} = min(round(y'),  H_{in} - 1)\\
-      H_{out} = max(round(y'),  0)
+      y_{in} = min(round(y),  H_{in} - 1)\\
+      y_{in} = max(y_{in},  0)
       $$
 
     - interpolationMode=2 means taking the weighted average of the sixteen coordinates around (x, y).
 
       $$
-      {output(N, C, H_{out}, W_{out})}=\sum_{i=0}^{3}\sum_{j=0}^{3}{W(i, j)}*{f(x', y')}
+      {output(grad_y, grad_x)}=\sum_{i=0}^{3}\sum_{j=0}^{3}{W(i, j)}*{f(x_i, y_j)}
       $$
 
-      where:
-      - i and j are the index variables of $W(i, j)$.
-      - $f(x', y')$ is the pixel value of the original image at $(x', y')$.
+      Where:
+      - $f(x_i, y_j)$ is the pixel value of the original image at $(x_i, y_j)$, and $(x_i, y_j)$ are the sixteen coordinates surrounding (x, y).
       - $W(i, j)$ is the weight of bicubic interpolation, defined as:
 
         $$
@@ -141,13 +142,13 @@ The dimensions of the input, grid, and output are as follows:
         \end{cases}
         $$
 
-        where:
+        Where:
         - $a=-0.75$
-        - $d = |(x_i, y_j) - (x'_i, y'_j)|$
+        - $d = |(x_i, y_j) - (x, y)|$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the aclnnGridSampler2DGetWorkspaceSize API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the aclnnGridSampler2D API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnGridSampler2DGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the "aclnnGridSampler2D" API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnGridSampler2DGetWorkspaceSize(
@@ -191,54 +192,54 @@ aclnnStatus aclnnGridSampler2D(
       <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Dimensions (shape)</th>
+      <th>Dimension (shape)</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
-      <td>input(aclTensor*)</td>
+      <td>input (aclTensor*)</td>
       <td>Input</td>
-      <td>The input tensor for interpolation, corresponding to `input` described in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>shape (N, C, H<sub>in</sub>, W<sub>in</sub>) is supported. H*W is less than the maximum value of INT32. The dimension values of the last two dimensions of `input`'s shape must not be 0.</li></ul></td>
+      <td>Input tensor for interpolation computation, corresponding to `input` as described in the corresponding formula.</td>
+      <td><ul><li>Empty tensor is supported.</li><li>Supports shape (N, C, H<sub>in</sub>, W<sub>in</sub>), where H*W < the maximum value of INT32. The last two dimensions of `input` cannot be 0.</li></ul></td>
       <td>FLOAT32, FLOAT16, DOUBLE, BFLOAT16</td>
       <td>ND</td>
       <td>4</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>grid(aclTensor*)</td>
+      <td>grid (aclTensor*)</td>
       <td>Input</td>
-      <td>The sampling grid, corresponding to `grid` described in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The data type is the same as that of input `input`.</li><li>shape (N, H<sub>out</sub>, W<sub>out</sub>, 2) is supported, and N must be the same as N in the shape of input `input`.</li></ul></td>
+      <td>Sampling grid, corresponding to `grid` as described in the corresponding formula.</td>
+      <td><ul><li>Empty tensor is supported.</li><li>The data type is consistent with the data type of the input parameter `input`.</li><li>Supports shape (N, H<sub>out</sub>, W<sub>out</sub>, 2), where N is consistent with N in the shape of the input parameter `input`.</li></ul></td>
       <td>FLOAT32, FLOAT16, DOUBLE, BFLOAT16</td>
       <td>ND</td>
       <td>4</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>interpolationMode(int64_t)</td>
+      <td>interpolationMode (int64_t)</td>
       <td>Input</td>
-      <td>Indicates the interpolation mode, corresponding to `interpolationMode` in the formula description.</td>
-      <td>Three modes are supported: 0: bilinear, 1: nearest, 2: bicubic.</td>
+      <td>Indicates the interpolation mode, corresponding to `interpolationMode` as described in the corresponding formula.</td>
+      <td>Supports three modes: 0: bilinear, 1: nearest, 2: bicubic.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>paddingMode(int64_t)</td>
+      <td>paddingMode (int64_t)</td>
       <td>Input</td>
-      <td>Indicates the padding mode, that is, when the value of (x, y) exceeds the sampling range of the input feature map, a specific value is returned. Corresponds to `paddingMode` in the formula description.</td>
-      <td>Three modes are supported: 0: zeros, 1: border, 2: reflection.</td>
+      <td>Indicates the padding mode, that is, when the value of (x, y) exceeds the sampling range of the input feature map, a specific value is returned. Corresponds to `paddingMode` as described in the corresponding formula.</td>
+      <td>Supports three modes: 0: zeros, 1: border, 2: reflection.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>alignCorners(bool)</td>
+      <td>alignCorners (bool)</td>
       <td>Input</td>
-      <td>Indicates how to set the correspondence between feature map coordinates and feature values. When set to true, the feature value is located at the pixel center; when set to false, the feature value is located at the pixel corner.</td>
+      <td>Indicates the correspondence between the feature map coordinates and feature values. When set to true, the feature value is located at the pixel center. When set to false, the feature value is located at the pixel corner.</td>
       <td>When set to true, the feature value is located at the pixel center. When set to false, the feature value is located at the pixel corner.</td>
       <td>-</td>
       <td>-</td>
@@ -246,19 +247,19 @@ aclnnStatus aclnnGridSampler2D(
       <td>-</td>
     </tr>
     <tr>
-      <td>out(aclTensor*)</td>
+      <td>out (aclTensor*)</td>
       <td>Output</td>
-      <td>The final output result of the interpolation, corresponding to `output` described in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The data type is the same as that of input.</li><li>shape (N, C, H<sub>out</sub>, W<sub>out</sub>) is supported, and N, C must be the same as N, C in the shape of input, and H<sub>out</sub>, W<sub>out</sub> must be the same as H<sub>out</sub>, W<sub>out</sub> in the shape of grid.</li></ul></td>
+      <td>Final output result of the interpolation computation, corresponding to `output` as described in the corresponding formula.</td>
+      <td><ul><li>Empty tensor is supported.</li><li>The data type is consistent with the data type of input.</li><li>Supports shape (N, C, H<sub>out</sub>, W<sub>out</sub>), where N and C are consistent with N and C in the shape of input, and H<sub>out</sub> and W<sub>out</sub> are consistent with H<sub>out</sub> and W<sub>out</sub> in the shape of grid.</li></ul></td>
       <td>FLOAT32, FLOAT16, DOUBLE, BFLOAT16</td>
       <td>ND</td>
       <td>4</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>workspaceSize(uint64_t*)</td>
+      <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size that needs to be allocated on the Device side.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -266,7 +267,7 @@ aclnnStatus aclnnGridSampler2D(
       <td>-</td>
     </tr>
     <tr>
-      <td>executor(aclOpExecutor**)</td>
+      <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
       <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>
@@ -278,18 +279,23 @@ aclnnStatus aclnnGridSampler2D(
   </tbody>
   </table>
 
-  DOUBLE data is processed on the AI CPU and supports bilinear and nearest interpolation, but not bicubic interpolation. The table lists the data types supported by the API as a whole. Product-specific restrictions are listed below.
+  DOUBLE data is executed on AI CPU, supporting bilinear and nearest interpolation, and does not support bicubic. The table above lists the data types supported by the API as a whole. The specific restrictions of each product are as follows:
 
   <!-- npu="910" id7 -->
   - <term>Atlas training products</term>:
     - The parameter `interpolationMode` does not support interpolation mode 2: bicubic.
-    - The parameters `input`, `grid`, and `out` do not support the BFLOAT16 data type.
+    - The data types of parameters `input`, `grid`, and `out` do not support BFLOAT16.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
     For input parameter `interpolationMode`, the 2: bicubic mode is supported only when the input data type is FLOAT32, FLOAT16, or BFLOAT16.
   <!-- end id8 -->
+  <!-- npu="950" id11 -->
+  - <term>Ascend 950PR&950DT products</term>:
+
+    When the input parameter `interpolationMode` is 2: bicubic, `input` supports FLOAT32, FLOAT16, or BFLOAT16 data types. Other data types such as Double do not support bicubic.
+  <!-- end id11 -->
   <!-- npu="310b" id9 -->
   - <term>Atlas 200I/500 A2 inference products</term>:
 
@@ -307,26 +313,26 @@ aclnnStatus aclnnGridSampler2D(
     When the API runs on the AI Core, the following conditions must be met:
     - The input parameter `interpolationMode` is bilinear.
     - The input parameter `paddingMode` is zeros.
-    - The data types of parameters `input`, `grid`, and `out` are FLOAT32 or FLOAT16, with the corresponding shape requirements below.
-    - FLOAT32: the shape of parameter `input` must satisfy C=32 or C*H*W < 20480.
-    - FLOAT16: the shape of parameter `input` must satisfy C*H*W < 20480. input and grid are converted to FLOAT32 for computation, and the result is converted back to FLOAT16. C=32 alone is insufficient to use this AI Core path.
+    - The data types of the parameters `input`, `grid`, and `out` are FLOAT32 or FLOAT16, and satisfy the following shape conditions corresponding to the data types.
+    - FLOAT32: the shape of the parameter `input` must satisfy that the value of the C dimension is 32 or C*H*W < 20480.
+    - FLOAT16: the shape of the parameter `input` must satisfy C*H*W < 20480. input and grid are first converted to FLOAT32 for computation, and the result is converted back to FLOAT16. This AI Core path cannot be used when only the value of the C dimension is 32.
     - The data format of parameter `input` does not support NHWC.
   <!-- end id10 -->
 
 - **Return Value**
 
-  aclnnStatus: returns a status code. For details, see [aclnn_return_code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API performs input parameter validation and reports an error in the following scenarios:
+  The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
-<table style="undefined;table-layout: fixed;width: 1170px"><colgroup>
+  <table style="undefined;table-layout: fixed;width: 1170px"><colgroup>
   <col style="width: 268px">
   <col style="width: 140px">
   <col style="width: 762px">
   </colgroup>
   <thead>
     <tr>
-      <th>Error Code</th>
+      <th>Return Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
@@ -335,20 +341,20 @@ aclnnStatus aclnnGridSampler2D(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input, grid, or out passed in is a null pointer.</td>
+      <td>The passed input, grid, or out is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>The data type of input, grid, or out is not within the supported range, or the data types are inconsistent.</td>
+      <td>The data types of input, grid, and out are not within the supported range or are inconsistent.</td>
     </tr>
     <tr>
       <td>The value of interpolationMode or paddingMode is not within the supported range.</td></tr>
     <tr>
-      <td>When interpolationMode is bicubic, the current product does not support this interpolation mode, or the data type of input, grid, or out is not FLOAT32, FLOAT16, or BFLOAT16.</td>
+      <td>When interpolationMode is bicubic, the current product does not support this interpolation mode, or the data types of input, grid, and out are not FLOAT32, FLOAT16, or BFLOAT16.</td>
     </tr>
     <tr>
-      <td>The dimension relationship among input, grid, and output does not match.</td>
+      <td>The dimension relationships of input, grid, and out do not match.</td>
     </tr>
     <tr>
       <td>The last two dimensions of input are empty.</td>
@@ -359,14 +365,14 @@ aclnnStatus aclnnGridSampler2D(
 
 - **Parameters**
 
-<table style="undefined;table-layout: fixed; width: 953px"><colgroup>
+  <table style="undefined;table-layout: fixed; width: 953px"><colgroup>
   <col style="width: 173px">
   <col style="width: 112px">
   <col style="width: 668px">
   </colgroup>
   <thead>
     <tr>
-      <th>Parameter Name</th>
+      <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
     </tr></thead>
@@ -374,51 +380,52 @@ aclnnStatus aclnnGridSampler2D(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The workspace memory address allocated on the Device side.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>The workspace size allocated on the Device side, obtained through the first-phase API aclnnGridSampler2DGetWorkspaceSize.</td>
+      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnGridSampler2DGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>The operator executor, which contains the operator computation flow.</td>
+      <td>Op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the stream for task execution.</td>
+      <td>Specifies the stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: returns a status code. For details, see [aclnn_return_code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
 - The data format of parameters `input`, `grid`, and `out` only supports (N, C, H, W). When other data formats are input, they are processed as (N, C, H, W) by default.
 - For input `input`, (H-axis size * W-axis size) < maximum value of INT32.
+- When (the size of the C axis of the input `input` \* (the size of the H axis \* the size of the W axis - 1) \* sizeof(T)) > the maximum value of INT32, precision may deviate.
 - When the input value of grid multiplied by the image length or width exceeds the 24-bit binary number (16777216), sampling points may have errors and precision may deviate.
 - If grid contains a large amount of data exceeding the [-1, 1] range, using the zeros or border padding strategy will cause many duplicate values in the result.
 
-<!-- npu="A3,910b" id11 -->
+<!-- npu="A3,910b" id13 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   - If grid contains values outside the range [-1, 1], using bicubic interpolation may introduce errors in small-value computations and cause precision deviations.
   - When bilinear or bicubic interpolation is used, the FLOAT16 data type requires workspace memory.
-<!-- end id11 -->
+<!-- end id13 -->
 <!-- npu="910" id12 -->
-- <term>Atlas training products</term>: When bilinear interpolation is used, the FLOAT16 data type requires workspace memory.
+- <term>Atlas training products</term>: When bilinear interpolation is used, workspace memory is required for the FLOAT16 data type.
 <!-- end id12 -->
 - Deterministic computation:
   - aclnnGridSampler2D defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The sample code is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -449,7 +456,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate; resource initialization
+    // Boilerplate: initialize resources.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -464,20 +471,20 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
                     aclDataType dataType, aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate device-side memory
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Call aclrtMemcpy to copy data from host to device-side memory
+    // Call aclrtMemcpy to copy host-side data to device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Compute the strides of a contiguous tensor
+    // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create aclTensor
+    // Call aclCreateTensor to create aclTensor.
     *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                               shape.data(), shape.size(), *deviceAddr);
     return 0;
@@ -485,14 +492,14 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 
 int main()
 {
-    // 1. (Boilerplate) device/stream initialization; refer to the acl API manual
-    // Fill in deviceId according to your actual device
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId based on your actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-    // 2. Construct the inputs and outputs, which need to be custom-constructed according to the API definition.
+    // 2. Construct input and output. Customize the construction based on the API definition.
     int64_t interpolationMode = 0;
     int64_t paddingMode = 0;
     bool alignCorners = false;
@@ -511,26 +518,26 @@ int main()
     std::vector<float> gridHostData = {-1, -1, 0, -1, 1, -1, -1, 0, 0, 0, 1, 0, -1, 1, 0, 1, 1, 1};
     std::vector<float> outHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-    // Create input aclTensor
+    // Create the input aclTensor.
     ret = CreateAclTensor(inputHostData, inputShape, &inputDeviceAddr, aclDataType::ACL_FLOAT, &input);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create grid aclTensor
+    // Create the grid aclTensor.
     ret = CreateAclTensor(gridHostData, gridShape, &gridDeviceAddr, aclDataType::ACL_FLOAT, &grid);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create out aclTensor
+    // Create the out aclTensor.
     ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // 3. Call the CANN operator library API; change it to the specific Api name.
+    // 3. Call the CANN operator library API. Modify it to the specific API name.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
-    // Call the first-phase API of aclnnGridSampler2D
+    // Call the first-phase API of aclnnGridSampler2D.
     ret = aclnnGridSampler2DGetWorkspaceSize(input, grid, interpolationMode, paddingMode, alignCorners, out,
                                              &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGridSampler2DGetWorkspaceSize failed. ERROR: %d.\n[ERROR msg]%s", ret,
                                             aclGetRecentErrMsg());
               return ret);
-    // Allocate device memory based on the workspaceSize computed by the first-phase API
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -538,19 +545,19 @@ int main()
                   LOG_PRINT("allocate workspace failed. ERROR: %d.\n[ERROR msg]%s", ret, aclGetRecentErrMsg());
                   return ret);
     }
-    // Call the second-phase API of aclnnGridSampler2D
+    // Call the second-phase API of aclnnGridSampler2D.
     ret = aclnnGridSampler2D(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclnnGridSampler2D failed. ERROR: %d.\n[ERROR msg]%s", ret, aclGetRecentErrMsg());
               return ret);
 
-    // 4. (Boilerplate) Synchronize and wait for task execution to finish.
+    // 4. (Boilerplate) Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d.\n[ERROR msg]%s", ret, aclGetRecentErrMsg());
               return ret);
 
-    // 5. Get the output values and copy the results from device-side memory to host; modify according to the specific API definition.
+    // 5. Obtain the output value and copy the result from device-side memory to the host side. Modify it based on the specific API definition.
     auto size = GetShapeSize(outShape);
     std::vector<float> resultData(size, 0);
     ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
@@ -562,12 +569,12 @@ int main()
         LOG_PRINT("resultData[%ld] is: %f\n", i, resultData[i]);
     }
 
-    // 6. Release aclTensor; modify according to the specific API definition.
+    // 6. Release aclTensor. Modify it based on the specific API definition.
     aclDestroyTensor(input);
     aclDestroyTensor(grid);
     aclDestroyTensor(out);
 
-    // 7. Release Device resources; modify according to the specific API definition.
+    // 7. Release Device resources. Modify it based on the specific API definition.
     aclrtFree(inputDeviceAddr);
     aclrtFree(gridDeviceAddr);
     aclrtFree(outDeviceAddr);

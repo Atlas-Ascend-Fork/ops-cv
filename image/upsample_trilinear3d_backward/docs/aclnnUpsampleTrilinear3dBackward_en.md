@@ -1,5 +1,7 @@
 # aclnnUpsampleTrilinear3dBackward
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:42:01.008Z pushedAt=2026-11-25T07:55:34.750Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -23,7 +25,7 @@
 
 ## Function
 
-- Description: Backward computation of [aclnnUpsampleTrilinear3d.md](../../resize_upsample_trilinear/docs/aclnnUpsampleTrilinear3d.md).
+- API function: backward computation of [aclnnUpsampleTrilinear3d.md](../../resize_upsample_trilinear/docs/aclnnUpsampleTrilinear3d.md).
 
 - Formula:
   - Core algorithm logic of the forward pass:
@@ -107,9 +109,9 @@
       gradInput(x_i,y_j,z_k) += gradOut(x,y,z) * lambda(x_i,y_j,z_k)* lambdb(x_i,y_j,z_k)* lambdc(x_i,y_j,z_k)
       $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the aclnnUpsampleTrilinear3dBackwardGetWorkspaceSize API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the aclnnUpsampleTrilinear3dBackward API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). The "aclnnUpsampleTrilinear3dBackwardGetWorkspaceSize" API must be called first to obtain the workspace size required for computation and the executor that includes the operator computation process. Then the "aclnnUpsampleTrilinear3dBackward" API is called to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnUpsampleTrilinear3dBackwardGetWorkspaceSize(
@@ -137,7 +139,7 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
 
 - **Parameters**
 
-<table style="undefined;table-layout: fixed; width: 1550px"><colgroup>
+  <table style="undefined;table-layout: fixed; width: 1550px"><colgroup>
   <col style="width: 170px">
   <col style="width: 120px">
   <col style="width: 271px">
@@ -149,30 +151,30 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
   </colgroup>
   <thead>
     <tr>
-      <th>Parameter Name</th>
+      <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
-      <th>Usage Notes</th>
+      <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Dimension (Shape)</th>
-      <th>Non-Contiguous Tensor</th>
+      <th>Dimension (shape)</th>
+      <th>Non-contiguous Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
-      <td>gradOut (aclTensor*)</td>
+      <td>gradOut(aclTensor*)</td>
       <td>Input</td>
-      <td>Represents the gradient tensor for backward computation, corresponding to `gradOut` in the formula.</td>
-      <td><ul><li>Does not support empty tensors.</li><li>When the data format is ND, it is processed in NCDHW format by default.</li></ul></td>
+      <td>Indicates the gradient tensor of the backward computation, corresponding to `gradOut` in the corresponding formula.</td>
+      <td><ul><li>Does not support empty tensor.</li><li>When the data format is ND, it is processed as NCDHW by default.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>NCDHW, NDHWC, ND</td>
       <td>5</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>outputSize (aclIntArray*)</td>
+      <td>outputSize(aclIntArray*)</td>
       <td>Input</td>
-      <td>Represents the spatial size of the input `gradOut` in the D, H, and W dimensions, corresponding to `outputSize` in the formula.</td>
+      <td>Indicates the spatial size of the input `gradOut` on the D, H, and W dimensions, corresponding to `outputSize` in the corresponding formula.</td>
       <td>The size is 3, and each element is greater than zero.</td>
       <td>INT64</td>
       <td>-</td>
@@ -180,9 +182,9 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
       <td>-</td>
     </tr>
     <tr>
-      <td>inputSize (aclIntArray*)</td>
+      <td>inputSize(aclIntArray*)</td>
       <td>Input</td>
-      <td>Represents the spatial size of the output `gradInput` in the N, C, D, H, and W dimensions, corresponding to `inputSize` in the corresponding formula.</td>
+      <td>Indicates the spatial size of the output `gradInput` on the N, C, D, H, and W dimensions, corresponding to `inputSize` in the corresponding formula.</td>
       <td>The size is 5, and the last three elements are all greater than zero.</td>
       <td>INT64</td>
       <td>-</td>
@@ -190,59 +192,59 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
       <td>-</td>
     </tr>
     <tr>
-      <td>alignCorners (bool)</td>
+      <td>alignCorners(bool)</td>
       <td>Input</td>
-      <td>Indicates whether to align corner pixels, corresponding to `alignCorners` in the formula.</td>
-      <td>If true, the corner pixels of the input and output tensors are aligned; otherwise, they are not aligned.</td>
+      <td>Indicates whether to align the corner pixel points, corresponding to `alignCorners` in the corresponding formula.</td>
+      <td>If true, the corner pixel points of the input and output tensors are aligned. Otherwise, they are not aligned.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>scalesD (double)</td>
+      <td>scalesD(double)</td>
       <td>Input</td>
-      <td>Represents the depth dimension multiplier of the output `gradInput`, corresponding to `scales_d` in the formula.</td>
-      <td>-</td>
+      <td>Indicates the depth dimension multiplier of the output `gradInput`, corresponding to `scales_d` in the corresponding formula.</td>
+      <td>Must be simultaneously 0 or simultaneously greater than 0 with scalesH and scalesW.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>scalesH (double)</td>
+      <td>scalesH(double)</td>
       <td>Input</td>
-      <td>Represents the height dimension multiplier of the output `gradInput`, corresponding to `scales_h` in the formula.</td>
-      <td>-</td>
+      <td>Indicates the height dimension multiplier of the output `gradInput`, corresponding to `scales_h` in the corresponding formula.</td>
+      <td>Must be simultaneously 0 or simultaneously greater than 0 with scalesD and scalesW.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>scalesW (double)</td>
+      <td>scalesW(double)</td>
       <td>Input</td>
-      <td>Represents the width dimension multiplier of the output `gradInput`, corresponding to `scales_w` in the corresponding formula.</td>
-      <td>-</td>
+      <td>Indicates the width dimension multiplier of the output `gradInput`, corresponding to `scales_w` in the corresponding formula.</td>
+      <td>Must be simultaneously 0 or simultaneously greater than 0 with scalesD and scalesH.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>gradInput (aclTensor*)</td>
+      <td>gradInput(aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the output tensor of the backward computation, corresponding to `gradInput` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The sizes of the N, C, D, H, and W dimensions in the shape must be consistent with the N, C, D, H, and W dimensional spatial sizes specified in `inputSize`.</li><li>The data type, data format, and shape must be consistent with the input parameter `gradOut`.</li></ul></td>
+      <td>Indicates the output tensor of the backward computation, corresponding to `gradInput` in the corresponding formula.</td>
+      <td><ul><li>Does not support empty tensor.</li><li>The size of the shape on the N, C, D, H, and W dimensions must be consistent with the spatial size on the N, C, D, H, and W dimensions given in `inputSize`.</li><li>The data type and data format must remain consistent with the input parameter `gradOut`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE</td>
       <td>NCDHW, NDHWC, ND</td>
       <td>5</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>workspaceSize (uint64_t*)</td>
+      <td>workspaceSize(uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be side-applied on the Device.</td>
+      <td>Returns the workspace size to be applied for on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -250,9 +252,9 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
       <td>-</td>
     </tr>
     <tr>
-      <td>executor (aclOpExecutor**)</td>
+      <td>executor(aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the operator executor, which contains the operator computation flow.</td>
+      <td>Returns the op executor, which includes the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -270,18 +272,18 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
 
 - **Return Value**
 
-  aclnnStatus: returns a status code. For details, see [aclnn_return_code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API performs input parameter validation and reports an error in the following scenarios:
+  The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
-<table style="undefined;table-layout: fixed;width: 1170px"><colgroup>
+  <table style="undefined;table-layout: fixed;width: 1170px"><colgroup>
   <col style="width: 268px">
   <col style="width: 140px">
   <col style="width: 762px">
   </colgroup>
   <thead>
     <tr>
-      <th>Error Code</th>
+      <th>Return Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
@@ -293,9 +295,9 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
       <td>The passed gradOut, outputSize, inputSize, or gradInput is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
-      <td>The data type and data format of gradOut are not within the supported range.</td>
+      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="12">161002</td>
+      <td>The data type and data format of gradOut are not in the supported range.</td>
     </tr>
     <tr>
       <td>The data types of gradOut and gradInput are inconsistent.</td>
@@ -307,22 +309,28 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
       <td>The size of outputSize is not equal to 3.</td>
     </tr>
     <tr>
-      <td>An element value in outputSize is not greater than 0.</td>
+      <td>The value of a certain element of outputSize is not greater than 0.</td>
     </tr>
     <tr>
       <td>The size of inputSize is not equal to 5.</td>
     </tr>
     <tr>
-      <td>An element value in the last three elements of inputSize is not greater than 0.</td>
+      <td>The value of a certain element in the last three elements of inputSize is not greater than 0.</td>
     </tr>
     <tr>
-      <td>The sizes of gradOut and inputSize differ in the N and C dimensions.</td>
+      <td>The sizes of gradOut and inputSize on the N and C dimensions are different.</td>
     </tr>
     <tr>
-      <td>The size of gradOut in the D, H, and W dimensions is inconsistent with outputSize[0], outputSize[1], and outputSize[2].</td>
+      <td>The size of gradOut on the D, H, and W dimensions is inconsistent with outputSize[0], outputSize[1], and outputSize[2].</td>
     </tr>
     <tr>
       <td>The shape of gradInput is inconsistent with inputSize[0], inputSize[1], inputSize[2], inputSize[3], and inputSize[4].</td>
+    </tr>
+    <tr>
+      <td>The data formats of gradOut and gradInput are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>The values of scalesD, scalesH, and scalesW are not simultaneously 0 or simultaneously greater than 0.</td>
     </tr>
   </tbody></table>
 
@@ -330,14 +338,14 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
 
 - **Parameters**
 
-<table style="undefined;table-layout: fixed; width: 953px"><colgroup>
+  <table style="undefined;table-layout: fixed; width: 953px"><colgroup>
   <col style="width: 173px">
   <col style="width: 112px">
   <col style="width: 668px">
   </colgroup>
   <thead>
     <tr>
-      <th>Parameter Name</th>
+      <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
     </tr></thead>
@@ -345,29 +353,29 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The workspace memory address applied on the device side.</td>
+      <td>The workspace memory address applied for on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace applied on the Device side, obtained through the first-phase API aclnnUpsampleTrilinear3dBackwardGetWorkspaceSize.</td>
+      <td>The workspace size applied for on the Device side, obtained by the first-phase API aclnnUpsampleTrilinear3dBackwardGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Operator executor, which contains the operator computation flow.</td>
+      <td>The op executor, which includes the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the stream for executing the task.</td>
+      <td>Specifies the Stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: returns a status code. For details, see [aclnn_return_code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
@@ -380,12 +388,13 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
     N * C * (gradOut\_D * gradOut\_H * gradOut\_W + gradInput\_D * gradInput\_H * gradInput\_W + gradOut\_D * gradOut\_H * gradInput\_W + gradOut\_D * gradInput\_H * gradInput\_W) * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
-    where:
+    Where:
     - N represents the N axis of the input and output.
     - C represents the C axis of the input and output.
     - dtype represents the data type of the input tensor.
-  - N \* C \* gradOut_D \* gradOut_H < 2^31
-  - gradInput_W * gradInput_H < 2^31
+    - N \* C \* gradOut_D \* gradOut_H < 2^31
+    - gradInput_W * gradInput_H < 2^31
+- The values of the parameters scalesD, scalesH, and scalesW must be simultaneously 0 or simultaneously greater than 0.
 - When the values of scalesD, scalesH, and scalesW are all greater than 0, parameters inputSize, outputSize, scalesD, scalesH, and scalesW must satisfy the following constraints:
 
   $$
@@ -403,9 +412,9 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
 - Deterministic computation:
   - aclnnUpsampleTrilinear3dBackward defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The sample code is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -436,7 +445,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate; resource initialization
+    // Boilerplate, resource initialization
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -451,15 +460,15 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
                     aclDataType dataType, aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate device-side memory
+    // Call aclrtMalloc to apply for device-side memory
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy data from host to device-side memory
+    // Call aclrtMemcpy to copy host-side data to the device-side memory
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Compute the strides of a contiguous tensor
+    // Compute the strides of the contiguous tensor
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
@@ -473,14 +482,14 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 
 int main()
 {
-    // 1. (Boilerplate) device/stream initialization; refer to the acl API manual
-    // Fill in deviceId according to your actual device
+    // 1. (Boilerplate) device/stream initialization, see the acl API manual
+    // Fill in deviceId based on your own actual device
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
-    // check handle according to your own needs
+    // check, process based on your own needs
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct the inputs and outputs, which need to be custom-constructed according to the API definition.
+    // 2. Construct the input and output, which need to be custom-constructed based on the API definition
     std::vector<int64_t> gradOutShape = {2, 2, 2, 2, 2};
     std::vector<int64_t> gradInputShape = {2, 2, 1, 1, 1};
     void* gradOutDeviceAddr = nullptr;
@@ -509,7 +518,7 @@ int main()
     const aclIntArray* inputSize = aclCreateIntArray(inputSizeData.data(), inputSizeData.size());
     CHECK_RET(inputSize != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
-    // 3. Call the CANN operator library API; change it to the specific API.
+    // 3. Call the CANN operator library API, which needs to be modified to the specific API
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // Call the first-phase API of aclnnUpsampleTrilinear3dBackward
@@ -518,7 +527,7 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclnnUpsampleTrilinear3dBackwardGetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
-    // Allocate device memory based on the workspaceSize computed by the first-phase API
+    // Apply for device memory based on the workspaceSize computed by the first-phase API
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -527,10 +536,10 @@ int main()
     // Call the second-phase API of aclnnUpsampleTrilinear3dBackward
     ret = aclnnUpsampleTrilinear3dBackward(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnUpsampleTrilinear3dBackward failed. ERROR: %d\n", ret); return ret);
-    // 4. (Boilerplate) Synchronize and wait for task execution to finish.
+    // 4. (Boilerplate) Synchronously wait for the task execution to finish
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. Get the output values and copy the results from device-side memory to host; modify according to the specific API definition.
+    // 5. Obtain the output value, copy the result on the device-side memory to the host side, which needs to be modified based on the specific API definition
     auto size = GetShapeSize(gradInputShape);
     std::vector<float> resultData(size, 0);
     ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), gradInputDeviceAddr,
@@ -540,11 +549,11 @@ int main()
         LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
     }
 
-    // 6. Release aclTensor and aclScalar; modify according to the specific API definition.
+    // 6. Release aclTensor and aclScalar, which needs to be modified based on the specific API definition
     aclDestroyTensor(gradOut);
     aclDestroyTensor(gradInput);
 
-    // 7. Release device resources; modify according to the specific API definition.
+    // 7. Release device resources, which needs to be modified based on the specific API definition
     aclrtFree(gradOutDeviceAddr);
     aclrtFree(gradInputDeviceAddr);
     if (workspaceSize > 0) {
