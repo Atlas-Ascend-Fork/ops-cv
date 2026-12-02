@@ -316,7 +316,7 @@ ge::graphStatus UpsampleTrilinear3dBackwardRegbaseTiling::CheckInputShapeAndAttr
                     tilingContext->GetNodeName(), "input_size",
                     "the num of input_size is " + std::to_string(inputSizeNum) + ", invalid, must be 5"),
                 return ge::GRAPH_FAILED);
-    const int64_t* inData = reinterpret_cast<const int64_t*>(inputSizeAttr->GetData());
+    const int64_t* inData = static_cast<const int64_t*>(inputSizeAttr->GetData());
     OP_CHECK_IF((baseTiling.outD != inData[TRILINEAR_CONST_2]) || (baseTiling.outH != inData[TRILINEAR_CONST_3]) ||
                     (baseTiling.outW != inData[TRILINEAR_CONST_4]),
                 OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
@@ -338,7 +338,7 @@ ge::graphStatus UpsampleTrilinear3dBackwardRegbaseTiling::CheckInputShapeAndAttr
                 tilingContext->GetNodeName(), "output_size",
                 "the num of output_size is " + std::to_string(outputSizeAttr->GetSize()) + ", invalid, must be 3"),
             return ge::GRAPH_FAILED);
-        const int64_t* outData = reinterpret_cast<const int64_t*>(outputSizeAttr->GetData());
+        const int64_t* outData = static_cast<const int64_t*>(outputSizeAttr->GetData());
         OP_CHECK_IF((baseTiling.inD != outData[TRILINEAR_CONST_0]) || (baseTiling.inH != outData[TRILINEAR_CONST_1]) ||
                         (baseTiling.inW != outData[TRILINEAR_CONST_2]),
                     OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
