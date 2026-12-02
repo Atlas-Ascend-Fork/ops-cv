@@ -25,3 +25,7 @@ foreach(SUB_DIR ${CURRENT_DIRS})
 endforeach()
 
 add_all_modules_sources(OPTYPE adjust_saturation ACLNNTYPE aclnn_exclude)
+
+if(UT_TEST_ALL OR OP_HOST_UT)
+  add_subdirectory(tests/ut/op_host)
+endif()
