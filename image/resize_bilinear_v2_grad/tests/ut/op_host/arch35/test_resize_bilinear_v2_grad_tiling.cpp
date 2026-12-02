@@ -440,3 +440,26 @@ TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_regbase_tiling_point_
     std::vector<size_t> expectWorkspaces = {32};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
+
+// C 维为 0 的空 Tensor 必须在 tiling 前置校验被拒绝, 避免 yShape_.GetShapeSize()==0 时
+// realCoreNum_/initYRealCoreNum_=0 作为除数触发 FloorDiv 整数除零。
+TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_tiling_c_dim_zero_rejected)
+{
+    optiling::ResizeBilinearV2GradCompileInfo compileInfo = {64, 245760};
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBilinearV2Grad",
+        {
+            {{{1, 0, 4, 4}, {1, 0, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+            {{{1, 0, 8, 8}, {1, 0, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            {{{1, 0, 8, 8}, {1, 0, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        },
+        &compileInfo);
+    TilingInfo tilingInfo;
+    ASSERT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
