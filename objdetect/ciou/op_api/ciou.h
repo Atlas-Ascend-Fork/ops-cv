@@ -8,8 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#ifndef OP_API_INC_LEVEL0_CIOU_V2_H_
-#define OP_API_INC_LEVEL0_CIOU_V2_H_
+#ifndef OP_API_INC_LEVEL0_CIOU_H_
+#define OP_API_INC_LEVEL0_CIOU_H_
 
 #include "opdev/op_executor.h"
 
@@ -20,4 +20,4 @@ const std::tuple<aclTensor*, aclTensor*> CIoU(const aclTensor* bBoxes, const acl
                                               aclOpExecutor* executor);
 } // namespace l0op
 
-#endif // OP_API_INC_LEVEL0_CIOU_V2_H_
+#endif // OP_API_INC_LEVEL0_CIOU_H_

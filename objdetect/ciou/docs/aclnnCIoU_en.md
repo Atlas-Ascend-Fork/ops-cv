@@ -86,7 +86,7 @@ aclnnStatus aclnnCIoU(
       <td>bBoxes</td>
       <td>Input</td>
       <td>Predicted bounding boxes.</td>
-      <td>A 2D tensor with shape [4, M]. M must be a multiple of 1024 and consistent with the second dimension of gtBoxes, overlap, and atanSub.</td>
+      <td>A 2D tensor with shape [4, M]. M may be any non-negative integer and must be consistent with the second dimension of gtBoxes, overlap, and atanSub.</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -198,8 +198,8 @@ aclnnStatus aclnnCIoU(
       <td>bBoxes, gtBoxes, overlap, or atanSub is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>bBoxes, gtBoxes, overlap, or atanSub is not two-dimensional.</td>
     </tr>
     <tr>
@@ -210,9 +210,6 @@ aclnnStatus aclnnCIoU(
     </tr>
     <tr>
       <td>The first dimension of bBoxes or gtBoxes is not 4.</td>
-    </tr>
-    <tr>
-      <td>The second dimension of bBoxes or gtBoxes is not a multiple of 1024.</td>
     </tr>
     <tr>
       <td>The first dimension of overlap or atanSub is not 1.</td>
@@ -279,7 +276,7 @@ aclnnStatus aclnnCIoU(
 - Empty tensor handling:
   - If any input is an empty tensor, success is returned directly (workspaceSize is 0).
 - If the input format is [x0, y0, x1, y1], (x0, y0) and (x1, y1) indicate the top-left and bottom-right corners of the bounding box, respectively, and must satisfy x1 > x0 and y1 > y0.
-- M and N must be consistent.
+- When `isCross=false`, M and N must be equal; the second dimension N may be any non-negative integer.
 - `isCross` currently supports only `false`.
 
 ## Example
@@ -358,14 +355,14 @@ int main() {
 
   // 2. Construct the inputs and outputs, which need to be custom-constructed according to the API definition.
   // input
-  std::vector<float> bBoxesHostData(4096, 1);
-  std::vector<float> gtBoxesHostData(4096, 2);
-  std::vector<float> overlapHostData(1024, 0);
-  std::vector<float> atanSubHostData(1024, 0);
-  std::vector<int64_t> bBoxesShape = {4, 1024};
-  std::vector<int64_t> gtBoxesShape = {4, 1024};
-  std::vector<int64_t> overlapShape = {1, 1024};
-  std::vector<int64_t> atanSubShape = {1, 1024};
+  std::vector<float> bBoxesHostData(32, 1);
+  std::vector<float> gtBoxesHostData(32, 2);
+  std::vector<float> overlapHostData(8, 0);
+  std::vector<float> atanSubHostData(8, 0);
+  std::vector<int64_t> bBoxesShape = {4, 8};
+  std::vector<int64_t> gtBoxesShape = {4, 8};
+  std::vector<int64_t> overlapShape = {1, 8};
+  std::vector<int64_t> atanSubShape = {1, 8};
   void* bBoxesDeviceAddr = nullptr;
   void* gtBoxesDeviceAddr = nullptr;
   void* overlapDeviceAddr = nullptr;

@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
- * CANN Open Software License Agreement Version 2.0 (the "License").
- * Please refer to the License for details. You may not use this file except in compliance with the License.
- * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
- * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
- * See LICENSE in the root of the software repository for the full text of the License.
- */
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -81,14 +81,14 @@ int main()
 
     // 2. 构造输入与输出，需要根据API的接口自定义构造
     // input
-    std::vector<float> bBoxesHostData(4096, 1);
-    std::vector<float> gtBoxesHostData(4096, 2);
-    std::vector<float> overlapHostData(1024, 0);
-    std::vector<float> atanSubHostData(1024, 0);
-    std::vector<int64_t> bBoxesShape = {4, 1024};
-    std::vector<int64_t> gtBoxesShape = {4, 1024};
-    std::vector<int64_t> overlapShape = {1, 1024};
-    std::vector<int64_t> atanSubShape = {1, 1024};
+    std::vector<float> bBoxesHostData(32, 1);
+    std::vector<float> gtBoxesHostData(32, 2);
+    std::vector<float> overlapHostData(8, 0);
+    std::vector<float> atanSubHostData(8, 0);
+    std::vector<int64_t> bBoxesShape = {4, 8};
+    std::vector<int64_t> gtBoxesShape = {4, 8};
+    std::vector<int64_t> overlapShape = {1, 8};
+    std::vector<int64_t> atanSubShape = {1, 8};
     void* bBoxesDeviceAddr = nullptr;
     void* gtBoxesDeviceAddr = nullptr;
     void* overlapDeviceAddr = nullptr;

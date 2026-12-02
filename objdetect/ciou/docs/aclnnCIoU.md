@@ -87,7 +87,7 @@ aclnnStatus aclnnCIoU(
       <td>bBoxes</td>
       <td>输入</td>
       <td>预测矩形框。</td>
-      <td>形状为[4, M]的二维Tensor，M须为1024的倍数，且与gtBoxes、overlap、atanSub的第二维一致。</td>
+      <td>形状为[4, M]的二维Tensor，M可为任意非负整数，且与gtBoxes、overlap、atanSub的第二维一致。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -198,8 +198,8 @@ aclnnStatus aclnnCIoU(
       <td>bBoxes、gtBoxes、overlap或atanSub是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>bBoxes、gtBoxes、overlap、atanSub不是二维。</td>
     </tr>
     <tr>
@@ -210,9 +210,6 @@ aclnnStatus aclnnCIoU(
     </tr>
     <tr>
       <td>bBoxes或gtBoxes的第一维不是4。</td>
-    </tr>
-    <tr>
-      <td>bBoxes或gtBoxes的第二维不是1024的倍数。</td>
     </tr>
     <tr>
       <td>overlap或atanSub的第一维不是1。</td>
@@ -279,7 +276,7 @@ aclnnStatus aclnnCIoU(
 - 空Tensor处理：
   - 任一输入为空Tensor时，直接返回成功（workspaceSize为0）。
 - 若输入格式为[x0, y0, x1, y1]，(x0, y0)和(x1, y1)分别表示矩形框的左上角和右下角，需满足x1 > x0，y1 > y0。
-- M和N需要一致。
+- `isCross=false`时 M 与 N 需一致；第二维 N 支持任意非负整数。
 - `isCross`目前仅支持`false`。
 
 ## 调用示例
@@ -358,14 +355,14 @@ int main() {
 
   // 2. 构造输入与输出，需要根据API的接口自定义构造
   // input
-  std::vector<float> bBoxesHostData(4096, 1);
-  std::vector<float> gtBoxesHostData(4096, 2);
-  std::vector<float> overlapHostData(1024, 0);
-  std::vector<float> atanSubHostData(1024, 0);
-  std::vector<int64_t> bBoxesShape = {4, 1024};
-  std::vector<int64_t> gtBoxesShape = {4, 1024};
-  std::vector<int64_t> overlapShape = {1, 1024};
-  std::vector<int64_t> atanSubShape = {1, 1024};
+  std::vector<float> bBoxesHostData(32, 1);
+  std::vector<float> gtBoxesHostData(32, 2);
+  std::vector<float> overlapHostData(8, 0);
+  std::vector<float> atanSubHostData(8, 0);
+  std::vector<int64_t> bBoxesShape = {4, 8};
+  std::vector<int64_t> gtBoxesShape = {4, 8};
+  std::vector<int64_t> overlapShape = {1, 8};
+  std::vector<int64_t> atanSubShape = {1, 8};
   void* bBoxesDeviceAddr = nullptr;
   void* gtBoxesDeviceAddr = nullptr;
   void* overlapDeviceAddr = nullptr;
