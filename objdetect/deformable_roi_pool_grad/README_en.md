@@ -133,7 +133,7 @@ $$
     <tr>
       <td>grad_offset</td>
       <td>Output</td>
-      <td>Gradient of offset. The shape is the same as that of offset. If offset is empty, a zero tensor is output.</td>
+      <td>Gradient of offset. The shape is the same as that of offset. If offset is empty, an empty tensor (shape [0]) is output.</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>

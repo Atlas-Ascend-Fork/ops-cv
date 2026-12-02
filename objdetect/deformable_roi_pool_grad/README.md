@@ -131,7 +131,7 @@ $$
     <tr>
       <td>grad_offset</td>
       <td>输出</td>
-      <td>offset梯度，shape与offset相同；offset为空时输出零张量。</td>
+      <td>offset梯度，shape与offset相同；offset为空时输出空张量（shape为[0]）。</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
