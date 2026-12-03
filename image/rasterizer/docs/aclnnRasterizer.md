@@ -307,12 +307,17 @@ aclnnStatus aclnnRasterizer(
         <td>传入的v、f、findicesOut或barycentricOut是空指针。</td>
       </tr>
       <tr>
-        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="3">161002</td>
+        <td>ACLNN_ERR_PARAM_INVALID</td>
+        <td>161002</td>
         <td>v、f、findicesOut或barycentricOut的数据类型不在支持范围之内。</td>
       </tr>
       <tr>
-        <td>v、f、findicesOut或barycentricOut的shape不在支持范围之内。</td>
+        <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
+        <td rowspan="3">561002</td>
+        <td>v、f、dOptional、findicesOut或barycentricOut的shape不在支持范围之内（如维度数超过8维）。</td>
+      </tr>
+      <tr>
+        <td>dOptional的数据类型不在支持范围之内。</td>
       </tr>
       <tr>
         <td>useDepthPrior、height或width取值不在支持范围之内。</td>
