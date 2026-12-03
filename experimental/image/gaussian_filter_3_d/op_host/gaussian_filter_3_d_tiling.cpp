@@ -23,6 +23,7 @@
 #include <limits>
 #include <string>
 #include "log/log.h"
+#include "op_api/error_report_util.h"
 #include "register/op_impl_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "gaussian_filter_3_d_tiling.h"
@@ -142,7 +143,9 @@ static ge::graphStatus Tiling4GaussianFilter3D(gert::TilingContext* context)
     }
 
     // ---------- dtype ----------
-    auto dataType = context->GetInputDesc(X_INDEX)->GetDataType();
+    auto* xDesc = context->GetInputDesc(X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    auto dataType = xDesc->GetDataType();
     uint32_t dtypeKey;
     if (dataType == ge::DT_FLOAT) {
         dtypeKey = 0U;
@@ -158,7 +161,9 @@ static ge::graphStatus Tiling4GaussianFilter3D(gert::TilingContext* context)
     // ---------- 属性 ----------
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
-    double sigma = static_cast<double>(*attrs->GetFloat(ATTR_SIGMA_INDEX));
+    const float* sigmaPtr = attrs->GetFloat(ATTR_SIGMA_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, sigmaPtr);
+    double sigma = static_cast<double>(*sigmaPtr);
     OP_CHECK_IF(sigma < 0.0 || sigma > 100.0, OP_LOGE(context, "sigma should be in [0, 100], but got %f.", sigma),
                 return ge::GRAPH_FAILED);
     const auto* modePtr = attrs->GetAttrPointer<char>(ATTR_MODE_INDEX);
@@ -174,7 +179,9 @@ static ge::graphStatus Tiling4GaussianFilter3D(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
 
     // ---------- UB容量自适应 tile 长度（仅与半径/dtype相关，三种pass共用） ----------
-    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+    auto* platformInfo = context->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     uint64_t ubSize = 0U;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     uint64_t budget = static_cast<uint64_t>(static_cast<double>(ubSize) * UB_BUDGET_RATIO);
@@ -238,8 +245,16 @@ static ge::graphStatus Tiling4GaussianFilter3D(gert::TilingContext* context)
     tiling.set_weightBits(weightBits);
 
     context->SetBlockDim(coreNum);
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
+    auto* rawTilingData = context->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
+    OP_CHECK_IF(tiling.GetDataSize() > rawTilingData->GetCapacity(),
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "Tiling buffer capacity insufficient: requiredBytes=" + std::to_string(tiling.GetDataSize()) +
+                        ", availableBytes=" + std::to_string(rawTilingData->GetCapacity())),
+                return ge::GRAPH_FAILED);
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
 
     // tiling key：低2位dtype（0 fp32 / 1 fp16 / 2 bf16）
     context->SetTilingKey(dtypeKey);
