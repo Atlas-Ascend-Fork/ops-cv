@@ -626,3 +626,21 @@ TEST_F(l2_im2col_backward_test, case_padding_negative)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// inputSize 任一分量为 0 时，第一段都应按参数非法返回 161002，而不是走到执行段报 561103。
+// padding=[1,1] 保证窗口计数仍为正，因此该用例只会被新增的 inputSize 校验拒绝。
+TEST_F(l2_im2col_backward_test, case_input_size_zero_with_padding)
+{
+    auto tensor_desc = TensorDesc({1, 8, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out_desc = TensorDesc({1, 2, 0, 0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = IntArrayDesc(vector<int64_t>{0, 0});
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto ut = OP_API_UT(aclnnIm2colBackward,
+                        INPUT(tensor_desc, input_desc, kernel_desc, dilation_desc, padding_desc, stride_desc),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
