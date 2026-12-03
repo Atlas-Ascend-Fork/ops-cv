@@ -23,6 +23,7 @@
 
 #include "register/op_impl_registry.h"
 #include "log/log.h"
+#include "util/shape_util.h"
 #include <string>
 
 using namespace ge;
@@ -221,6 +222,24 @@ static ge::graphStatus InferShapeForRoiAlignRotatedGrad(gert::InferShapeContext*
     const int64_t* yGradShape = nullptr;
     if (ValidateInferShapeAttrs(context, attrs, yGradShape) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
+    }
+
+    const gert::Shape* xGradShape = context->GetInputShape(INPUT_X_GRAD);
+    const gert::Shape* roisShape = context->GetInputShape(INPUT_ROIS);
+    if (xGradShape == nullptr || roisShape == nullptr) {
+        OP_LOGE_WITHOUT_REPORT(OpNameOf(context), "x_grad or rois shape is nullptr");
+        return ge::GRAPH_FAILED;
+    }
+    // 动态-2 场景：输入 rank 未知（-2 占位）时具体 shape 仅运行期可知，
+    // 与前向 RoiAlignRotated 对齐，输出置为 unknown rank，
+    // 输入 shape 校验交由 tiling 侧运行时对偶校验兜底。
+    if (Ops::Base::IsUnknownRank(*xGradShape) || Ops::Base::IsUnknownRank(*roisShape)) {
+        gert::Shape* gradInputShape = context->GetOutputShape(OUTPUT_Y_GRAD);
+        if (gradInputShape == nullptr) {
+            return ge::GRAPH_FAILED;
+        }
+        Ops::Base::SetUnknownRank(*gradInputShape);
+        return ge::GRAPH_SUCCESS;
     }
     if (ValidateInferShapeInputs(context, attrs, yGradShape) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
