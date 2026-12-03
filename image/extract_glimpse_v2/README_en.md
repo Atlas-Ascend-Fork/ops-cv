@@ -63,7 +63,7 @@ $$
     <tr>
       <td>size</td>
       <td>Input</td>
-      <td>Crop size [size_h, size_w]. It is a 1D const tensor with the shape [2], and its values cannot be less than 0.</td>
+      <td>Crop size [size_h, size_w]. It is a 1D const tensor with the shape [2], and its values must be greater than 0.</td>
       <td>INT32</td>
       <td>ND</td>
     </tr>
@@ -115,13 +115,28 @@ $$
 
 - input must be a 4D tensor.
 - offsets must be a 2D tensor, and the second dimension must be 2.
-- size must be a 1D const tensor. Its length must be 2, and its values cannot be less than 0.
+- size must be a 1D const tensor. Its length must be 2, and its values must be greater than 0.
 - The batch dimensions of input and offsets must be the same.
 - Currently, only the float32 data type is supported.
-- Currently, only the out-of-bounds padding mode with noise="zero" is supported.
+- uniform_noise supports only false, and noise supports only "zero".
+- Each dimension must not exceed INT32_MAX (2147483647), and the total number of output elements (batch x size_h x size_w x channels) must not exceed 2^62.
+- Zero-dimension tensor inputs are supported (batch, height, width, or channels is 0). In this case, the output is an empty tensor and no device computation is performed.
+- Dynamic shape and dynamic rank inputs are supported: an unknown dimension is represented by -1 and an unknown rank by -2. The output H and W dimensions always take the actual values of the size tensor (size is a value-dependent input).
+
+## Rejection Behavior
+
+| Rejection Condition | Rejection Stage |
+| --- | --- |
+| input is not 4D / offsets is not 2D / the second dimension of offsets is not 2 / size is not 1D or its length is not 2 / the batch dimensions of input and offsets are inconsistent | InferShape |
+| the size tensor actually holds fewer than 2 elements | InferShape |
+| size contains a negative element | InferShape |
+| size contains a 0 element | Tiling |
+| the input dtype is not FLOAT (size is not INT32, or offsets is not FLOAT) | Tiling |
+| uniform_noise=true or noise is not "zero" | Tiling |
+| the total number of output elements overflows int64 | Tiling |
 
 ## Invocation Description
 
 | Invocation Method | Sample Code | Description |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| Graph mode | - | Calls the ExtractGlimpseV2 operator by constructing a graph in the [operator IR](op_graph/extract_glimpse_v2_proto.h) mode. |
+| Graph mode | [Sample](examples/arch35/test_geir_extract_glimpse_v2.cpp) | Calls the ExtractGlimpseV2 operator by constructing a graph in the [operator IR](op_graph/extract_glimpse_v2_proto.h) mode. |
