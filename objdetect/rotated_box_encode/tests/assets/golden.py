@@ -31,13 +31,34 @@ def _compute(a, g, weight):
 
     wx, wy, ww, wh, wa_w = weight
 
-    # log1p 与 tan-difference 恒等式：与 kernel C7/C8/S3 数值稳定的等价形式
-    # （ln(wg)-ln(wa) = log1p((wg-wa)/wa)，tan(θg)-tan(θa) = sin(Δθ)/(cosθg·cosθa)），
-    # 消除 wg≈wa / θg≈θa 时的灾难性抵消，近零输出仍保持相对精度。
+    # tan-difference 恒等式保持不变：tan(θg)-tan(θa) = sin(Δθ)/(cosθg·cosθa)，
+    # 消除 θg≈θa 时的灾难性抵消，近零输出仍保持相对精度。
     dx = (cxg - cxa) / wa * wx
     dy = (cyg - cya) / ha * wy
-    dw = torch.log1p((wg - wa) / wa) * ww
-    dh = torch.log1p((hg - ha) / ha) * wh
+    # dw/dh 分段计算 ln(wg/wa)（issue #1521）：
+    # - 近等/中段（|t| < 0.5，t=(wg-wa)/wa）：log1p(t)。该区间 wg-wa 由 Sterbenz
+    #   引理保证精确，近零输出保持相对精度，与旧实现逐位一致。
+    # - 远比例（|t| >= 0.5）：log(wg/wa)。FP32 大数减法可使 t 舍入为恰好 -1
+    #   （如 wa=16777220、wg=1），令 log1p(-1) = -inf；直接求比值恒为正、结果有限。
+    # clamp 仅作用于 where 未选中的 log1p 分支：该分支 t 可为 -1，导数 1/(1+t)
+    # 无穷大，反向传播 0*inf=NaN 会污染梯度（TorchImpl 参与梯度对照）；
+    # min=-0.5 在选中通道（t>-0.5）恒不激活，前向结果不变。
+    diff_w = (wg - wa) / wa
+    diff_h = (hg - ha) / ha
+    near_w = torch.abs(diff_w) < 0.5
+    near_h = torch.abs(diff_h) < 0.5
+    dw = (
+        torch.where(
+            near_w, torch.log1p(torch.clamp(diff_w, min=-0.5)), torch.log(wg / wa)
+        )
+        * ww
+    )
+    dh = (
+        torch.where(
+            near_h, torch.log1p(torch.clamp(diff_h, min=-0.5)), torch.log(hg / ha)
+        )
+        * wh
+    )
 
     aang_rad = aang * (np.pi / 180.0)
     gang_rad = gang * (np.pi / 180.0)
