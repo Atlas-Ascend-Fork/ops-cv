@@ -14,6 +14,9 @@
 
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+#include "base/err_msg.h"
+#include <cstring>
 #include "../../../../op_host/arch35/resize_nearest_neighbor_v2_grad_tiling_base.h"
 
 class ResizeNearestNeighborV2GradTiling : public testing::Test {
@@ -411,4 +414,96 @@ TEST_F(ResizeNearestNeighborV2GradTiling, resize_nearest_neighbor_v2_grad_tiling
 
     TilingInfo tilingInfo;
     EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+namespace {
+// EZ1008 的预定义码注册表位于目标版本 libnnopbase（库内嵌 json，Arglist: opName, reason）。
+// UT 进程不执行 nnopbase 的注册初始化，这里按目标版本原文注入同一注册项，使 ErrorManager 能接受该码并校验 Arglist。
+static const char* kEz1008Registry = R"({"error_info_list":[{
+  "errClass": "Nnopbase Errors",
+  "errTitle": "Execution_Error",
+  "ErrCode": "EZ1008",
+  "ErrMessage": "Failed to execute operator %s. Reason: %s.",
+  "Arglist": "opName, reason",
+  "suggestion": {"Possible Cause": "N/A", "Solution": "1.If the tiling function does not exist, check whether the tiling function is registered successfully. 2.If the tiling function fails to be executed, check the implementation logic of the tiling function."}
+}]})";
+REG_FORMAT_ERROR_MSG(kEz1008Registry, strlen(kEz1008Registry));
+} // namespace
+
+// ---- 错误码负向用例：平台信息（compile info）非法属于合法输入下的 Tiling 阶段契约失败，应上报 EZ1008 且仅一次 ----
+static gert::TilingContextPara MakeBaseCase(ResizeNearestNeighborV2GradCompileInfo& compileInfo)
+{
+    // TilingContextPara 按值返回，const 数据需静态存储期，避免 ExecuteTiling 时读到已失效的栈帧
+    static int32_t sizeData[] = {2, 2};
+    return gert::TilingContextPara(
+        "ResizeNearestNeighborV2Grad",
+        {{{{1, 1, 2, 2}, {1, 1, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {{{{1, 1, 2, 2}, {1, 1, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+}
+
+static void PrepareErrorManager()
+{
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    errorManager.GenWorkStreamIdDefault();
+    (void)errorManager.GetRawErrorMessages();
+}
+
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_core_num_non_positive_reports_ez1008_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {0, 253952};
+    auto para = MakeBaseCase(compileInfo);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_NE(errors[0].args_map.at("opName").find("ResizeNearestNeighborV2Grad"), std::string::npos);
+    EXPECT_NE(errors[0].args_map.at("reason").find("aiv core num"), std::string::npos);
+}
+
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_ub_size_non_positive_reports_ez1008_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 0};
+    auto para = MakeBaseCase(compileInfo);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_NE(errors[0].args_map.at("reason").find("ub size"), std::string::npos);
+}
+
+// 以下 4 例验证 TilingContext 框架契约失败路径：均应上报 EZ1008 且仅一次（reason 区分具体缺失项）
+
+// 注：0 输入（inputs={}）场景 UT faker 无法构建上下文（NodeIoNum(0,n) 后 GetContext() 为空），不可构造；
+//     省输出（outputs={}）会使 faker 追加的 tilingData/workspace 槽位与 GetOutputShape(0) 错位，亦不可构造。
+
+// 注：compileInfo=nullptr 场景 UT faker 的 Build() 失败（GetContext() 为空），不可构造。
+
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_missing_size_input_reports_ez1008_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad", {{{{1, 1, 2, 2}, {1, 1, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {{{{1, 1, 2, 2}, {1, 1, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_NE(errors[0].args_map.at("reason").find("size shape is null"), std::string::npos);
 }

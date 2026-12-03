@@ -19,6 +19,7 @@
 #include "resize_nearest_neighbor_v2_grad_tiling_base.h"
 #include "log/log.h"
 #include "op_host/tiling_util.h"
+#include "op_api/error_report_util.h"
 #include "util/math_util.h"
 #include "util/platform_util.h"
 #include "op_host/tiling_util.h"
@@ -139,13 +140,23 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::GetPlatformInfo(
     const ResizeNearestNeighborV2GradCompileInfo* compileInfo)
 {
     coreNum_ = static_cast<int64_t>(compileInfo->core_num);
-    OP_CHECK_IF(coreNum_ <= 0, OP_LOGE(context_->GetNodeName(), "get aiv core num failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        coreNum_ <= 0,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "aiv core num from compile info is " +
+                                                                          std::to_string(coreNum_) + ", expected > 0"),
+        return ge::GRAPH_FAILED);
 
     ubSize_ = static_cast<int64_t>(compileInfo->ubSize);
-    OP_CHECK_IF(ubSize_ <= 0, OP_LOGE(context_->GetNodeName(), "get ub size failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ubSize_ <= 0,
+        error_report::ReportTilingStageError(
+            context_->GetNodeName(), "ub size from compile info is " + std::to_string(ubSize_) + ", expected > 0"),
+        return ge::GRAPH_FAILED);
 
     blockSize_ = Ops::Base::GetUbBlockSize(context_);
-    OP_CHECK_IF(blockSize_ <= 0, OP_LOGE(context_->GetNodeName(), "get ub block size failed."),
+    OP_CHECK_IF(blockSize_ <= 0,
+                error_report::ReportTilingStageError(
+                    context_->GetNodeName(), "ub block size is " + std::to_string(blockSize_) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
     ubBlockNum_ = Ops::Base::CeilDiv(ubSize_, blockSize_) - RSV_BLOCK_NUM;
     isDetermine_ = context_->GetDeterministic() == 1 ? 1 : 0;
@@ -160,13 +171,18 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInOutShape()
     // Shape 与 format 同源：均取运行时(storage)语义，避免 GE 转排布后按 NHWC 规则解析
     // NCHW 轴序 origin shape 导致维度取错轴（详见 resize_bilinear_v2_grad 同类修复）。
     auto gradsShapePtr = context_->GetInputShape(INPUT_IDX_GRADS);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradsShapePtr);
+    OP_CHECK_IF(
+        gradsShapePtr == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "grads shape is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     gradsShape_ = Ops::Cv::OpTiling::EnsureNotScalar(gradsShapePtr->GetStorageShape());
     auto gradsShapeSize = gradsShape_.GetShapeSize();
     auto gradsDims = gradsShape_.GetDimNum();
 
     auto yShapePtr = context_->GetOutputShape(OUTPUT_IDX_Y);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yShapePtr);
+    OP_CHECK_IF(yShapePtr == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(), "y shape is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     yShape_ = Ops::Cv::OpTiling::EnsureNotScalar(yShapePtr->GetStorageShape());
     auto yShapeSize = yShape_.GetShapeSize();
     auto yDims = yShape_.GetDimNum();
@@ -205,12 +221,17 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInOutShape()
 ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInOutDtypeFormat()
 {
     auto gradsDstcPtr = context_->GetInputDesc(INPUT_IDX_GRADS);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradsDstcPtr);
+    OP_CHECK_IF(
+        gradsDstcPtr == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "grads desc is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     auto gradsFormat = gradsDstcPtr->GetFormat().GetStorageFormat();
     auto gradsDtype = gradsDstcPtr->GetDataType();
 
     auto yDstcPtr = context_->GetOutputDesc(OUTPUT_IDX_Y);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yDstcPtr);
+    OP_CHECK_IF(yDstcPtr == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(), "y desc is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     auto yFormat = yDstcPtr->GetFormat().GetStorageFormat();
     auto yDtype = yDstcPtr->GetDataType();
     if (gradsDtype != yDtype) {
@@ -250,7 +271,10 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInOutDtypeFormat()
 ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInputSizeParams()
 {
     auto size = context_->GetInputShape(INPUT_IDX_SIZE);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, size);
+    OP_CHECK_IF(
+        size == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "size shape is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     gert::Shape sizeShape = size->GetStorageShape();
     int32_t sizeElms = sizeShape.GetShapeSize();
     OP_CHECK_IF(sizeElms != LEN_INPUT_SIZE,
@@ -258,7 +282,10 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInputSizeParams()
                                               std::to_string(LEN_INPUT_SIZE).c_str()),
                 return ge::GRAPH_FAILED);
     const gert::Tensor* sizeTensor = context_->GetInputTensor(DIM_1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, sizeTensor);
+    OP_CHECK_IF(
+        sizeTensor == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "size tensor is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(sizeTensor->GetDataType() != ge::DT_INT32,
                 OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "size",
                                           Ops::Base::ToString(sizeTensor->GetDataType()).c_str(), "int32"),
@@ -266,8 +293,10 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInputSizeParams()
 
     std::vector<int64_t> sizeList(LEN_INPUT_SIZE);
     auto* tensorData = sizeTensor->GetData<int32_t>();
-    OP_CHECK_IF(tensorData == nullptr, OP_LOGE(context_->GetNodeName(), "GetData failed, tensorData is nullptr"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        tensorData == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "size tensor data is null in the tiling context"),
+        return ge::GRAPH_FAILED);
 
     for (int32_t i = 0; i < LEN_INPUT_SIZE; i++) {
         sizeList[i] = static_cast<int64_t>(*(tensorData + i));
@@ -282,7 +311,9 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInputSizeParams()
 ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckAttrsParams()
 {
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(), "attrs is null in the tiling context"),
+                return ge::GRAPH_FAILED);
 
     if (attrs->GetAttrNum() > ATTR_ALIGN_CORNERS_IDX) {
         alignCorners_ = *(attrs->GetAttrPointer<bool>(ATTR_ALIGN_CORNERS_IDX)) ? 1 : 0;
@@ -304,7 +335,10 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckAttrsParams()
                                                  std::to_string(SCALES_NUM).c_str()),
                     return ge::GRAPH_FAILED);
         const float* scalesData = static_cast<const float*>(scales->GetData());
-        OP_CHECK_NULL_WITH_CONTEXT(context_, scalesData);
+        OP_CHECK_IF(scalesData == nullptr,
+                    error_report::ReportTilingStageError(context_->GetNodeName(),
+                                                         "scales attr data is null in the tiling context"),
+                    return ge::GRAPH_FAILED);
         originalScaleH_ = scalesData[SCALE_H];
         originalScaleW_ = scalesData[SCALE_W];
         OP_LOGI(context_->GetNodeName(), "original scales(%f, %f)", originalScaleH_, originalScaleW_);
@@ -609,21 +643,22 @@ void ResizeNearestNeighborV2GradTiling::PrintTilingData()
 ge::graphStatus ResizeNearestNeighborV2GradTiling::Init(const ResizeNearestNeighborV2GradCompileInfo* compileInfo)
 {
     OP_LOGD(context_->GetNodeName(), "Enter ResizeNearestNeighborV2GradTiling init.");
+    // 各子步骤的首错已在根因层以正式码上报，本层仅记录日志并透传
     OP_CHECK_IF((GetPlatformInfo(compileInfo) != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "GetPlatformInfo failed."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckInOutShape() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CheckInOutShape failed."),
-                return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetPlatformInfo failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((CheckInOutShape() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInOutShape failed."), return ge::GRAPH_FAILED);
     OP_CHECK_IF((CheckInOutDtypeFormat() != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "CheckInOutDtypeFormat failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInOutDtypeFormat failed."),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF((CheckInputSizeParams() != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "CheckInputSizeParams failed."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckAttrsParams() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CheckAttrsParams failed."),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputSizeParams failed."),
                 return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(SetDims() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "Failed to SetDims!"),
+    OP_CHECK_IF((CheckAttrsParams() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckAttrsParams failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(SetDims() != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Failed to SetDims!"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(SetScales(IsMatchSimtDetermine()) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_->GetNodeName(), "Failed to SetScales!"), return ge::GRAPH_FAILED);
+    (void)SetScales(IsMatchSimtDetermine());
 
     OP_LOGD(context_->GetNodeName(), "Exit ResizeNearestNeighborV2GradTiling init.");
     return ge::GRAPH_SUCCESS;
@@ -652,7 +687,10 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::RunResizeNearestNeighborV2Gra
     context_->SetTilingKey(tilingKey);
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_IF(
+        workspaces == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "workspace sizes is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     workspaces[0] = 0;
     OP_LOGD(context_->GetNodeName(), "ResizeNearestNeighborV2GradTiling success.");
     return ge::GRAPH_SUCCESS;
@@ -665,12 +703,12 @@ ge::graphStatus ResizeNearestNeighborV2GradTilingForAscendC(gert::TilingContext*
     ResizeNearestNeighborV2GradTiling tilingObject(context);
 
     if (tilingObject.Init(compileInfo) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "ResizeNearestNeighborV2GradTilingForAscendC init failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ResizeNearestNeighborV2GradTilingForAscendC init failed.");
         return ge::GRAPH_FAILED;
     }
 
     if (tilingObject.RunResizeNearestNeighborV2GradTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "ResizeNearestNeighborV2GradTilingForAscendC do tiling failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ResizeNearestNeighborV2GradTilingForAscendC do tiling failed.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
