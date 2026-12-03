@@ -1,7 +1,8 @@
 # aclnn Return Codes
 
 When calling the aclnn API, common API return codes are shown in [Table 1](#table1).
-For abnormal status code values, obtain the exception information through the aclGetRecentErrMsg API ([Runtime API](https://hiascend.com/en/document/redirect/CannCommunityRuntimeApi)). You can troubleshoot the problem based on the error message or contact technical support.
+For abnormal status code values, obtain the exception information through the  [aclGetRecentErrMsg API](https://hiascend.com/en/document/redirect/CannCommunityruntimeapiaclGetRecentErrMsg). You can troubleshoot the problem based on the error message or
+submit an [issue](https://gitcode.com/cann/ops-cv/issues).
 
 **Table 1**  Return Codes <a id="table1"></a>
 
