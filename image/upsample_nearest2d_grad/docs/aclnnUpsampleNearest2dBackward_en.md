@@ -251,6 +251,10 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
     </tr>
   </tbody></table>
 
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT products</term>: When scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
+  <!-- end id8 -->
+
 ## aclnnUpsampleNearest2dBackward
 
 - **Parameters**
@@ -306,7 +310,14 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
   outputSize\_W = floor(inputSize\_W * scalesW)
   $$
 
-  These relations are advisory and are not used as rejection conditions during parameter validation: the interface does not return an error code when they are violated (the return code scenarios of the first-phase interface are fully listed in the Return Value section above); they only affect the internal execution branch selection. When the relations are violated, the interface still computes according to the actual values of outputSize and inputSize.
+  These relations are advisory and are not used as rejection conditions during parameter validation: the interface does not return an error code when they are violated (the return code scenarios of the first-phase interface are fully listed in the Return Value section above); they only affect the internal execution branch selection.
+
+  <!-- npu="950" id9 -->
+  - <term>Ascend 950PR&950DT products</term>: When the relations are violated, the computation follows the actual values of scalesH and scalesW; if scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
+  <!-- end id9 -->
+  <!-- npu="A3,910b,910,310p" id10 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: When the relations are violated, the computation still follows the actual values of outputSize and inputSize.
+  <!-- end id10 -->
 
 - Deterministic computation:
   - aclnnUpsampleNearest2dBackward defaults to a deterministic implementation.

@@ -251,6 +251,10 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
     </tr>
   </tbody></table>
 
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：scalesH或scalesW为非有限值（如inf、nan）或超出float表示范围时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
+  <!-- end id8 -->
+
 ## aclnnUpsampleNearest2dBackward
 
 - **参数说明**
@@ -306,7 +310,14 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
   outputSize\_W = floor(inputSize\_W * scalesW)
   $$
 
-  该关系为提示性约束，不作为入参校验的拒绝条件：接口不会因违反该关系而返回错误码（第一段接口的返回码场景已在上文返回值章节列全），仅影响实现内部的执行分支选择。违反该关系时，接口仍按outputSize、inputSize的实际取值完成计算。
+  该关系为提示性约束，不作为入参校验的拒绝条件：接口不会因违反该关系而返回错误码（第一段接口的返回码场景已在上文返回值章节列全），仅影响实现内部的执行分支选择。
+
+  <!-- npu="950" id9 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：违反该关系时按scalesH、scalesW的实际取值完成计算；scalesH或scalesW为非有限值（如inf、nan）或超出float表示范围时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
+  <!-- end id9 -->
+  <!-- npu="A3,910b,910,310p" id10 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：违反该关系时仍按outputSize、inputSize的实际取值完成计算。
+  <!-- end id10 -->
 
 - 确定性计算：
   - aclnnUpsampleNearest2dBackward默认确定性实现。

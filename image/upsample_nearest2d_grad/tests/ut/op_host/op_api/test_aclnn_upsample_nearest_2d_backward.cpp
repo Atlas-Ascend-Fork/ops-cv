@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <array>
+#include <limits>
 #include <vector>
 #include "gtest/gtest.h"
 
@@ -15,6 +16,7 @@
 
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/tensor_desc.h"
+#include "opdev/platform.h"
 
 using namespace op;
 using namespace std;
@@ -654,4 +656,142 @@ TEST_F(l2_upsample_nearest_2d_backward_test, ascend910B2_case_float_size)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// scalesH为+Inf（issue #1728）：950 上 scales 直接传给 kernel，非有限值静默产出错误梯度，第一段应返回 161002
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend950_case_scales_h_infinity)
+{
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto grad_out_desc = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 6};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = std::numeric_limits<double_t>::infinity();
+    const double_t scales_w = 0.0;
+    auto grad_input_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
+// scalesW为+Inf（issue #1728）：H/W 两轴均应第一段返回 161002
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend950_case_scales_w_infinity)
+{
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto grad_out_desc = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 6};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 0.0;
+    const double_t scales_w = std::numeric_limits<double_t>::infinity();
+    auto grad_input_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
+// scales为NaN（issue #1728）：与兄弟接口口径一致，非有限值统一第一段拒绝
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend950_case_scales_nan)
+{
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto grad_out_desc = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 6};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = std::numeric_limits<double_t>::quiet_NaN();
+    const double_t scales_w = 0.0;
+    auto grad_input_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
+// 自洽scales=1.5（issue #1728 对照组）：floor(4*1.5)=6，合法路径不受影响
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend950_case_scales_self_consistent)
+{
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto grad_out_desc = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 6};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 1.5;
+    const double_t scales_w = 1.5;
+    auto grad_input_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
+// scales未设置（issue #1728 对照组）：按shape比值推导，合法路径不受影响
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend950_case_scales_unset)
+{
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto grad_out_desc = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 6};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+    auto grad_input_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
+// 950平台：double 有限但超出 float 最大值（1e39），窄化后溢出为 inf，应拒绝
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend950_case_scales_float_overflow)
+{
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto grad_out_desc = TensorDesc({1, 1, 6, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 6};
+    vector<int64_t> input_size = {1, 1, 4, 4};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 1e39;
+    const double_t scales_w = 1.5;
+    auto grad_input_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
 }

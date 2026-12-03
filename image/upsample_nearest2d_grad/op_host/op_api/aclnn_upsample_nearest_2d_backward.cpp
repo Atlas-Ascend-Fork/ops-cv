@@ -8,6 +8,9 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cmath>
+#include <limits>
+
 #include "aclnn/aclnn_base.h"
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/cast.h"
@@ -338,6 +341,18 @@ aclnnStatus aclnnUpsampleNearest2dBackwardGetWorkspaceSize(const aclTensor* grad
     auto checkRet = CheckParams(gradOut, outputSize, inputSize, gradInput);
     CHECK_RET(checkRet == ACLNN_SUCCESS, checkRet);
 
+    // 950（RegBase）路径 scales 以 float 下发给 kernel，需校验有限且在 float 范围内，避免 double->float 溢出为 inf
+    if (IsRegBase()) {
+        constexpr double maxFloat = static_cast<double>(std::numeric_limits<float>::max());
+        OP_CHECK(
+            std::isfinite(scalesH) && std::isfinite(scalesW) && std::abs(scalesH) <= maxFloat &&
+                std::abs(scalesW) <= maxFloat,
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnUpsampleNearest2dBackward", "scales_h,scales_w",
+                                                   (std::to_string(scalesH) + ", " + std::to_string(scalesW)).c_str(),
+                                                   "scales must be finite and within float range"),
+            return ACLNN_ERR_PARAM_INVALID);
+    }
+
     // resize_nearest_neighbor_v2_grad算子的空tensor在kernel中支持
     if (gradOut->IsEmpty() || gradInput->IsEmpty()) {
         // 根据实际支持情况补充
@@ -355,8 +370,8 @@ aclnnStatus aclnnUpsampleNearest2dBackwardGetWorkspaceSize(const aclTensor* grad
         bool alignCorners = false;
         bool halfPixelCenters = false;
         vector<float> scalesList{};
-        scalesList.push_back(scalesH);
-        scalesList.push_back(scalesW);
+        scalesList.push_back(static_cast<float>(scalesH));
+        scalesList.push_back(static_cast<float>(scalesW));
         const aclFloatArray* scales = uniqueExecutor->AllocFloatArray(scalesList.data(), scalesList.size());
         CHECK_RET(scales != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
