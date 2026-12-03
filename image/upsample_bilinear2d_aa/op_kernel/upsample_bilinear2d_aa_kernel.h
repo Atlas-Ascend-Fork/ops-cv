@@ -267,6 +267,9 @@ __aicore__ inline void UpsampleBilinearAAND<T>::calculateRadioTensorH(int64_t xI
     xMin = static_cast<int64_t>(xMinTensor.GetValue(xIndex));
     singleCoreK = xMinTensor.GetValue(xIndex + length - 1) - xMinTensor.GetValue(xIndex) +
                   xSizeTensor.GetValue(xIndex + length - 1);
+    if (singleCoreK > input_shapes[2] - xMin) {
+        singleCoreK = input_shapes[2] - xMin;
+    }
 
     for (int64_t i = xIndex; i < xIndex + length; i++) {
         float total_w = 0.0;
@@ -277,7 +280,7 @@ __aicore__ inline void UpsampleBilinearAAND<T>::calculateRadioTensorH(int64_t xI
             total_w += w;
         }
 
-        int64_t offset = (i - xIndex) * matmulTiling_h->singleCoreK;
+        int64_t offset = (i - xIndex) * singleCoreK;
         if (!FloatEqual(total_w, (float)0.0)) {
             int64_t yIndexOffset = static_cast<int64_t>(xMinTensor.GetValue(i)) - xMin;
             for (int64_t j = 0; j < static_cast<int64_t>(xSizeTensor.GetValue(i)); j++) {
@@ -391,7 +394,7 @@ __aicore__ inline void UpsampleBilinearAAND<T>::calculateHeightExtension(int64_t
     if (tensorCIndex + slide_size > output_shapes[2]) {
         singleCoreM = output_shapes[2] - tensorCIndex;
     }
-    matmulH.SetOrgShape(singleCoreM, output_shapes[3], matmulTiling_h->singleCoreK, output_shapes[2], output_shapes[3]);
+    matmulH.SetOrgShape(singleCoreM, output_shapes[3], singleCoreK, output_shapes[2], output_shapes[3]);
     matmulH.SetSingleShape(singleCoreM, singleCoreN, singleCoreK);
 
     if (tensorCIndex + slide_size > output_shapes[2]) {
