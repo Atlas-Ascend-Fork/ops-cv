@@ -351,7 +351,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
 
 ## Constraints
 
-- Parameters inputSize, outputSize, scalesH, and scalesW must satisfy the following constraints:
+- Parameters inputSize, outputSize, scalesH, and scalesW are recommended to satisfy the following relationship. The interface does not validate this relationship and does not return an error when it is not satisfied. For the computation behavior on each product, see the following cases where scalesH and scalesW take effect:
 
   $$
   outputSize\_H = floor(inputSize\_H * scalesH)
@@ -364,7 +364,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
 - Cases where the parameters scalesH and scalesW take effect:
 
   <!-- npu="A3,910b,910,310p" id9 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: scalesH and scalesW do not take effect. scaleH and scaleW are computed from inputSize and outputSize. The formulas are as follows:
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: scalesH and scalesW do not take effect. Regardless of whether their values satisfy the recommended relationship above with inputSize and outputSize, scaleH and scaleW are always computed from inputSize and outputSize. The formulas are as follows:
 
     $$
     scaleH =\begin{cases}
@@ -383,7 +383,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
     $$
   <!-- end id9 -->
   <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT products</term>: scalesH and scalesW take effect. For the formulas of scaleH and scaleW, see the formulas in [Function](#function).
+  - <term>Ascend 950PR&950DT products</term>: scalesH and scalesW take effect. For the formulas of scaleH and scaleW, see the formulas in [Function](#function). When alignCorners is false and scalesH and scalesW are finite positive values, scaleH and scaleW are fixed to 1/scalesH and 1/scalesW, and the interface does not check whether scalesH, scalesW, inputSize and outputSize satisfy the recommended relationship above. If they do not, the interface does not return an error and the result may differ from the one obtained when scaleH and scaleW are derived from inputSize and outputSize; this input combination is undefined behavior, the result is not guaranteed, and callers must not rely on it.
   <!-- end id10 -->
 
 - Deterministic computation:

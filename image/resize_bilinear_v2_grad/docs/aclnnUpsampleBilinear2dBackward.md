@@ -351,7 +351,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
 
 - 空Tensor约束：`gradOut`与`out`均不支持空Tensor，调用方不应传入含0维度的Tensor。当前实现对空输入的处置按维度区分：`inputSize`、`outputSize`所描述的H、W维度为非正值时，接口在入参校验阶段返回161002；N或C维度为0时入参校验通过，接口在空Tensor分支直接返回ACLNN_SUCCESS且不产生计算输出，`out`的内容保持调用前状态。
 
-- 参数inputSize、outputSize、scalesH、scalesW需要满足如下约束：
+- 参数inputSize、outputSize、scalesH、scalesW建议满足如下关系。接口不对该关系做校验，不满足时接口不报错，各产品上的计算行为参见下方参数scalesH、scalesW的生效情况：
 
   $$
   outputSize\_H = floor(inputSize\_H * scalesH)
@@ -364,7 +364,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
 - 参数scalesH、scalesW的生效情况：
 
   <!-- npu="A3,910b,910,310p" id9 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：scalesH和scalesW不生效，scaleH和scaleW通过inputSize和outputSize计算得到，计算公式如下：
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：scalesH和scalesW不生效，无论其取值是否与inputSize、outputSize满足上述建议关系，scaleH和scaleW始终通过inputSize和outputSize计算得到，计算公式如下：
 
     $$
     scaleH =\begin{cases}
@@ -383,7 +383,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
     $$
   <!-- end id9 -->
   <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：scalesH和scalesW生效，scaleH和scaleW的计算公式参见[功能说明](#功能说明)中的计算公式。
+  - <term>Ascend 950PR&950DT系列产品</term>：scalesH和scalesW生效，scaleH和scaleW的计算公式参见[功能说明](#功能说明)中的计算公式。alignCorners为false且scalesH、scalesW为有限正值时，scaleH、scaleW固定取1/scalesH、1/scalesW，接口不检查scalesH、scalesW与inputSize、outputSize是否满足上述建议关系。不满足时接口不报错，计算结果可能与scaleH、scaleW按inputSize、outputSize推导时的结果不同；该入参组合属于未定义行为，资料不保证计算结果，调用方不应依赖。
   <!-- end id10 -->
 
 - 确定性计算：
