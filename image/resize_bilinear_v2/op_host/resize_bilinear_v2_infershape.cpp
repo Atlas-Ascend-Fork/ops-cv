@@ -17,6 +17,7 @@
 #include "log/log.h"
 #include "util/shape_util.h"
 #include "infershape_utils.h"
+#include "error_report_util.h"
 
 using namespace ge;
 namespace ops {
@@ -41,7 +42,9 @@ static bool GetSizeValueFor2D(const gert::InferShapeContext* context, const gert
     const T* size_value = size_tensor->GetData<T>();
     const size_t size_num = size_tensor->GetShapeSize();
     OP_CHECK_IF(size_num != SIZE_NUM_2D,
-                OP_LOGE(context->GetNodeName(), "The size number must be 2, but is %d", size_num), return false);
+                OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "size", std::to_string(size_num).c_str(),
+                                             std::to_string(SIZE_NUM_2D).c_str()),
+                return false);
 
     out_size.output_h = static_cast<int64_t>(size_value[0]);
     out_size.output_w = static_cast<int64_t>(size_value[1]);
@@ -61,7 +64,10 @@ static bool GetSizeFor2D(const gert::InferShapeContext* context, const gert::Ten
     switch (size_dtype) {
         case ge::DT_INT32: {
             OP_CHECK_IF(!GetSizeValueFor2D<int32_t>(context, size_tensor, out_size),
-                        OP_LOGE(context->GetNodeName(), "Get size const for int32 failed!"), return false);
+                        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                               "Get size const for int32 failed; propagate the first error reported "
+                                               "by GetSizeValueFor2D"),
+                        return false);
             break;
         }
         default:
@@ -77,10 +83,11 @@ static bool ResizeInfershapeFor2D(const gert::InferShapeContext* context, const 
     OP_LOGD(context->GetNodeName(), "Begin to do ResizeInfershape");
     OP_LOGD(context->GetNodeName(), "input x shape = %s", Ops::Base::ToString(*x_shape).c_str());
     OP_LOGD(context->GetNodeName(), "input x format = %s", Ops::Base::ToString(input_format).c_str());
-    OP_CHECK_IF(input_format != FORMAT_NHWC && input_format != FORMAT_NCHW,
-                OP_LOGE(context->GetNodeName(), "input format only supports [NHWC, NCHW], but got %s",
-                        Ops::Base::ToString(input_format).c_str()),
-                return false);
+    OP_CHECK_IF(
+        input_format != FORMAT_NHWC && input_format != FORMAT_NCHW,
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(input_format).c_str(),
+                                               "The format of input x only supports NCHW and NHWC"),
+        return false);
 
     // -2 infer shape
     if (Ops::Base::IsUnknownRank(*x_shape)) {
@@ -89,10 +96,11 @@ static bool ResizeInfershapeFor2D(const gert::InferShapeContext* context, const 
     } else {
         constexpr size_t output_len = OUTPUT_DIM_NUM;
         const size_t input_dim_size = x_shape->GetDimNum();
-        OP_CHECK_IF(input_dim_size != output_len,
-                    OP_LOGE(context->GetNodeName(), "input shape only supports 4D, but got %s",
-                            Ops::Base::ToString(*x_shape).c_str()),
-                    return false);
+        OP_CHECK_IF(
+            input_dim_size != output_len,
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                context->GetNodeName(), "x", std::to_string(input_dim_size).c_str(), "The shape of input x must be 4D"),
+            return false);
 
         *y_shape = *x_shape;
     }
@@ -112,22 +120,39 @@ ge::graphStatus InferShape4Resize2DWithConstSize(gert::InferShapeContext* contex
 {
     OP_LOGD(context->GetNodeName(), "begin to do InferShape4Resize2DWithConstSize");
     const gert::Shape* x_shape = context->GetInputShape(IN_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+    OP_CHECK_IF(
+        x_shape == nullptr,
+        error_report::ReportInferShapeStageError(context->GetNodeName(), "x shape is null in the infershape context"),
+        return ge::GRAPH_FAILED);
     gert::Shape* y_shape = context->GetOutputShape(OUT_Y);
-    OP_CHECK_NULL_WITH_CONTEXT(context, y_shape);
+    OP_CHECK_IF(
+        y_shape == nullptr,
+        error_report::ReportInferShapeStageError(context->GetNodeName(), "y shape is null in the infershape context"),
+        return ge::GRAPH_FAILED);
     const gert::Tensor* size_tensor = context->GetInputTensor(IN_SIZE);
-    OP_CHECK_NULL_WITH_CONTEXT(context, size_tensor);
+    OP_CHECK_IF(size_tensor == nullptr,
+                error_report::ReportInferShapeStageError(context->GetNodeName(),
+                                                         "size tensor is null in the infershape context"),
+                return ge::GRAPH_FAILED);
 
     OutInfo out_size;
     OP_LOGD(context->GetNodeName(), "begin to get size from input %zu.", IN_SIZE);
     OP_CHECK_IF(!GetSizeFor2D(context, size_tensor, out_size),
-                OP_LOGE(context->GetNodeName(), "Get size const failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "Get size const failed; propagate the first error reported by GetSizeFor2D"),
+                return ge::GRAPH_FAILED);
 
     auto x_runtime_desc = context->GetInputDesc(IN_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, x_runtime_desc);
+    OP_CHECK_IF(
+        x_runtime_desc == nullptr,
+        error_report::ReportInferShapeStageError(context->GetNodeName(), "x desc is null in the infershape context"),
+        return ge::GRAPH_FAILED);
     ge::Format input_format = x_runtime_desc->GetOriginFormat();
     OP_CHECK_IF(!ResizeInfershapeFor2D(context, x_shape, input_format, out_size, y_shape),
-                OP_LOGE(context->GetNodeName(), "Do ResizeInfershape failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "Do ResizeInfershape failed; propagate the first error reported by "
+                                       "ResizeInfershapeFor2D"),
+                return ge::GRAPH_FAILED);
 
     OP_LOGD(context->GetNodeName(), "Do InferShape4Resize2DWithConstSize success");
 
@@ -138,7 +163,8 @@ graphStatus InferDtype4ResizeBilinearV2(gert::InferDataTypeContext* context)
 {
     OP_LOGD("ResizeBilinearV2", "InferDtype4ResizeBilinearV2 enter");
     if (context == nullptr) {
-        OP_LOGE("ResizeBilinearV2", "InferDtype4ResizeBilinearV2 context is null.");
+        error_report::ReportInferShapeStageError("ResizeBilinearV2",
+                                                 "InferDataTypeContext is null in the infer-dtype function");
         return GRAPH_FAILED;
     }
 
@@ -160,18 +186,25 @@ graphStatus InferDtype4ResizeBilinearV2(gert::InferDataTypeContext* context)
     OP_LOGD(context->GetNodeName(), "dtype in attrs is %ld", (int64_t)outDtype);
     OP_CHECK_IF(!(outDtype == ge::DT_FLOAT || outDtype == ge::DT_FLOAT16 || outDtype == ge::DT_BF16 ||
                   outDtype == ge::DT_UINT8),
-                OP_LOGE(context->GetNodeName(), "dtype should be float32, float16, bfloat16 or uint8."),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "dtype", Ops::Base::ToString(outDtype).c_str(),
+                                          "float32, float16, bfloat16 or uint8"),
                 return GRAPH_FAILED);
     auto xDtype = context->GetInputDataType(0);
     OP_LOGD(context->GetNodeName(), "xDtype is %s", Ops::Base::ToString(xDtype).c_str());
 
     OP_CHECK_IF((xDtype == ge::DT_FLOAT && (outDtype == ge::DT_FLOAT16 || outDtype == ge::DT_BF16)),
-                OP_LOGE(context->GetNodeName(), "xDtype is float32, outDtype should not be float16 or bfloat16."),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context->GetNodeName(), "x and dtype",
+                    (Ops::Base::ToString(xDtype) + " and " + Ops::Base::ToString(outDtype)).c_str(),
+                    "When the dtype of input x is float32, the dtype of output y cannot be float16 or bfloat16"),
                 return GRAPH_FAILED);
     OP_CHECK_IF(((xDtype == ge::DT_FLOAT16 && outDtype == ge::DT_BF16) ||
                  (xDtype == ge::DT_BF16 && outDtype == ge::DT_FLOAT16)),
-                OP_LOGE(context->GetNodeName(),
-                        "xDtype is float16 or bfloat16, outDtype should be the same as xDtype or float32."),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context->GetNodeName(), "x and dtype",
+                    (Ops::Base::ToString(xDtype) + " and " + Ops::Base::ToString(outDtype)).c_str(),
+                    "When the dtype of input x is float16 or bfloat16, the dtype of output y must be the same as x "
+                    "or float32"),
                 return GRAPH_FAILED);
 
     OP_LOGI(context->GetNodeName(), "set output to configured dtype: %s", Ops::Base::ToString(outDtype).c_str());

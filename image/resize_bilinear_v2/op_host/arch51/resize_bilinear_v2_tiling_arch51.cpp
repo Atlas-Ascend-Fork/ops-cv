@@ -17,6 +17,7 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/math_util.h"
+#include "op_api/error_report_util.h"
 
 namespace optiling {
 constexpr size_t ATTR_ALIGN_CORERS_IDX = 0;
@@ -303,14 +304,19 @@ void ResizeBilinearV2Arch51TilingImpl::PrintTilingData()
 ge::graphStatus ResizeBilinearV2Arch51TilingImpl::SetScales()
 {
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(), "attrs is null in the tiling context"),
+                return ge::GRAPH_FAILED);
 
     auto scales = attrs->GetAttrPointer<gert::ContinuousVector>(ATTR_SCALES_IDX);
 
     if (scales != nullptr) {
         int64_t scales_num = scales->GetSize();
         const float* scales_data = reinterpret_cast<const float*>(scales->GetData());
-        OP_CHECK_NULL_WITH_CONTEXT(context_, scales_data);
+        OP_CHECK_IF(scales_data == nullptr,
+                    error_report::ReportTilingStageError(context_->GetNodeName(),
+                                                         "scales attr data is null in the tiling context"),
+                    return ge::GRAPH_FAILED);
         OP_CHECK_IF(scales_num != SCALES_NUM,
                     OP_LOGE_FOR_INVALID_LISTSIZE(context_->GetNodeName(), "scales", std::to_string(scales_num).c_str(),
                                                  std::to_string(SCALES_NUM).c_str()),
@@ -332,9 +338,15 @@ ge::graphStatus ResizeBilinearV2Arch51TilingImpl::SetScales()
 ge::graphStatus ResizeBilinearV2Arch51TilingImpl::CheckDtypeAndFormat()
 {
     auto inputXDesc = context_->GetInputDesc(INPUT_X_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputXDesc);
+    OP_CHECK_IF(inputXDesc == nullptr,
+                error_report::ReportInvalidArgument(context_->GetNodeName(), "x",
+                                                    "The required input x desc is missing in the tiling context"),
+                return ge::GRAPH_FAILED);
     auto outputYDesc = context_->GetOutputDesc(OUTPUT_Y_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputYDesc);
+    OP_CHECK_IF(
+        outputYDesc == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "output y desc is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     dtypeX_ = inputXDesc->GetDataType();
     dtypeY_ = outputYDesc->GetDataType();
     dtypeSizeX_ = GetSizeByDataType(dtypeX_);
@@ -365,10 +377,14 @@ ge::graphStatus ResizeBilinearV2Arch51TilingImpl::CheckDtypeAndFormat()
 ge::graphStatus ResizeBilinearV2Arch51TilingImpl::SetShape()
 {
     auto xStorage = context_->GetInputShape(INPUT_X_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xStorage);
+    OP_CHECK_IF(xStorage == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(), "x shape is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     xShape_ = Ops::Cv::OpTiling::EnsureNotScalar(xStorage->GetStorageShape());
     auto yStorage = context_->GetOutputShape(OUTPUT_Y_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yStorage);
+    OP_CHECK_IF(yStorage == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(), "y shape is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     yShape_ = Ops::Cv::OpTiling::EnsureNotScalar(yStorage->GetStorageShape());
     return ge::GRAPH_SUCCESS;
 }
@@ -378,17 +394,29 @@ ge::graphStatus ResizeBilinearV2Arch51TilingImpl::Init(const ResizeBilinearV2Com
     OP_LOGD(context_->GetNodeName(), "Enter ResizeBilinearV2Arch51TilingImpl init.");
     coreNum_ = compileInfo->core_num;
     ubSize_ = compileInfo->ubSize;
-    OP_CHECK_IF(coreNum_ <= 0 || ubSize_ <= 0, OP_LOGE(context_->GetNodeName(), "coreNum or ubSize is less than 0"),
+    OP_CHECK_IF(coreNum_ <= 0 || ubSize_ <= 0,
+                error_report::ReportTilingStageError(
+                    context_->GetNodeName(),
+                    "coreNum or ubSize from compile info is invalid; coreNum=" + std::to_string(coreNum_) +
+                        ", ubSize=" + std::to_string(ubSize_) + ", expected both > 0"),
                 return ge::GRAPH_FAILED);
     ubBlockNum_ = Ops::Base::CeilDiv(ubSize_, ONE_BLOCK_SIZE) - RSV_BLOCK_NUM;
     OP_LOGI(context_->GetNodeName(), "coreNum_ is %ld, ubSize_ is %ld, ubBlockNum_ is %ld", coreNum_, ubSize_,
             ubBlockNum_);
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(), "attrs is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     const bool* alignCornersPtr = attrs->GetAttrPointer<bool>(ATTR_ALIGN_CORERS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, alignCornersPtr);
+    OP_CHECK_IF(alignCornersPtr == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(),
+                                                     "align_corners attr is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     const bool* halfPixelCentersPtr = attrs->GetAttrPointer<bool>(ATTR_HALF_PIXEL_CENTERS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, halfPixelCentersPtr);
+    OP_CHECK_IF(halfPixelCentersPtr == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(),
+                                                     "half_pixel_centers attr is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     alignCorners_ = *alignCornersPtr ? 1 : 0;
     halfPixelCenters_ = *halfPixelCentersPtr ? 1 : 0;
 
@@ -422,8 +450,10 @@ ge::graphStatus ResizeBilinearV2Arch51TilingImpl::DoTiling()
         tilingKey_ = TILING_KEY_SIMD_NHWC;
     } else {
         noAvailableSchedule_ = true;
-        OP_LOGE(context_->GetNodeName(), "arch51 tiling only supports NHWC for ascend516, unsupported format %ld.",
-                static_cast<int64_t>(format_));
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "arch51 tiling only supports NHWC for ascend516, unsupported format %ld; "
+                               "the format error has already been reported by CheckDtypeAndFormat.",
+                               static_cast<int64_t>(format_));
         return ge::GRAPH_FAILED;
     }
 
@@ -435,7 +465,10 @@ ge::graphStatus ResizeBilinearV2Arch51TilingImpl::DoTiling()
     context_->SetTilingKey(tilingKey_);
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_IF(
+        workspaces == nullptr,
+        error_report::ReportTilingStageError(context_->GetNodeName(), "workspace sizes is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     workspaces[0] = WORKSPACE_SIZE;
     OP_LOGD(context_->GetNodeName(), "Exit ResizeBilinearV2Arch51TilingImpl DoTiling.");
     return ge::GRAPH_SUCCESS;
@@ -447,12 +480,14 @@ ge::graphStatus Tiling4ResizeBilinearV2(gert::TilingContext* context)
     auto compileInfo = reinterpret_cast<const ResizeBilinearV2CompileInfo*>(context->GetCompileInfo());
     ResizeBilinearV2Arch51TilingImpl tilingImpl = ResizeBilinearV2Arch51TilingImpl(context);
     if (tilingImpl.Init(compileInfo) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4ResizeBilinearV2 arch51 init failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling4ResizeBilinearV2 arch51 init failed; "
+                                                       "propagate the first error reported by the failing stage");
         return ge::GRAPH_FAILED;
     }
 
     if (tilingImpl.DoTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4ResizeBilinearV2 arch51 do tiling failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling4ResizeBilinearV2 arch51 do tiling failed; "
+                                                       "propagate the first error reported by the failing stage");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -463,15 +498,24 @@ static ge::graphStatus TilingPrepare4ResizeBilinearV2(gert::TilingParseContext* 
     OP_LOGD(context->GetNodeName(), "Start TilingPrepare4ResizeBilinearV2 (arch51).");
     auto compileInfo = context->GetCompiledInfo<ResizeBilinearV2CompileInfo>();
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_IF(platformInfo == nullptr,
+                error_report::ReportTilingStageError(context->GetNodeName(),
+                                                     "platform info is null in the tiling parse context"),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->core_num = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->core_num <= 0), OP_LOGE(context->GetNodeName(), "core num invalid."),
+    OP_CHECK_IF((compileInfo->core_num <= 0),
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "aiv core num from platform info is " + std::to_string(compileInfo->core_num) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo->ubSize <= 0), OP_LOGE(context->GetNodeName(), "ub size invalid."),
+    OP_CHECK_IF((compileInfo->ubSize <= 0),
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "ub size from platform info is " + std::to_string(compileInfo->ubSize) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;

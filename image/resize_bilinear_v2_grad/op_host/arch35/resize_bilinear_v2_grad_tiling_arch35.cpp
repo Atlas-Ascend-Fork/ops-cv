@@ -17,6 +17,7 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/math_util.h"
+#include "op_api/error_report_util.h"
 
 namespace optiling {
 constexpr size_t INPUT_GRADS_IDX = 0;
@@ -64,10 +65,17 @@ constexpr float FLT_EPSILON = 1e-6;
 ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetPlatformInfo(const ResizeBilinearV2GradCompileInfo* compileInfo)
 {
     coreNum_ = static_cast<int64_t>(compileInfo->coreNum);
-    OP_CHECK_IF(coreNum_ <= 0, OP_LOGE(nodeName_, "get aiv core num failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        coreNum_ <= 0,
+        error_report::ReportTilingStageError(
+            nodeName_.c_str(), "aiv core num from compile info is " + std::to_string(coreNum_) + ", expected > 0"),
+        return ge::GRAPH_FAILED);
 
     ubSize_ = static_cast<int64_t>(compileInfo->ubSize);
-    OP_CHECK_IF(ubSize_ <= 0, OP_LOGE(nodeName_, "get ub size failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize_ <= 0,
+                error_report::ReportTilingStageError(
+                    nodeName_.c_str(), "ub size from compile info is " + std::to_string(ubSize_) + ", expected > 0"),
+                return ge::GRAPH_FAILED);
 
     ubBlockNum_ = Ops::Base::CeilDiv(ubSize_, ONE_BLOCK_SIZE) - RSV_BLOCK_NUM;
 
@@ -82,26 +90,40 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetPlatformInfo(const ResizeB
 ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetTensorInfo()
 {
     auto gradsShapePtr = context_->GetInputShape(INPUT_GRADS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradsShapePtr);
+    OP_CHECK_IF(gradsShapePtr == nullptr,
+                error_report::ReportTilingStageError(nodeName_.c_str(), "grads shape is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     gradsShape_ = Ops::Cv::OpTiling::EnsureNotScalar(gradsShapePtr->GetStorageShape());
     auto gradsDescPtr = context_->GetInputDesc(INPUT_GRADS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradsDescPtr);
+    OP_CHECK_IF(gradsDescPtr == nullptr,
+                error_report::ReportTilingStageError(nodeName_.c_str(), "grads desc is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     gradsDtype_ = gradsDescPtr->GetDataType();
     gradsFormat_ = gradsDescPtr->GetFormat().GetStorageFormat();
 
     auto originalImageShapePtr = context_->GetInputShape(INPUT_ORIGINAL_IMAGE_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, originalImageShapePtr);
+    OP_CHECK_IF(
+        originalImageShapePtr == nullptr,
+        error_report::ReportTilingStageError(nodeName_.c_str(), "original_image shape is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     originalImageShape_ = Ops::Cv::OpTiling::EnsureNotScalar(originalImageShapePtr->GetStorageShape());
     auto originalImageDescPtr = context_->GetInputDesc(INPUT_ORIGINAL_IMAGE_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, originalImageDescPtr);
+    OP_CHECK_IF(
+        originalImageDescPtr == nullptr,
+        error_report::ReportTilingStageError(nodeName_.c_str(), "original_image desc is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     imageDtype_ = originalImageDescPtr->GetDataType();
     imageFormat_ = originalImageDescPtr->GetFormat().GetStorageFormat();
 
     auto yShapePtr = context_->GetOutputShape(OUTPUT_Y_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yShapePtr);
+    OP_CHECK_IF(yShapePtr == nullptr,
+                error_report::ReportTilingStageError(nodeName_.c_str(), "y shape is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     yShape_ = Ops::Cv::OpTiling::EnsureNotScalar(yShapePtr->GetStorageShape());
     auto yDescPtr = context_->GetOutputDesc(OUTPUT_Y_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yDescPtr);
+    OP_CHECK_IF(yDescPtr == nullptr,
+                error_report::ReportTilingStageError(nodeName_.c_str(), "y desc is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     yDtype_ = yDescPtr->GetDataType();
     yFormat_ = yDescPtr->GetFormat().GetStorageFormat();
 
@@ -111,7 +133,9 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetTensorInfo()
 ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetAttrInfo()
 {
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr,
+                error_report::ReportTilingStageError(nodeName_.c_str(), "attrs is null in the tiling context"),
+                return ge::GRAPH_FAILED);
 
     if (attrs->GetAttrNum() > ATTR_ALIGN_CORERS_IDX) {
         alignCorners_ = *(attrs->GetAttrPointer<bool>(ATTR_ALIGN_CORERS_IDX)) ? 1 : 0;
@@ -133,7 +157,10 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetAttrInfo()
                                                  std::to_string(SCALES_NUM).c_str()),
                     return ge::GRAPH_FAILED);
         const float* scalesData = reinterpret_cast<const float*>(scales->GetData());
-        OP_CHECK_NULL_WITH_CONTEXT(context_, scalesData);
+        OP_CHECK_IF(
+            scalesData == nullptr,
+            error_report::ReportTilingStageError(nodeName_.c_str(), "scales attr data is null in the tiling context"),
+            return ge::GRAPH_FAILED);
         originalScaleH_ = scalesData[SCALE_H];
         originalScaleW_ = scalesData[SCALE_W];
         OP_LOGI(nodeName_, "original scales(%f, %f)", originalScaleH_, originalScaleW_);
@@ -292,10 +319,12 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::CheckAxesValid()
 
 ge::graphStatus ResizeBilinearV2GradTilingAscendC::CheckShapeValid()
 {
-    OP_CHECK_IF((CheckShapeDimValid() != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "CheckShapeDimValid failed."),
+    OP_CHECK_IF((CheckShapeDimValid() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "CheckShapeDimValid failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((CheckAxesValid() != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "CheckAxesValid failed."),
+    OP_CHECK_IF((CheckAxesValid() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "CheckAxesValid failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -733,22 +762,28 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::Init(const ResizeBilinearV2Gr
 {
     OP_LOGD(nodeName_, "Enter ResizeBilinearV2GradTilingAscendC init.");
 
-    OP_CHECK_IF((GetPlatformInfo(compileInfo) != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "GetPlatformInfo failed."),
+    OP_CHECK_IF((GetPlatformInfo(compileInfo) != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "GetPlatformInfo failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((GetTensorInfo() != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "GetTensorInfo failed."),
+    OP_CHECK_IF((GetTensorInfo() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "GetTensorInfo failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((GetAttrInfo() != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "GetAttrInfo failed."),
+    OP_CHECK_IF((GetAttrInfo() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "GetAttrInfo failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((CheckDtypeValid() != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "CheckDtypeValid failed."),
+    OP_CHECK_IF((CheckDtypeValid() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "CheckDtypeValid failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((CheckFormatValid() != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "CheckFormatValid failed."),
+    OP_CHECK_IF((CheckFormatValid() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "CheckFormatValid failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((CheckShapeValid() != ge::GRAPH_SUCCESS), OP_LOGE(nodeName_, "CheckShapeValid failed."),
+    OP_CHECK_IF((CheckShapeValid() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(nodeName_, "CheckShapeValid failed; propagate the first formal error"),
                 return ge::GRAPH_FAILED);
 
     SetScales(IsMatchSimtDetermine());
@@ -775,7 +810,10 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::DoTiling()
     context_->SetTilingKey(tilingKey_);
     context_->SetScheduleMode(1);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_IF(
+        workspaces == nullptr,
+        error_report::ReportTilingStageError(nodeName_.c_str(), "workspace sizes is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     workspaces[0] = WORKSPACE_SIZE;
     OP_LOGD(nodeName_, "Exit ResizeBilinearV2GradTilingAscendC DoTiling.");
     return ge::GRAPH_SUCCESS;
@@ -787,11 +825,13 @@ ge::graphStatus Tiling4ResizeBilinearV2GradAscendC(gert::TilingContext* context)
     auto compileInfo = reinterpret_cast<const ResizeBilinearV2GradCompileInfo*>(context->GetCompileInfo());
     ResizeBilinearV2GradTilingAscendC tilingImpl = ResizeBilinearV2GradTilingAscendC(context);
     if (tilingImpl.Init(compileInfo) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4ResizeBilinearV2GradAscendC init failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling4ResizeBilinearV2GradAscendC init failed; "
+                                                       "propagate the first error reported by the failing stage");
         return ge::GRAPH_FAILED;
     }
     if (tilingImpl.DoTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4ResizeBilinearV2GradAscendC do tiling failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling4ResizeBilinearV2GradAscendC do tiling failed; "
+                                                       "propagate the first error reported by the failing stage");
         return ge::GRAPH_FAILED;
     }
 
@@ -804,17 +844,26 @@ static ge::graphStatus TilingPrepare4ResizeBilinearV2GradAscendC(gert::TilingPar
     OP_LOGD(context->GetNodeName(), "Start TilingPrepare4ResizeBilinearV2GradAscendC.");
     auto compileInfo = context->GetCompiledInfo<ResizeBilinearV2GradCompileInfo>();
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_IF(platformInfo == nullptr,
+                error_report::ReportTilingStageError(context->GetNodeName(),
+                                                     "platform info is null in the tiling parse context"),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
 
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(compileInfo->coreNum <= 0, OP_LOGE(context->GetNodeName(), "get aiv core num failed."),
+    OP_CHECK_IF(compileInfo->coreNum <= 0,
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "aiv core num from platform info is " + std::to_string(compileInfo->coreNum) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
 
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int32_t>(ubSize);
-    OP_CHECK_IF(compileInfo->ubSize <= 0, OP_LOGE(context->GetNodeName(), "get ub size failed."),
+    OP_CHECK_IF(compileInfo->ubSize <= 0,
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "ub size from platform info is " + std::to_string(compileInfo->ubSize) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
 
     OP_LOGI(context->GetNodeName(), "coreNum is %d, ubSize is %d", compileInfo->coreNum, compileInfo->ubSize);

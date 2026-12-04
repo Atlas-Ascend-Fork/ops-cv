@@ -57,7 +57,8 @@ static const aclTensor* ResizeBilinearV2AICPU(const aclTensor* x, const aclTenso
     // tf ResizeBilinear only support float output and format NHWC
     aclTensor* out = executor->AllocTensor(y->GetViewShape(), op::DataType::DT_FLOAT, y->GetViewFormat());
     if (out == nullptr) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "alloc out tensor failed.");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "ResizeBilinearV2AICPU alloc out tensor failed; return internal null errno");
         return nullptr;
     }
 
@@ -76,9 +77,11 @@ static const aclTensor* ResizeBilinearV2AICORE(const aclTensor* x, const aclTens
     const bool half_pixel_centers = !align_corners;
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ResizeBilinearV2, OP_INPUT(x, size), OP_OUTPUT(y),
                                            OP_ATTR(align_corners, half_pixel_centers));
-    OP_CHECK(ret == ACLNN_SUCCESS,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "ResizeBilinearV2AiCore ADD_TO_LAUNCHER_LIST_AICORE failed."),
-             return nullptr);
+    OP_CHECK(
+        ret == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "ResizeBilinearV2AiCore ADD_TO_LAUNCHER_LIST_AICORE failed; "
+                                                        "propagate the lower-layer first error"),
+        return nullptr);
     return y;
 }
 const aclTensor* ResizeBilinearV2(const aclTensor* x, const aclTensor* size, const bool align_corners,
@@ -106,7 +109,9 @@ static const aclTensor* ResizeBilinearV2AicoreWith4d(const aclTensor* x, const a
         ret = ADD_TO_LAUNCHER_LIST_AICORE(ResizeBilinearV2, OP_INPUT(x, size), OP_OUTPUT(y),
                                           OP_ATTR(align_corners, half_pixel_centers, y->GetDataType(), scales));
     }
-    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "ADD_TO_LAUNCHER_LIST_AICORE with scales failed."),
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "ADD_TO_LAUNCHER_LIST_AICORE with scales failed; "
+                                                             "propagate the lower-layer first error"),
              return nullptr);
     return y;
 }
