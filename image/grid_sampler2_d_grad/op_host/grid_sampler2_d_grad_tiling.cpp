@@ -443,10 +443,10 @@ static ge::graphStatus GetNCHWInfo(gert::TilingContext* tilingContext, InputPara
     params.regBase = compileInfo->regBase;
     params.isNhwc = (format == ge::FORMAT_NHWC);
     if (params.regBase && params.isNhwc != (xFormat == ge::FORMAT_NHWC)) {
-        OP_LOGE(tilingContext->GetNodeName(),
-                "grad and x must be parsed in the same layout direction (NHWC or NCHW/ND), got grad format [%d], "
-                "x format [%d].",
-                static_cast<int32_t>(format), static_cast<int32_t>(xFormat));
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
+            tilingContext->GetNodeName(), "grad and x",
+            (Ops::Base::ToString(format) + ", " + Ops::Base::ToString(xFormat)).c_str(),
+            "grad and x must be parsed in the same layout direction (NHWC or NCHW/ND)");
         return ge::GRAPH_FAILED;
     }
     uint32_t outH = gradShape->GetStorageShape().GetDim(DIM_INDEX1);
@@ -526,9 +526,10 @@ static ge::graphStatus CheckInputInfo(gert::TilingContext* tilingContext, InputP
     }
 
     if (params.regBase && params.isNhwc && !params.regBaseSIMD) {
-        OP_LOGE(tilingContext->GetNodeName(),
-                "NHWC format is only supported in large-channel(<=2048) border/reflection float32 non-deterministic "
-                "scenes on regbase soc, please use NCHW/ND layout instead.");
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(tilingContext->GetNodeName(), "grad", "NHWC",
+                                               "NHWC format is only supported in large-channel(<=2048) "
+                                               "border/reflection float32 non-deterministic scenes on regbase soc, "
+                                               "please use NCHW/ND layout instead");
         return ge::GRAPH_FAILED;
     }
 
