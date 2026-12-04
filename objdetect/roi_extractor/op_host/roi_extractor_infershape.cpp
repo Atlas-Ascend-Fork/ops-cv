@@ -62,17 +62,17 @@ static ge::graphStatus InferShape4RoiExtractor(gert::InferShapeContext* context)
     const int64_t pooledW = *pooledWPtr;
     OP_CHECK_IF(
         pooledH < 1 || pooledH > 4096,
-        OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "pooled_height", std::to_string(pooledH).c_str(), "in [1, 4096]"),
+        OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "pooled_height", std::to_string(pooledH).c_str(), "in [1, 4096]"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         pooledW < 1 || pooledW > 4096,
-        OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "pooled_width", std::to_string(pooledW).c_str(), "in [1, 4096]"),
+        OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "pooled_width", std::to_string(pooledW).c_str(), "in [1, 4096]"),
         return ge::GRAPH_FAILED);
 
     // pool_mode 校验（仅 "avg"，非法报错不静默降级）
     const char* poolMode = attrs->GetAttrPointer<char>(ATTR_IDX_POOL_MODE);
     OP_CHECK_NULL_WITH_CONTEXT(context, poolMode);
-    OP_CHECK_IF(strcmp(poolMode, "avg") != 0, OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "pool_mode", poolMode, "avg"),
+    OP_CHECK_IF(strcmp(poolMode, "avg") != 0, OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "pool_mode", poolMode, "avg"),
                 return ge::GRAPH_FAILED);
 
     // ---- y：逻辑 NCHW (N, C, pooled_h, pooled_w)，与 TBE 老算子接口一致 ----

@@ -201,7 +201,7 @@ ge::graphStatus RoiExtractorTiling::ParamCheck()
     OP_CHECK_NULL_WITH_CONTEXT(context_, finestPtr);
     finestScale_ = static_cast<float>(*finestPtr);
     OP_CHECK_IF(finestScale_ < 1.0f,
-                OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "finest_scale", std::to_string(finestScale_).c_str(), ">= 1"),
+                OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "finest_scale", std::to_string(finestScale_).c_str(), ">= 1"),
                 return ge::GRAPH_FAILED);
 
     // roi_scale_factor：IR 保留属性，仅解析不参与计算（CP1 锁定，legacy 行为）
@@ -213,14 +213,14 @@ ge::graphStatus RoiExtractorTiling::ParamCheck()
     OP_CHECK_NULL_WITH_CONTEXT(context_, ssAttr);
     const int64_t ssLen = ssAttr->GetCapacity();
     OP_CHECK_IF(ssLen != static_cast<int64_t>(levelNum_),
-                OP_LOGE_WITH_INVALID_ATTR_SIZE("RoiExtractor", "spatial_scale", std::to_string(ssLen).c_str(),
-                                               std::to_string(levelNum_).c_str()),
+                OP_LOGE_FOR_INVALID_LISTSIZE("RoiExtractor", "spatial_scale", std::to_string(ssLen).c_str(),
+                                             std::to_string(levelNum_).c_str()),
                 return ge::GRAPH_FAILED);
     const float* ssData = ssAttr->GetData();
     for (int64_t l = 0; l < ssLen; ++l) {
         const float s = ssData[l];
         OP_CHECK_IF(!(s > 0.0f),
-                    OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "spatial_scale",
+                    OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "spatial_scale",
                                               ("[" + std::to_string(l) + "]=" + std::to_string(s)).c_str(),
                                               "positive (NaN rejected)"),
                     return ge::GRAPH_FAILED);
@@ -235,24 +235,24 @@ ge::graphStatus RoiExtractorTiling::ParamCheck()
     pooledW_ = *pwPtr;
     OP_CHECK_IF(
         pooledH_ < 1 || pooledH_ > 4096,
-        OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "pooled_height", std::to_string(pooledH_).c_str(), "in [1, 4096]"),
+        OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "pooled_height", std::to_string(pooledH_).c_str(), "in [1, 4096]"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         pooledW_ < 1 || pooledW_ > 4096,
-        OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "pooled_width", std::to_string(pooledW_).c_str(), "in [1, 4096]"),
+        OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "pooled_width", std::to_string(pooledW_).c_str(), "in [1, 4096]"),
         return ge::GRAPH_FAILED);
 
     const int64_t* snPtr = attrs->GetAttrPointer<int64_t>(ATTR_IDX_SAMPLE_NUM);
     OP_CHECK_NULL_WITH_CONTEXT(context_, snPtr);
     sampleNum_ = *snPtr;
     OP_CHECK_IF(sampleNum_ < 0 || sampleNum_ > MAX_SAMPLE_NUM,
-                OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "sample_num", std::to_string(sampleNum_).c_str(),
+                OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "sample_num", std::to_string(sampleNum_).c_str(),
                                           ("in [0, " + std::to_string(MAX_SAMPLE_NUM) + "]").c_str()),
                 return ge::GRAPH_FAILED);
 
     const char* poolMode = attrs->GetAttrPointer<char>(ATTR_IDX_POOL_MODE);
     OP_CHECK_NULL_WITH_CONTEXT(context_, poolMode);
-    OP_CHECK_IF(strcmp(poolMode, "avg") != 0, OP_LOGE_WITH_INVALID_ATTR("RoiExtractor", "pool_mode", poolMode, "avg"),
+    OP_CHECK_IF(strcmp(poolMode, "avg") != 0, OP_LOGE_FOR_INVALID_VALUE("RoiExtractor", "pool_mode", poolMode, "avg"),
                 return ge::GRAPH_FAILED);
 
     const bool* alignedPtr = attrs->GetAttrPointer<bool>(ATTR_IDX_ALIGNED);
