@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file infershape_util.h
+ * \file infershape_utils.h
  * \brief
  */
 
