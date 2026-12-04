@@ -153,6 +153,33 @@ static bool CheckShape(const aclTensor* gradOut, const aclIntArray* outputSize, 
     return true;
 }
 
+// gradInput 须为 4 维，且 H/W 与 inputSize 的 H/W 一致（inputSize 按 gradOut 布局解释）
+static bool CheckGradInputShape(const aclTensor* gradOut, const aclIntArray* inputSize, const aclTensor* gradInput)
+{
+    OP_CHECK_WRONG_DIMENSION(gradInput, DIM_LIMIT, return false);
+    int64_t inputH = (*inputSize)[DIM_TWO];
+    int64_t inputW = (*inputSize)[DIM_THREE];
+    if (gradOut->GetStorageFormat() == op::Format::FORMAT_NHWC) {
+        inputH = (*inputSize)[DIM_ONE];
+        inputW = (*inputSize)[DIM_TWO];
+    }
+    auto gradInShape = gradInput->GetViewShape();
+    int64_t gradInH = gradInShape.GetDim(DIM_TWO);
+    int64_t gradInW = gradInShape.GetDim(DIM_THREE);
+    if (gradInput->GetStorageFormat() == op::Format::FORMAT_NHWC) {
+        gradInH = gradInShape.GetDim(DIM_ONE);
+        gradInW = gradInShape.GetDim(DIM_TWO);
+    }
+    OP_CHECK(gradInH == inputH && gradInW == inputW,
+             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnUpsampleNearest2dBackward", "grad_input",
+                                                    (std::to_string(gradInH) + ", " + std::to_string(gradInW) + ", " +
+                                                     std::to_string(inputH) + ", " + std::to_string(inputW))
+                                                        .c_str(),
+                                                    "the H/W of grad_input must be equal to the H/W of input_size"),
+             return false);
+    return true;
+}
+
 static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
                                const aclTensor* gradInput)
 {
@@ -168,7 +195,10 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outp
     // 4.检查gradOut和gradInput N/C轴的大小是否一致
     CHECK_RET(CheckNCDimValid(gradInput, gradOut), ACLNN_ERR_PARAM_INVALID);
 
-    // 5. 检查输入元素是否合法
+    // 5. 检查gradInput的维度及其H/W与inputSize是否一致
+    CHECK_RET(CheckGradInputShape(gradOut, inputSize, gradInput), ACLNN_ERR_PARAM_INVALID);
+
+    // 6. 检查输入元素是否合法
     CHECK_RET(CheckInputElements(gradOut, outputSize, inputSize), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;

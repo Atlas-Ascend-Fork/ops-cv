@@ -51,6 +51,7 @@ constexpr int64_t TRUE_NUM = 1;
 constexpr int64_t DIM_1 = 1;
 constexpr int64_t DIM_4 = 4;
 constexpr int64_t LEN_INPUT_SIZE = 2;
+constexpr int32_t DIM_INPUT_SIZE = 1;
 constexpr int64_t RSV_BLOCK_NUM = 8;
 constexpr int64_t DB_BUFF_NUM = 2;
 constexpr int64_t SIMT_DETERMINE_SRC_HW_THRESHOLD = 4096;     // SRC H*W shape >= 4096
@@ -276,6 +277,11 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckInputSizeParams()
         error_report::ReportTilingStageError(context_->GetNodeName(), "size shape is null in the tiling context"),
         return ge::GRAPH_FAILED);
     gert::Shape sizeShape = size->GetStorageShape();
+    const int32_t sizeDim = static_cast<int32_t>(sizeShape.GetDimNum());
+    OP_CHECK_IF(sizeDim != DIM_INPUT_SIZE,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "size",
+                                                         std::to_string(sizeDim).c_str(), "rank must be 1"),
+                return ge::GRAPH_FAILED);
     int32_t sizeElms = sizeShape.GetShapeSize();
     OP_CHECK_IF(sizeElms != LEN_INPUT_SIZE,
                 OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "size", std::to_string(sizeElms).c_str(),
@@ -341,6 +347,12 @@ ge::graphStatus ResizeNearestNeighborV2GradTiling::CheckAttrsParams()
                     return ge::GRAPH_FAILED);
         originalScaleH_ = scalesData[SCALE_H];
         originalScaleW_ = scalesData[SCALE_W];
+        OP_CHECK_IF(!std::isfinite(originalScaleH_) || !std::isfinite(originalScaleW_),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        context_->GetNodeName(), "scales",
+                        (std::to_string(originalScaleH_) + ", " + std::to_string(originalScaleW_)).c_str(),
+                        "scales members must be finite"),
+                    return ge::GRAPH_FAILED);
         OP_LOGI(context_->GetNodeName(), "original scales(%f, %f)", originalScaleH_, originalScaleW_);
     }
 

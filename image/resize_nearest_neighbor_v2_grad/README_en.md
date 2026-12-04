@@ -97,13 +97,16 @@ English | [简体中文](./README.md)
   | :---- | :---- | :---- | :---- |
   | align_corners | Bool | false | Determines whether to align the corner pixels of the input and output images. If True, the corner pixels are aligned, and the effective scale factor is derived as $(H_{in}-1)/(H_{out}-1)$ with `scales` ignored. It cannot be True at the same time as half_pixel_centers. |
   | half_pixel_centers | Bool | false | Determines the pixel center position during interpolation. If True, the pixel center is at the half-pixel coordinate. It cannot be True at the same time as align_corners. |
-  | scales | ListFloat | {0.0f, 0.0f} | Multiplier of the spatial size, an optional parameter with fixed 2 elements corresponding to the H and W directions in sequence. When an element is greater than 0, the effective scale factor of that direction takes its reciprocal (that is, $1/\text{scales}[i]$); when it is less than or equal to 0, that direction is derived from the spatial sizes. This attribute is ignored when align_corners is True. |
+  | scales | ListFloat | {0.0f, 0.0f} | Multiplier of the spatial size, an optional parameter with fixed 2 elements corresponding to the H and W directions in sequence. When an element is greater than 0, the effective scale factor of that direction takes its reciprocal (that is, $1/\text{scales}[i]$); when it is less than or equal to 0, that direction is derived from the spatial sizes. This attribute is ignored when align_corners is True. Elements must be finite (±inf and nan are not allowed); otherwise, the Host validation fails. |
 
 ## Constraints
 
 - Only 4D tensors (NCHW or NHWC format) are supported, and the data type and data format of `grads` and `y` must be consistent.
 - `align_corners` and `half_pixel_centers` cannot be True at the same time. This combination is illegal and returns failure directly at the Host validation stage.
 - `size` is fixed to a 1D INT32 tensor with 2 elements, whose values must be consistent with the H and W dimensions of the output `y`; the N and C dimensions of `grads` and `y` must be equal.
+- Empty tensors are not supported: the Host validation fails when any dimension of `grads` or `y` is 0, or any element of `size` is less than 1.
+- The AI Core implementation supports FLOAT16, FLOAT32, and BFLOAT16 for `grads` and `y`; other types such as INT8, UINT8, INT16, UINT16, INT32, INT64, and DOUBLE are out of the scope of the AI Core implementation in this repository (for example, when `y` is DOUBLE, the operator is handled by the built-in AiCPU implementation of CANN).
+- The attribute table applies only to the graph-mode (operator IR) invocation. The aclnn interfaces `aclnnUpsampleNearest2dBackward` and `aclnnUpsampleNearest1dBackward` take no `align_corners` or `half_pixel_centers` parameters (their values are fixed by the interface implementation); `scales` corresponds to the scalar parameters of the aclnn interfaces (`scalesH` and `scalesW` for the 2d interface, and `scales` for the 1d interface).
 - Dynamic shape and dynamic rank: shape inference (InferShape) supports the scenario where `size` is not a constant, in which case the H and W of the output `y` are set to `-1`; when `grads` has an unknown rank (represented by `-2`), the output `y` has four `-1` values. Tiling consumes the shape that has been materialized at runtime; the un-materialized `-1`/`-2` dimensions/rank do not enter Tiling validation, and the corresponding constraints take effect only after the shape is materialized.
 
 ## Invocation Description

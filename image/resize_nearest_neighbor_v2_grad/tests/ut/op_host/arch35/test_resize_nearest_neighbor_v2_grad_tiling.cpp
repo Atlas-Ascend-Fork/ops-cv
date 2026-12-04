@@ -17,6 +17,7 @@
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "base/err_msg.h"
 #include <cstring>
+#include <limits>
 #include "../../../../op_host/arch35/resize_nearest_neighbor_v2_grad_tiling_base.h"
 
 class ResizeNearestNeighborV2GradTiling : public testing::Test {
@@ -431,19 +432,20 @@ REG_FORMAT_ERROR_MSG(kEz1008Registry, strlen(kEz1008Registry));
 } // namespace
 
 // ---- 错误码负向用例：平台信息（compile info）非法属于合法输入下的 Tiling 阶段契约失败，应上报 EZ1008 且仅一次 ----
-static gert::TilingContextPara MakeBaseCase(ResizeNearestNeighborV2GradCompileInfo& compileInfo)
+static gert::TilingContextPara MakeBaseCase(ResizeNearestNeighborV2GradCompileInfo& compileInfo,
+                                            const gert::StorageShape& sizeShape = gert::StorageShape({2}, {2}),
+                                            const std::vector<float>& scales = {0.0f, 0.0f})
 {
     // TilingContextPara 按值返回，const 数据需静态存储期，避免 ExecuteTiling 时读到已失效的栈帧
     static int32_t sizeData[] = {2, 2};
     return gert::TilingContextPara(
         "ResizeNearestNeighborV2Grad",
         {{{{1, 1, 2, 2}, {1, 1, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
-         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
-                                                    sizeData)},
+         gert::TilingContextPara::TensorDescription(sizeShape, ge::DT_INT32, ge::FORMAT_ND, true, sizeData)},
         {{{{1, 1, 2, 2}, {1, 1, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW}},
         {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
          gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
-         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>(scales))},
         &compileInfo, "Ascend950", 1, 253952);
 }
 
@@ -480,6 +482,37 @@ TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_ub_size_non_positive_repo
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, "EZ1008");
     EXPECT_NE(errors[0].args_map.at("reason").find("ub size"), std::string::npos);
+}
+
+// size 秩 != 1（元素数仍为 2，shape (1,2)）：应上报 EZ0012 且仅一次，首报位于 CheckInputSizeParams
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_size_rank_not_one_reports_ez0012_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    auto para = MakeBaseCase(compileInfo, gert::StorageShape({1, 2}, {1, 2}));
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0012");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "size");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_dim"), "2");
+    EXPECT_NE(errors[0].args_map.at("reason").find("rank must be 1"), std::string::npos);
+}
+
+// scales 成员为非有限值（inf/nan）：应上报 EZ0027 且仅一次，首报位于 CheckAttrsParams
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_scales_not_finite_reports_ez0027_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    auto para = MakeBaseCase(compileInfo, gert::StorageShape({2}, {2}), {std::numeric_limits<float>::infinity(), 1.0f});
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0027");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "scales");
+    EXPECT_NE(errors[0].args_map.at("reason").find("finite"), std::string::npos);
 }
 
 // 以下 4 例验证 TilingContext 框架契约失败路径：均应上报 EZ1008 且仅一次（reason 区分具体缺失项）

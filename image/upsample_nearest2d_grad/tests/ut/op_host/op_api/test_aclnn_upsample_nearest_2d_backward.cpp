@@ -338,6 +338,69 @@ TEST_F(l2_upsample_nearest_2d_backward_test, case_float_float16_abnormal)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// gradInput 的 H/W 与 inputSize 不一致：应返回 161002，而不是走到 l0 内部报错
+TEST_F(l2_upsample_nearest_2d_backward_test, case_grad_input_hw_mismatch_input_size_abnormal)
+{
+    auto grad_out_desc = TensorDesc({2, 2, 6, 20}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 20};
+    vector<int64_t> input_size = {2, 2, 3, 5};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 2.0;
+    const double_t scales_w = 4.0;
+    auto grad_input_desc = TensorDesc({2, 2, 4, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// gradInput 为 5 维：应返回 161002
+TEST_F(l2_upsample_nearest_2d_backward_test, case_grad_input_5d_abnormal)
+{
+    auto grad_out_desc = TensorDesc({2, 2, 6, 20}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    vector<int64_t> output_size = {6, 20};
+    vector<int64_t> input_size = {2, 2, 3, 5};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 2.0;
+    const double_t scales_w = 4.0;
+    auto grad_input_desc = TensorDesc({1, 2, 2, 3, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// NHWC 布局下 gradInput 的 H/W 与 inputSize（N,H,W,C）一致：应通过参数校验
+TEST_F(l2_upsample_nearest_2d_backward_test, case_grad_input_nhwc_consistent_normal)
+{
+    auto grad_out_desc = TensorDesc({2, 6, 20, 2}, ACL_FLOAT, ACL_FORMAT_NHWC);
+    vector<int64_t> output_size = {6, 20};
+    vector<int64_t> input_size = {2, 3, 5, 2};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 2.0;
+    const double_t scales_w = 4.0;
+    auto grad_input_desc = TensorDesc({2, 3, 5, 2}, ACL_FLOAT, ACL_FORMAT_NHWC);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 TEST_F(l2_upsample_nearest_2d_backward_test, case_output_size_3_4_5_abnormal)
 {
     auto grad_out_desc = TensorDesc({2, 2, 6, 20}, ACL_FLOAT, ACL_FORMAT_NCHW);

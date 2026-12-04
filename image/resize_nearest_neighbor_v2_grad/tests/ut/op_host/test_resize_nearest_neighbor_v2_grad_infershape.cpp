@@ -183,6 +183,27 @@ TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_size_num_not_
     EXPECT_EQ(errors[0].args_map.at("correct_size"), "2");
 }
 
+// size 秩 != 1（元素数仍为 2）：EZ0012（OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON），首报位于 GetSizeValueFor2D
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_size_rank_not_one_reports_ez0012_once)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape inputSizeShape = {{1, 2}, {1, 2}};
+    gert::StorageShape outputShape = {{1, 2, 6, 64}, {1, 2, 6, 64}};
+    int size_value[2] = {6, 64};
+    gert::InfershapeContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}});
+    PrepareErrorManager();
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0012");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "size");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_dim"), "2");
+    EXPECT_NE(errors[0].args_map.at("reason").find("rank must be 1"), std::string::npos);
+}
+
 // grads format 不支持（ND）：EZ0035（OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON）
 TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_unsupported_format_reports_ez0035_once)
 {

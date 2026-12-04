@@ -25,6 +25,7 @@ static constexpr size_t IN_SIZE = 1;
 static constexpr size_t ATTR_2_IDX = 2;
 static constexpr size_t OUT_Y = 0;
 static constexpr size_t SIZE_NUM_2D = 2;
+static constexpr size_t SIZE_DIM_1D = 1;
 static const int64_t OUTPUT_DIM_NUM = 4;
 static constexpr size_t IDX_DEPENDCY = 1;
 
@@ -39,6 +40,11 @@ static bool GetSizeValueFor2D(const gert::InferShapeContext* context, const gert
                               OutInfo& out_size)
 {
     const T* size_value = size_tensor->GetData<T>();
+    const size_t size_dim = size_tensor->GetStorageShape().GetDimNum();
+    OP_CHECK_IF(size_dim != SIZE_DIM_1D,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "size",
+                                                         std::to_string(size_dim).c_str(), "rank must be 1"),
+                return false);
     const size_t size_num = size_tensor->GetShapeSize();
     OP_CHECK_IF(size_num != SIZE_NUM_2D,
                 OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "size", std::to_string(size_num).c_str(),

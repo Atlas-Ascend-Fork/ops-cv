@@ -95,13 +95,16 @@
   | :---- | :---- | :---- | :---- |
   | align_corners | Bool | false | 决定是否对齐输入和输出图像的角点像素。为True时角点像素对齐，有效缩放因子按$(H_{in}-1)/(H_{out}-1)$推导并忽略`scales`。不可与half_pixel_centers同时为True。 |
   | half_pixel_centers | Bool | false | 决定插值时像素中心位置。为True时像素中心在半像素坐标处。不可与align_corners同时为True。 |
-  | scales | ListFloat | {0.0f, 0.0f} | 空间尺寸乘数，可选参数，固定2个元素，依次对应H、W方向。元素取值大于0时，该方向的有效缩放因子取其倒数（即$1/\text{scales}[i]$）；小于等于0时该方向由空间尺寸推导。align_corners为True时本属性被忽略。 |
+  | scales | ListFloat | {0.0f, 0.0f} | 空间尺寸乘数，可选参数，固定2个元素，依次对应H、W方向。元素取值大于0时，该方向的有效缩放因子取其倒数（即$1/\text{scales}[i]$）；小于等于0时该方向由空间尺寸推导。align_corners为True时本属性被忽略。元素必须为有限值（不允许±inf、nan），否则在Host校验阶段返回失败。 |
 
 ## 约束说明
 
 - 仅支持4维Tensor（NCHW或NHWC格式），且`grads`与`y`的数据类型、数据格式必须一致。
 - `align_corners`与`half_pixel_centers`不可同时为True，该组合为非法组合，在Host校验阶段直接返回失败。
 - `size`固定为1维、2元素的INT32 Tensor，其两个元素值须与输出`y`的H、W维度一致；`grads`与`y`的N、C维度大小必须相等。
+- 不支持空Tensor：`grads`、`y`的任一维度为0，或`size`的元素值小于1时，Host校验阶段返回失败。
+- AI Core实现支持的`grads`、`y`数据类型为FLOAT16、FLOAT32、BFLOAT16；INT8、UINT8、INT16、UINT16、INT32、INT64、DOUBLE等类型不在本仓AI Core实现的支持范围内（例如`y`为DOUBLE时由CANN内置AiCPU实现承接）。
+- 属性表仅适用于图模式（算子IR）调用；aclnn接口`aclnnUpsampleNearest2dBackward`、`aclnnUpsampleNearest1dBackward`的入参不含`align_corners`、`half_pixel_centers`（由接口实现固定取值）；`scales`对应aclnn接口的标量参数（2d接口为`scalesH`、`scalesW`，1d接口为`scales`）。
 - 动态Shape与动态Rank：形状推导（InferShape）支持`size`为非常量的场景，此时输出`y`的H、W置为`-1`；`grads`为未知Rank（以`-2`表示）时，输出`y`为4个`-1`。Tiling消费的是运行期已具体化的shape，未具体化的`-1`/`-2`维/秩不进入Tiling校验，相应约束在shape具体化后才生效。
 
 ## 调用说明
