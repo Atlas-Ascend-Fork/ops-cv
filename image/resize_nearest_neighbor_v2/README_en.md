@@ -42,7 +42,7 @@ English | [简体中文](./README.md)
   <thead>
     <tr>
       <th>Parameter name</th>
-      <th>Input/Output</th>
+      <th>Input/Output/Attribute</th>
       <th>Description</th>
       <th>Data type</th>
       <th>Data format</th>
@@ -69,16 +69,29 @@ English | [简体中文](./README.md)
       <td>FLOAT16, FLOAT32, BFLOAT16</td>
       <td>NCHW, NHWC</td>
     </tr>
+    <tr>
+      <td>align_corners</td>
+      <td>Optional attribute</td>
+      <td>Determines whether to align the corner pixels of the input and output images. When set to true, corner pixels are aligned and the source coordinate is mapped by $(H_{in}-1)/(size[0]-1)$; when set to false, scaling is proportional and corner pixels are not strictly aligned. Default value: false.</td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>half_pixel_centers</td>
+      <td>Optional attribute</td>
+      <td>Determines the pixel center position during interpolation. When set to true, the pixel center is at half-pixel coordinates and the source coordinate is mapped by $(h+0.5) \times scaleH$; when set to false, the pixel center is at integer coordinates. Default value: false.</td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scales</td>
+      <td>Optional attribute</td>
+      <td>Spatial size multiplier. Only the default value {0.0f, 0.0f} is supported (meaning the scaling factor is derived from `size` and the input spatial size); non-default values are not supported.</td>
+      <td>ListFloat</td>
+      <td>-</td>
+    </tr>
   </tbody>
   </table>
-
-  **Attribute description:**
-
-  | Attribute | Type | Default value | Description |
-  | :---- | :---- | :---- | :---- |
-  | align_corners | Bool | false | Determines whether to align the corner pixels of the input and output images. When set to true, corner pixels are aligned and the source coordinate is mapped by $(H_{in}-1)/(size[0]-1)$; when set to false, scaling is proportional and corner pixels are not strictly aligned. |
-  | half_pixel_centers | Bool | false | Determines the pixel center position during interpolation. When set to true, the pixel center is at half-pixel coordinates and the source coordinate is mapped by $(h+0.5) \times scaleH$; when set to false, the pixel center is at integer coordinates. |
-  | scales | ListFloat | {0.0f, 0.0f} | Spatial size multiplier, an optional parameter. Only the default value {0.0f, 0.0f} is supported (meaning the scaling factor is derived from `size` and the input spatial size); non-default values are not supported. |
 
 ## Constraints
 
