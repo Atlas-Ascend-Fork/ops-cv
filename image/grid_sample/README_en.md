@@ -27,7 +27,7 @@ English | [简体中文](./README.md)
   - where:
     - 3D scenario:
 
-      The sizes of the input input, the grid, and the output output are as follows:
+      The sizes of the input, the grid, and the output are as follows:
 
       $$
       input: (N, C, D_{in}, H_{in}, W_{in})\\
@@ -131,7 +131,7 @@ English | [简体中文](./README.md)
 
     - 2D scenario:
 
-      The sizes of the input input, the grid, and the output output are as follows:
+      The sizes of the input, the grid, and the output are as follows:
 
       $$
       input: (N, C, H_{in}, W_{in})\\
