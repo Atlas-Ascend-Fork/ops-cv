@@ -40,7 +40,7 @@
   <thead>
     <tr>
       <th>参数名</th>
-      <th>输入/输出</th>
+      <th>输入/输出/属性</th>
       <th>描述</th>
       <th>数据类型</th>
       <th>数据格式</th>
@@ -67,16 +67,29 @@
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>NCHW、NHWC</td>
     </tr>
+    <tr>
+      <td>align_corners</td>
+      <td>可选属性</td>
+      <td>决定是否对齐输入和输出图像的角点像素。为True时角点像素对齐，源坐标按$(H_{in}-1)/(size[0]-1)$映射；为False时按比例缩放，不严格对齐角点。默认值为false。</td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>half_pixel_centers</td>
+      <td>可选属性</td>
+      <td>决定插值时的像素中心位置。为True时像素中心位于半像素坐标处，源坐标按$(h+0.5) \times scaleH$映射；为False时像素中心位于整数坐标点。默认值为false。</td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scales</td>
+      <td>可选属性</td>
+      <td>空间尺寸乘数，仅支持默认值{0.0f, 0.0f}（表示由`size`与输入空间尺寸推导缩放比例），非默认取值不受支持。</td>
+      <td>ListFloat</td>
+      <td>-</td>
+    </tr>
   </tbody>
   </table>
-
-  **属性说明：**
-
-  | 属性名 | 类型 | 默认值 | 描述 |
-  | :---- | :---- | :---- | :---- |
-  | align_corners | Bool | false | 决定是否对齐输入和输出图像的角点像素。为True时角点像素对齐，源坐标按$(H_{in}-1)/(size[0]-1)$映射；为False时按比例缩放，不严格对齐角点。 |
-  | half_pixel_centers | Bool | false | 决定插值时的像素中心位置。为True时像素中心位于半像素坐标处，源坐标按$(h+0.5) \times scaleH$映射；为False时像素中心位于整数坐标点。 |
-  | scales | ListFloat | {0.0f, 0.0f} | 空间尺寸乘数，可选参数。仅支持默认值{0.0f, 0.0f}（表示由`size`与输入空间尺寸推导缩放比例），非默认取值不受支持。 |
 
 ## 约束说明
 
