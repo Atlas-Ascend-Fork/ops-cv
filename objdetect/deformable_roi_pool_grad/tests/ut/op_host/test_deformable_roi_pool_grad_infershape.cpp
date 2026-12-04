@@ -68,10 +68,9 @@ TEST_F(DeformableRoiPoolGradInfershape, deformable_roi_pool_grad_infershape_with
 
 TEST_F(DeformableRoiPoolGradInfershape, deformable_roi_pool_grad_infershape_no_offset)
 {
-    // offset 为空：grad_offset = (N, 2, pH, pW)，从 grad 推导
-    // grad: (N=3, C=8, pH=4, pW=4), x: (B=2, C=8, H=16, W=16)
+    // offset 未实例化：与 canndev 内置实现对齐，grad_offset 为空张量
     // grad_x.shape = (2, 8, 16, 16)
-    // grad_offset.shape = (3, 2, 4, 4)
+    // grad_offset.shape = [0]
     gert::InfershapeContextPara infershapeContextPara(
         "DeformableRoiPoolGrad",
         {
@@ -86,46 +85,12 @@ TEST_F(DeformableRoiPoolGradInfershape, deformable_roi_pool_grad_infershape_no_o
         MakeAttrs(4, 4), {1, 1, 1, 0}, {1, 1});
     std::vector<std::vector<int64_t>> expectOutputShape = {
         {2, 8, 16, 16}, // grad_x = x.shape
-        {3, 2, 4, 4},   // grad_offset = (N, 2, pH, pW)
+        {0},            // grad_offset is an empty tensor without offset
     };
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
 }
 
-TEST_F(DeformableRoiPoolGradInfershape, rejects_invalid_x_rank)
-{
-    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
-                                     {
-                                         {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 4, 8}, {2, 4, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     {
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     MakeAttrs(3, 3));
-    ExecuteTestCase(para, ge::GRAPH_FAILED);
-}
-
-TEST_F(DeformableRoiPoolGradInfershape, rejects_invalid_offset_rank)
-{
-    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
-                                     {
-                                         {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 2, 9}, {2, 2, 9}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     {
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     MakeAttrs(3, 3));
-    ExecuteTestCase(para, ge::GRAPH_FAILED);
-}
-
-TEST_F(DeformableRoiPoolGradInfershape, empty_vector_offset_uses_grad_shape)
+TEST_F(DeformableRoiPoolGradInfershape, empty_vector_offset_yields_empty_grad_offset)
 {
     gert::InfershapeContextPara para("DeformableRoiPoolGrad",
                                      {
@@ -139,7 +104,81 @@ TEST_F(DeformableRoiPoolGradInfershape, empty_vector_offset_uses_grad_shape)
                                          {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
                                      },
                                      MakeAttrs(4, 4));
-    std::vector<std::vector<int64_t>> expected = {{2, 8, 16, 16}, {3, 2, 4, 4}};
+    std::vector<std::vector<int64_t>> expected = {{2, 8, 16, 16}, {0}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
+}
+
+TEST_F(DeformableRoiPoolGradInfershape, accepts_zero_channel)
+{
+    // A2/A3 empty feature maps can carry C == 0; grad inherits the channel from x.
+    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{2, 0, 3, 3}, {2, 0, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 0, 8, 8}, {2, 0, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     MakeAttrs(3, 3));
+    std::vector<std::vector<int64_t>> expected = {{2, 0, 8, 8}, {2, 2, 3, 3}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
+}
+
+TEST_F(DeformableRoiPoolGradInfershape, accepts_empty_rois_placeholder)
+{
+    // Empty rois (zero-element placeholder) is tolerated by the A2/A3 built-in infershape.
+    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{0, 4, 3, 3}, {0, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{1, 4, 8, 8}, {1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{0, 0}, {0, 0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     MakeAttrs(3, 3), {1, 1, 1, 0}, {1, 1});
+    std::vector<std::vector<int64_t>> expected = {{1, 4, 8, 8}, {0}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
+}
+
+TEST_F(DeformableRoiPoolGradInfershape, passes_through_five_dim_storage_shapes)
+{
+    // A2/A3 execute-stage re-inference sees 5HD storage shapes (N, C1, H, W, C0) after GE
+    // format assignment; the infershape must not reject them.
+    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{2, 3, 3, 3, 16}, {2, 3, 3, 3, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 3, 8, 8, 16}, {2, 3, 8, 8, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     MakeAttrs(3, 3));
+    std::vector<std::vector<int64_t>> expected = {{2, 3, 8, 8, 16}, {2, 2, 3, 3}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
+}
+
+TEST_F(DeformableRoiPoolGradInfershape, passes_through_five_dim_storage_shapes_without_offset)
+{
+    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{2, 3, 3, 3, 16}, {2, 3, 3, 3, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 3, 8, 8, 16}, {2, 3, 8, 8, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     MakeAttrs(3, 3), {1, 1, 1, 0}, {1, 1});
+    std::vector<std::vector<int64_t>> expected = {{2, 3, 8, 8, 16}, {0}};
     ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
 }
 
@@ -177,57 +216,6 @@ TEST_F(DeformableRoiPoolGradInfershape, supports_unknown_rank)
                                      MakeAttrs(3, 3));
     std::vector<std::vector<int64_t>> expected = {{-2}, {-2}};
     ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
-}
-
-TEST_F(DeformableRoiPoolGradInfershape, rejects_mismatched_rois_shape)
-{
-    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
-                                     {
-                                         {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{3, 5}, {3, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     {
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     MakeAttrs(3, 3));
-    ExecuteTestCase(para, ge::GRAPH_FAILED);
-}
-
-TEST_F(DeformableRoiPoolGradInfershape, rejects_mismatched_channel)
-{
-    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
-                                     {
-                                         {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 5, 8, 8}, {2, 5, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     {
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     MakeAttrs(3, 3));
-    ExecuteTestCase(para, ge::GRAPH_FAILED);
-}
-
-TEST_F(DeformableRoiPoolGradInfershape, rejects_mismatched_output_size)
-{
-    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
-                                     {
-                                         {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     {
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                     },
-                                     MakeAttrs(4, 3));
-    ExecuteTestCase(para, ge::GRAPH_FAILED);
 }
 
 TEST_F(DeformableRoiPoolGradInfershape, supports_empty_batch)

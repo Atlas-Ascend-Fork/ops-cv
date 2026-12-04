@@ -84,9 +84,14 @@ def _deformable_roi_pool_grad_cpu(
     batch, channels, height, width = map(int, x_f.shape)
     num_rois = int(rois_f.shape[0])
     grad_x = torch.zeros((batch, channels, height, width), dtype=torch.float32)
-    grad_offset = torch.zeros(
-        (num_rois, 2, pooled_height, pooled_width), dtype=torch.float32
-    )
+    # Matching the operator contract: grad_offset mirrors the offset shape, so it is an empty
+    # tensor when the offset is absent or an empty placeholder.
+    if has_offset:
+        grad_offset = torch.zeros(
+            (num_rois, 2, pooled_height, pooled_width), dtype=torch.float32
+        )
+    else:
+        grad_offset = torch.zeros((0,), dtype=torch.float32)
     if batch <= 0:
         return grad_x, grad_offset
 
@@ -317,14 +322,15 @@ class MmcvCudaDeformableRoiPoolGrad:
                 raise ValueError(f"{name} must already match x.device and x.dtype")
 
         output_size = self.output_size or [int(grad.shape[-2]), int(grad.shape[-1])]
+        has_offset = offset is not None and int(offset.numel()) > 0
         if int(rois.shape[0]) == 0:
+            if has_offset:
+                grad_offset_shape = (0, 2, int(output_size[0]), int(output_size[1]))
+            else:
+                grad_offset_shape = (0,)
             return [
                 torch.zeros_like(x),
-                torch.zeros(
-                    (0, 2, int(output_size[0]), int(output_size[1])),
-                    device=x.device,
-                    dtype=x.dtype,
-                ),
+                torch.zeros(grad_offset_shape, device=x.device, dtype=x.dtype),
             ]
         with torch.enable_grad():
             x_ref = x.detach().contiguous().requires_grad_(True)
@@ -363,16 +369,7 @@ class MmcvCudaDeformableRoiPoolGrad:
                     create_graph=False,
                     retain_graph=False,
                 )
-                result_grad_offset = torch.zeros(
-                    (
-                        int(rois.shape[0]),
-                        2,
-                        int(output_size[0]),
-                        int(output_size[1]),
-                    ),
-                    device=x.device,
-                    dtype=x.dtype,
-                )
+                result_grad_offset = torch.zeros((0,), device=x.device, dtype=x.dtype)
 
         return [result_grad_x.detach(), result_grad_offset.detach()]
 

@@ -240,11 +240,13 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
                     !SafeMultiply(gradInputElems, W, gradInputElems),
                 OP_LOGE(context, "grad_x element count overflows int64"), return ge::GRAPH_FAILED);
     const int64_t gradOffsetTasks = totalElements / C;
-    int64_t gradOffsetElemNum = N;
-    OP_CHECK_IF(!SafeMultiply(gradOffsetElemNum, 2, gradOffsetElemNum) ||
-                    !SafeMultiply(gradOffsetElemNum, pH, gradOffsetElemNum) ||
-                    !SafeMultiply(gradOffsetElemNum, pW, gradOffsetElemNum),
-                OP_LOGE(context, "grad_offset element count overflows int64"), return ge::GRAPH_FAILED);
+    // The infershape mirrors the canndev built-in and copies the offset shape, so grad_offset is
+    // an empty tensor when the offset is absent or an empty placeholder. The kernel clears
+    // grad_offset only when this count is non-zero.
+    const auto* gradOffsetShape = context->GetOutputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, gradOffsetShape);
+    const int64_t gradOffsetElemNum = gradOffsetShape->GetStorageShape().GetShapeSize();
+    OP_CHECK_IF(gradOffsetElemNum < 0, OP_LOGE(context, "grad_offset shape size is invalid"), return ge::GRAPH_FAILED);
     const bool deterministic = context->GetDeterministic() != 0;
     int64_t nondeterministicComputeWork = totalElements;
     if (!deterministic && samplingRatio > 0) {
