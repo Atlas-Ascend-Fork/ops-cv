@@ -115,6 +115,9 @@ int CreateOppInGraph(DataType inDtype1, DataType inDtype2, std::vector<ge::Tenso
     float theta_data[6] = {-1.0, -2.0, 0.0, 0.0, 0.0, 0.0};
 
     ADD_INPUT(1, x, inDtype1, shapes[0], x_data);
+    // InferShape validates the origin format of the operator input.
+    placeholder1_desc.SetOriginFormat(FORMAT_NCHW);
+    add1.update_input_desc_x(placeholder1_desc);
     ADD_INPUT(2, theta, inDtype2, shapes[1], theta_data);
     ADD_OUTPUT(3, y, inDtype1, shapes[2]);
 
