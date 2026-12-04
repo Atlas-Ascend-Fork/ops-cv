@@ -471,11 +471,17 @@ __simd_callee__ inline void ProjectScreenCoordF32(AscendC::Reg::RegTensor<float>
 
 // Winner recomputation uses Golden's _persp_x/_persp_y expression order rather
 // than an algebraically equivalent homogeneous/double-single determinant.
+// scaleReg carries the per-face power-of-two guard factor (issue #124): a
+// winner near the float32 range would overflow the viewport multiply to
+// +/-inf, so the caller precomputes one uniform factor and it is applied to
+// the quotient here; the +0.5*width offset stays far below the rounding noise
+// of such coordinates, so every barycentric ratio is unchanged while ordinary
+// faces keep the exact historical path (scale == 1.0f).
 __simd_callee__ inline void ProjectWinnerCoordF32(AscendC::Reg::RegTensor<float>& out, __ubuf__ float* packet,
                                                   uint32_t point, uint32_t axis, AscendC::Reg::RegTensor<float>& pixelX,
                                                   AscendC::Reg::RegTensor<float>& pixelY, float widthF,
                                                   float widthMinusOneF, float heightMinusOneF,
-                                                  AscendC::Reg::MaskReg& mask)
+                                                  AscendC::Reg::RegTensor<float>& scaleReg, AscendC::Reg::MaskReg& mask)
 {
     using namespace AscendC::Reg;
     if (point == 3U) {
@@ -486,11 +492,23 @@ __simd_callee__ inline void ProjectWinnerCoordF32(AscendC::Reg::RegTensor<float>
         }
         return;
     }
-    RegTensor<float> coord, clipW;
+    RegTensor<float> coord, clipW, clampVal;
+    MaskReg clampPos, clampNeg;
     const uint32_t row = kFaceCoordBase + point * kFaceVertexStride;
     LoadAlign<float, LoadDist::DIST_BRC_B32>(coord, packet + row + axis * kFaceCoordSlotFloats);
     LoadAlign<float, LoadDist::DIST_BRC_B32>(clipW, packet + row + 3U * kFaceCoordSlotFloats);
     Div<float, &kHighPrecisionDiv>(out, coord, clipW, mask);
+    // Guard (issue #124): |coord/clipW| can overflow float32 to +/-inf when w
+    // approaches zero; no power-of-two factor recovers inf. Clamp to the
+    // float32 maximum -- the coordinate is so far beyond the screen that
+    // every on-screen barycentric ratio is unaffected.
+    Compares<float, AscendC::CMPMODE::GT>(clampPos, out, 3.402823466e38f, mask);
+    Compares<float, AscendC::CMPMODE::LT>(clampNeg, out, -3.402823466e38f, mask);
+    Duplicate(clampVal, 3.402823466e38f);
+    Select<float>(out, clampVal, out, clampPos);
+    Muls(clampVal, clampVal, -1.0f, mask);
+    Select<float>(out, clampVal, out, clampNeg);
+    Mul(out, out, scaleReg, mask);
     if (axis == 0U) {
         Muls(out, out, 0.5f * widthMinusOneF, mask);
         Adds(out, out, 0.5f * widthF, mask);
@@ -516,20 +534,67 @@ __simd_callee__ inline void TriAreaF32(AscendC::Reg::RegTensor<float>& out, Asce
     Sub(out, product0, product1, mask);
 }
 
+// Compute the per-face power-of-two guard factor for the stage-2 recompute once
+// per face and store it to a UB plane shared by all three component calls
+// (issue #124 perf hoist: the two-tier detection previously ran inside every
+// component and every projection call). The factor is chosen from the largest
+// |NDC quotient| of the face so that BOTH the viewport multiply and the
+// screen-space edge products stay inside the float32 range: 1.0f for ordinary
+// winners (bit-exact historical path), 2^-64 above 2^61 (quotient*factor <=
+// 2^61 keeps the doubled edge products below 2^128) and 2^-96 above 2^125
+// (covers the remaining float32 quotient range). The thresholds live in the
+// raw NDC-quotient domain, matching the committed two-stage semantics where
+// the quotient guard ran before the projected-coordinate tiers.
+__simd_vf__ inline void PrepareStage2ScaleVF(__ubuf__ float* packet, __ubuf__ float* scalePlane, uint32_t valid)
+{
+    using namespace AscendC::Reg;
+    RegTensor<float> q, absQ, maxQ, scale, selTmp;
+    MaskReg active, overT1, overT2, tmp;
+    active = UpdateMask<float>(valid);
+    Duplicate(maxQ, 0.0f);
+    for (uint32_t point = 0U; point < 3U; ++point) {
+        for (uint32_t axis = 0U; axis < 2U; ++axis) {
+            const uint32_t row = kFaceCoordBase + point * kFaceVertexStride;
+            LoadAlign<float, LoadDist::DIST_BRC_B32>(q, packet + row + axis * kFaceCoordSlotFloats);
+            LoadAlign<float, LoadDist::DIST_BRC_B32>(selTmp, packet + row + 3U * kFaceCoordSlotFloats);
+            Div<float, &kHighPrecisionDiv>(q, q, selTmp, active);
+            Abs(absQ, q, active);
+            Compare<float, AscendC::CMPMODE::GT>(tmp, absQ, maxQ, active);
+            Select<float>(maxQ, absQ, maxQ, tmp);
+        }
+    }
+    Compares<float, AscendC::CMPMODE::GT>(overT1, maxQ, 2.3058430092136940e18f, active); // 2^61
+    Compares<float, AscendC::CMPMODE::GT>(overT2, maxQ, 4.2535295865117320e37f, active); // 2^125
+    Duplicate(scale, 1.0f);
+    Duplicate(selTmp, 5.4210108624275222e-20f); // 2^-64
+    Select<float>(scale, selTmp, scale, overT1);
+    Duplicate(selTmp, 1.2621774483536189e-29f); // 2^-96
+    Select<float>(scale, selTmp, scale, overT2);
+    StoreAlign(scalePlane, scale, active);
+}
+
 // Recompute one perspective-correct winner component in Golden FP32 order.
 // Component 0/1/2 returns corrected alpha/beta/gamma respectively. outLo for
 // component 0 carries the direct projected area for Golden's final area check.
+// scalePlane carries the per-face power-of-two guard factor precomputed once
+// by PrepareStage2ScaleVF (issue #124): a repaired winner near the float32
+// range overflows the viewport multiply and the screen-space products to
+// +/-inf, collapsing the recomputed barycentric to a special value that
+// matches neither the binary64 Golden nor the f32 third party. Barycentric
+// ratios are invariant when vertex projections and pixel centers share the
+// factor, so scale == 1.0f keeps the historical bit-exact path for ordinary
+// winners.
 __simd_vf__ inline void RecomputeBaryNumeratorVF(__ubuf__ float* packet, __ubuf__ int32_t* bestFace,
-                                                 __ubuf__ float* outHi, __ubuf__ float* outLo, uint32_t valid,
-                                                 float tileStartF, float widthF, float widthMinusOneF,
-                                                 float heightMinusOneF, int32_t faceIndex, uint32_t component,
-                                                 uint32_t selectedOnly)
+                                                 __ubuf__ float* outHi, __ubuf__ float* outLo,
+                                                 __ubuf__ float* scalePlane, uint32_t valid, float tileStartF,
+                                                 float widthF, float widthMinusOneF, float heightMinusOneF,
+                                                 int32_t faceIndex, uint32_t component, uint32_t selectedOnly)
 {
     using namespace AscendC::Reg;
     RegTensor<float> n, pixelX, pixelY, widthReg;
     RegTensor<float> p0x, p0y, p1x, p1y, p2x, p2y;
     RegTensor<float> area, safeArea, numerator, value, other, one, zero, clipW;
-    RegTensor<float> absArea;
+    RegTensor<float> absArea, scaleF;
     RegTensor<int32_t> intTmp, winnerFace, faceReg;
     MaskReg active, selected, nonDeg;
 
@@ -553,12 +618,25 @@ __simd_vf__ inline void RecomputeBaryNumeratorVF(__ubuf__ float* packet, __ubuf_
     Adds(pixelX, pixelX, 0.5f, active);
     Adds(pixelY, pixelY, 0.5f, active);
 
-    ProjectWinnerCoordF32(p0x, packet, 0U, 0U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, selected);
-    ProjectWinnerCoordF32(p0y, packet, 0U, 1U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, selected);
-    ProjectWinnerCoordF32(p1x, packet, 1U, 0U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, selected);
-    ProjectWinnerCoordF32(p1y, packet, 1U, 1U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, selected);
-    ProjectWinnerCoordF32(p2x, packet, 2U, 0U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, selected);
-    ProjectWinnerCoordF32(p2y, packet, 2U, 1U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, selected);
+    LoadAlign<float, LoadDist::DIST_BRC_B32>(scaleF, scalePlane);
+    ProjectWinnerCoordF32(p0x, packet, 0U, 0U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, scaleF,
+                          selected);
+    ProjectWinnerCoordF32(p0y, packet, 0U, 1U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, scaleF,
+                          selected);
+    ProjectWinnerCoordF32(p1x, packet, 1U, 0U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, scaleF,
+                          selected);
+    ProjectWinnerCoordF32(p1y, packet, 1U, 1U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, scaleF,
+                          selected);
+    ProjectWinnerCoordF32(p2x, packet, 2U, 0U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, scaleF,
+                          selected);
+    ProjectWinnerCoordF32(p2y, packet, 2U, 1U, pixelX, pixelY, widthF, widthMinusOneF, heightMinusOneF, scaleF,
+                          selected);
+    // Shared per-face power-of-two guard (see PrepareStage2ScaleVF): the vertex
+    // projections already carry the factor; scale the pixel centers with the
+    // same value so the whole recompute plane is uniformly scaled and every
+    // barycentric ratio is unchanged.
+    Mul(pixelX, pixelX, scaleF, selected);
+    Mul(pixelY, pixelY, scaleF, selected);
     TriAreaF32(area, p0x, p0y, p1x, p1y, p2x, p2y, selected);
     Abs(absArea, area, selected);
     Compares<float, AscendC::CMPMODE::GT>(nonDeg, absArea, 0.0f, selected);
@@ -750,12 +828,27 @@ __simt_callee__ __attribute__((noinline)) inline uint64_t ProjectScreenYF64(floa
     return SoftFloat64::Add(projected, SoftFloat64::kHalfBits);
 }
 
+// True when the double-single high part is a finite float32. A non-finite high
+// part means the double-single pipeline itself overflowed: clip-space
+// coordinates beyond ~1.8e19 make the projected edge products exceed the
+// float32 range, so the area/numerator determinants collapse to inf - inf = NaN
+// and every lane of that face loses coverage against the Promote (binary64)
+// Golden.
+__simt_callee__ inline bool IsCoverageDsFinite(float highPart)
+{
+    return (highPart == highPart) && (highPart <= std::numeric_limits<float>::max()) &&
+           (highPart >= -std::numeric_limits<float>::max());
+}
+
 __simt_callee__ inline bool IsCoverageBoundaryUncertain(float highPart)
 {
     // This threshold only selects the exact slow path. It never changes the
     // inside/outside result directly. Double-single has about 48 significant
     // bits, so 1e-5 leaves ample margin for cancellation-amplified edge cases.
     constexpr float kBoundaryThreshold = 1.0e-5f;
+    if (!IsCoverageDsFinite(highPart)) {
+        return true;
+    }
     return (highPart >= -kBoundaryThreshold && highPart <= kBoundaryThreshold) ||
            (highPart >= 1.0f - kBoundaryThreshold && highPart <= 1.0f + kBoundaryThreshold);
 }
@@ -923,7 +1016,9 @@ __simt_vf__ __aicore__ __launch_bounds__(64) inline void PrepareProjectedGammaNu
 __simt_vf__ __aicore__ __launch_bounds__(64) inline void FinishProjectedCoverageF64Simt(
     __ubuf__ uint32_t* candidateBits, __ubuf__ float* alphaHi, __ubuf__ float* betaHi, __ubuf__ float* gammaHi,
     __ubuf__ uint32_t* commonWords, __ubuf__ uint32_t* numeratorHighBits, __ubuf__ uint32_t* betaLowBits,
-    __ubuf__ uint32_t* betaHighBits, uint32_t valid)
+    __ubuf__ uint32_t* betaHighBits, __ubuf__ uint32_t* alphaHiBits, __ubuf__ uint32_t* betaHiBits,
+    __ubuf__ uint32_t* gammaHiBits, __ubuf__ float* alphaLo, __ubuf__ float* betaLo, __ubuf__ float* gammaLo,
+    uint32_t valid)
 {
     for (uint32_t lane = threadIdx.x; lane < valid; lane += blockDim.x) {
         if (!IsCoverageBoundaryUncertain(alphaHi[lane]) && !IsCoverageBoundaryUncertain(betaHi[lane]) &&
@@ -945,6 +1040,20 @@ __simt_vf__ __aicore__ __launch_bounds__(64) inline void FinishProjectedCoverage
         const bool inside = SoftFloat64::InUnitInterval(alpha) && SoftFloat64::InUnitInterval(beta) &&
                             SoftFloat64::InUnitInterval(gamma);
         candidateBits[lane] = inside ? 1U : 0U;
+        if (!IsCoverageDsFinite(alphaHi[lane]) || !IsCoverageDsFinite(betaHi[lane]) ||
+            !IsCoverageDsFinite(gammaHi[lane])) {
+            // The double-single weights overflowed to non-finite values, so the
+            // freshly computed binary64 decision is the only trustworthy one.
+            // Write it back (narrowed to float32, low parts zeroed) so the
+            // downstream vectorized depth chain consumes finite weights instead
+            // of NaN-derived garbage from the float32->int32 quantize cast.
+            alphaHiBits[lane] = SoftFloat64::Float64ToFloat32Bits(alpha);
+            betaHiBits[lane] = SoftFloat64::Float64ToFloat32Bits(beta);
+            gammaHiBits[lane] = SoftFloat64::Float64ToFloat32Bits(gamma);
+            alphaLo[lane] = 0.0f;
+            betaLo[lane] = 0.0f;
+            gammaLo[lane] = 0.0f;
+        }
     }
 }
 
@@ -1552,7 +1661,10 @@ private:
                     (__ubuf__ float*)bestB2[base].GetPhyAddr(), (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
                     (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(),
                     (__ubuf__ uint32_t*)baryOtherScratchHi[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryOtherScratchLo[base].GetPhyAddr(), chunk);
+                    (__ubuf__ uint32_t*)baryOtherScratchLo[base].GetPhyAddr(),
+                    (__ubuf__ uint32_t*)bestB0[base].GetPhyAddr(), (__ubuf__ uint32_t*)bestB1[base].GetPhyAddr(),
+                    (__ubuf__ uint32_t*)bestB2[base].GetPhyAddr(), (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(),
+                    (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(), (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(), chunk);
                 asc_vf_call<ComputeProjectedDepthFromCoverageVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
                     (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(), (__ubuf__ int32_t*)coverage[base].GetPhyAddr(),
@@ -1581,24 +1693,26 @@ private:
                 if (chunk > kFloatLanes) {
                     chunk = kFloatLanes;
                 }
+                asc_vf_call<PrepareStage2ScaleVF>((__ubuf__ float*)packet.GetPhyAddr(),
+                                                  (__ubuf__ float*)baryScratchHi[base].GetPhyAddr(), chunk);
                 asc_vf_call<RecomputeBaryNumeratorVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ int32_t*)bestFace[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB0[base].GetPhyAddr(), (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(), chunk,
-                    static_cast<float>(tileStart + base), static_cast<float>(tiling_->width),
-                    static_cast<float>(tiling_->width - 1U), static_cast<float>(tiling_->height - 1U),
-                    static_cast<int32_t>(faceIndex), 0U, 1U);
+                    (__ubuf__ float*)bestB0[base].GetPhyAddr(), (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(),
+                    (__ubuf__ float*)baryScratchHi[base].GetPhyAddr(), chunk, static_cast<float>(tileStart + base),
+                    static_cast<float>(tiling_->width), static_cast<float>(tiling_->width - 1U),
+                    static_cast<float>(tiling_->height - 1U), static_cast<int32_t>(faceIndex), 0U, 1U);
                 asc_vf_call<RecomputeBaryNumeratorVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ int32_t*)bestFace[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(), chunk,
-                    static_cast<float>(tileStart + base), static_cast<float>(tiling_->width),
-                    static_cast<float>(tiling_->width - 1U), static_cast<float>(tiling_->height - 1U),
-                    static_cast<int32_t>(faceIndex), 1U, 1U);
+                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(),
+                    (__ubuf__ float*)baryScratchHi[base].GetPhyAddr(), chunk, static_cast<float>(tileStart + base),
+                    static_cast<float>(tiling_->width), static_cast<float>(tiling_->width - 1U),
+                    static_cast<float>(tiling_->height - 1U), static_cast<int32_t>(faceIndex), 1U, 1U);
                 asc_vf_call<RecomputeBaryNumeratorVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ int32_t*)bestFace[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB2[base].GetPhyAddr(), (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(), chunk,
-                    static_cast<float>(tileStart + base), static_cast<float>(tiling_->width),
-                    static_cast<float>(tiling_->width - 1U), static_cast<float>(tiling_->height - 1U),
-                    static_cast<int32_t>(faceIndex), 2U, 1U);
+                    (__ubuf__ float*)bestB2[base].GetPhyAddr(), (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(),
+                    (__ubuf__ float*)baryScratchHi[base].GetPhyAddr(), chunk, static_cast<float>(tileStart + base),
+                    static_cast<float>(tiling_->width), static_cast<float>(tiling_->width - 1U),
+                    static_cast<float>(tiling_->height - 1U), static_cast<int32_t>(faceIndex), 2U, 1U);
             }
             faceQueue_.FreeTensor(packet);
         }
@@ -1683,6 +1797,7 @@ public:
         pipe_.InitBuffer(srcB1Buf_, planeBytes);
         pipe_.InitBuffer(srcB2Buf_, planeBytes);
         pipe_.InitBuffer(faceValidityBuf_, kFaceValidityScratchBytes);
+        pipe_.InitBuffer(stage2ScaleBuf_, planeBytes);
         initialized_ = true;
     }
 
@@ -1808,6 +1923,7 @@ private:
         AscendC::LocalTensor<float> bestB1Lo = srcB1Buf_.Get<float>();
         AscendC::LocalTensor<float> bestB2Lo = srcB2Buf_.Get<float>();
         AscendC::LocalTensor<int32_t> faceValid = faceValidityBuf_.Get<int32_t>();
+        AscendC::LocalTensor<float> stage2Scale = stage2ScaleBuf_.Get<float>();
         for (uint32_t base = 0; base < valid; base += kFloatLanes) {
             uint32_t chunk = valid - base;
             if (chunk > kFloatLanes) {
@@ -1861,24 +1977,26 @@ private:
                 if (chunk > kFloatLanes) {
                     chunk = kFloatLanes;
                 }
+                asc_vf_call<PrepareStage2ScaleVF>((__ubuf__ float*)packet.GetPhyAddr(),
+                                                  (__ubuf__ float*)stage2Scale[base].GetPhyAddr(), chunk);
                 asc_vf_call<RecomputeBaryNumeratorVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ int32_t*)bestFace[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB0[base].GetPhyAddr(), (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(), chunk,
-                    static_cast<float>(tileStart + base), static_cast<float>(tiling_->width),
-                    static_cast<float>(tiling_->width - 1U), static_cast<float>(tiling_->height - 1U),
-                    static_cast<int32_t>(faceIndex), 0U, 1U);
+                    (__ubuf__ float*)bestB0[base].GetPhyAddr(), (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(),
+                    (__ubuf__ float*)stage2Scale[base].GetPhyAddr(), chunk, static_cast<float>(tileStart + base),
+                    static_cast<float>(tiling_->width), static_cast<float>(tiling_->width - 1U),
+                    static_cast<float>(tiling_->height - 1U), static_cast<int32_t>(faceIndex), 0U, 1U);
                 asc_vf_call<RecomputeBaryNumeratorVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ int32_t*)bestFace[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(), chunk,
-                    static_cast<float>(tileStart + base), static_cast<float>(tiling_->width),
-                    static_cast<float>(tiling_->width - 1U), static_cast<float>(tiling_->height - 1U),
-                    static_cast<int32_t>(faceIndex), 1U, 1U);
+                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(),
+                    (__ubuf__ float*)stage2Scale[base].GetPhyAddr(), chunk, static_cast<float>(tileStart + base),
+                    static_cast<float>(tiling_->width), static_cast<float>(tiling_->width - 1U),
+                    static_cast<float>(tiling_->height - 1U), static_cast<int32_t>(faceIndex), 1U, 1U);
                 asc_vf_call<RecomputeBaryNumeratorVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ int32_t*)bestFace[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB2[base].GetPhyAddr(), (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(), chunk,
-                    static_cast<float>(tileStart + base), static_cast<float>(tiling_->width),
-                    static_cast<float>(tiling_->width - 1U), static_cast<float>(tiling_->height - 1U),
-                    static_cast<int32_t>(faceIndex), 2U, 1U);
+                    (__ubuf__ float*)bestB2[base].GetPhyAddr(), (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(),
+                    (__ubuf__ float*)stage2Scale[base].GetPhyAddr(), chunk, static_cast<float>(tileStart + base),
+                    static_cast<float>(tiling_->width), static_cast<float>(tiling_->width - 1U),
+                    static_cast<float>(tiling_->height - 1U), static_cast<int32_t>(faceIndex), 2U, 1U);
             }
             faceQueue_.FreeTensor(packet);
         }
@@ -2046,6 +2164,7 @@ private:
     AscendC::TBuf<AscendC::TPosition::VECCALC> srcB1Buf_;
     AscendC::TBuf<AscendC::TPosition::VECCALC> srcB2Buf_;
     AscendC::TBuf<AscendC::TPosition::VECCALC> faceValidityBuf_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> stage2ScaleBuf_;
     uint32_t tileLen_ = 0;
 };
 
