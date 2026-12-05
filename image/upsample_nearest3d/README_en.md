@@ -81,7 +81,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>scales</td>
       <td>Optional attr</td>
-      <td><ul><li>Specifies the scaling array along each dimension. It contains three elements: scale_depth, scale_height, and scale_width.</li><li>The default value is empty.</li></ul></td>
+      <td><ul><li>Specifies the scaling array along each dimension. It contains three elements: scale_depth, scale_height, and scale_width.</li><li>Either output_size or scales must be provided (exactly one of them non-empty) in the graph mode path.</li><li>The default value is empty.</li></ul></td>
       <td>LISTFLOAT</td>
       <td>-</td>
     </tr>
@@ -99,13 +99,15 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
+- When the operator is called in the graph mode (operator IR), exactly one of output_size and scales must be provided as non-empty: if both are empty or both are non-empty, the operator fails validation and is rejected.
+- When all elements of scales are greater than 0, self, outputSize, and scales must satisfy the rounding relation (for example, outputSize_D = floor(self_D * scalesD)). For details, see the Constraints section of the [interface document](docs/aclnnUpsampleNearest3d_en.md).
 - GEIR is not supported on <term>Ascend 950PR&950DT products</term>, and this operator cannot be called by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_proto.h) mode.
 
 ## Invocation Description
 
 | Invocation Method   | Sample Code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_upsample_nearest1d_v2](examples/test_aclnn_upsample_nearest1d_v2.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest1dV2](docs/aclnnUpsampleNearest1dV2_en.md) interface. |
-| aclnn interface  | [test_aclnn_upsample_nearest2d_v2](examples/test_aclnn_upsample_nearest2d_v2.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest2dV2](docs/aclnnUpsampleNearest2dV2_en.md) interface. |
-| aclnn interface  | [test_aclnn_upsample_nearest3d](examples/test_aclnn_upsample_nearest3d.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest3d](docs/aclnnUpsampleNearest3d_en.md) interface. |
-| Graph mode | - | Call the UpsampleNearest3d operator by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_proto.h) mode. |
+| aclnn API  | [test_aclnn_upsample_nearest1d_v2](examples/test_aclnn_upsample_nearest1d_v2.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest1dV2](docs/aclnnUpsampleNearest1dV2_en.md) API. |
+| aclnn API  | [test_aclnn_upsample_nearest2d_v2](examples/test_aclnn_upsample_nearest2d_v2.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest2dV2](docs/aclnnUpsampleNearest2dV2_en.md) API. |
+| aclnn API  | [test_aclnn_upsample_nearest3d](examples/test_aclnn_upsample_nearest3d.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest3d](docs/aclnnUpsampleNearest3d_en.md) API. |
+| GE graph mode | - | Call the UpsampleNearest3d operator by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_proto.h) mode. |

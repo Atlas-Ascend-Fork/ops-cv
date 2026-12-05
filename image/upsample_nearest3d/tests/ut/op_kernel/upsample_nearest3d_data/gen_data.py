@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # -----------------------------------------------------------------------------------------------------------
 # Copyright (c) 2025 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
 # THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
@@ -13,15 +13,15 @@
 import sys
 import os
 import numpy as np
-import re
 import torch
 from torch.nn.functional import interpolate
 
 
 def parse_str_to_shape_list(shape_str):
-    shape_str = shape_str.strip('(').strip(')')
+    shape_str = shape_str.strip("(").strip(")")
     shape_list = [int(x) for x in shape_str.split(",")]
     return np.array(shape_list), shape_list
+
 
 def gen_data_and_golden(input_shape_str, output_size_str, d_type="float32"):
     d_type_dict = {
@@ -35,11 +35,12 @@ def gen_data_and_golden(input_shape_str, output_size_str, d_type="float32"):
     size = np.prod(input_shape)
     tmp_input = np.random.random(size).reshape(input_shape).astype(np_type)
     x_tensor = torch.tensor(tmp_input, dtype=torch.float32)
-    y_golden = interpolate(x_tensor, output_size, mode='nearest')
+    y_golden = interpolate(x_tensor, output_size, mode="nearest")
     tmp_golden = np.array(y_golden).astype(np_type)
 
     tmp_input.astype(np_type).tofile(f"{d_type}_input_upsample_nearest3d.bin")
     tmp_golden.astype(np_type).tofile(f"{d_type}_golden_upsample_nearest3d.bin")
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 4:

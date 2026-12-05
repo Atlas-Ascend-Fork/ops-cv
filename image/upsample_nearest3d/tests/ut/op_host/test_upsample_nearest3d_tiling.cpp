@@ -174,3 +174,42 @@ TEST_F(UpsampleNearest3dTiling, upsample_nearest3d_tiling_007)
         &compileInfo);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
+
+TEST_F(UpsampleNearest3dTiling, Ascend910B_upsample_nearest3d_tiling_003)
+{
+    UpsampleNearest3dCompileInfo compileInfo = {48};
+    gert::TilingContextPara tilingContextPara(
+        "UpsampleNearest3d",
+        {{{{1, 1, 2147483647, 2147483647, 2147483647}, {1, 1, 2147483647, 2147483647, 2147483647}},
+          ge::DT_FLOAT,
+          ge::FORMAT_ND}},
+        {{{{1, 1, 2147483647, 2147483647, 2147483647}, {1, 1, 2147483647, 2147483647, 2147483647}},
+          ge::DT_FLOAT,
+          ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr(
+             "output_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2147483647, 2147483647, 2147483647})),
+         gert::TilingContextPara::OpAttr("scale_d", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("scale_h", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("scale_w", Ops::Cv::AnyValue::CreateFrom<float>(0.0))},
+        &compileInfo);
+    // D/H/W 各取 INT32_MAX, 三轴乘积(约2^93)越过 int64 上限, 触发 CheckMaxSizes 乘积上界校验后拒绝
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(UpsampleNearest3dTiling, upsample_nearest3d_tiling_008)
+{
+    UpsampleNearest3dCompileInfo compileInfo = {64};
+    string socVersion = "Ascend950";
+    gert::TilingContextPara tilingContextPara(
+        "UpsampleNearest3d",
+        {{{{1, 1, 2147483649, 2147483649, 2}, {1, 1, 2147483649, 2147483649, 2}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{1, 1, 2147483649, 2147483649, 2}, {1, 1, 2147483649, 2147483649, 2}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr(
+             "output_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2147483649, 2147483649, 2})),
+         gert::TilingContextPara::OpAttr("scale_d", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("scale_h", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("scale_w", Ops::Cv::AnyValue::CreateFrom<float>(0.0))},
+        &compileInfo, socVersion);
+    // D*H*W=(2^31+1)^2*2 越过 int64 上限, 触发 RegBase tiling 乘积上界校验(SafeMul)后拒绝
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}

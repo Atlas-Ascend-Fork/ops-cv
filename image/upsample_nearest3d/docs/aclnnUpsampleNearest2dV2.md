@@ -29,24 +29,24 @@
 
   $$
   scaleH =\begin{cases}
-  scalesH & scalesH>0\&scalesW>0\\
+  scalesH & scalesH>0\\
   outputSize[0] / self\_H &  Otherwise\\
   \end{cases}
   $$
 
   $$
   scaleW =\begin{cases}
-  scalesW & scalesH>0\&scalesW>0\\
+  scalesW & scalesW>0\\
   outputSize[1] / self\_W &  Otherwise\\
   \end{cases}
   $$
 
   $$
-  h_{src} = min(floor(h_{dst} * scaleH),  H - 1)
+  h_{src} = min(floor(h_{dst} / scaleH),  self\_H - 1)
   $$
 
   $$
-  w_{src} = min(floor(w_{dst} * scaleW),  W - 1)
+  w_{src} = min(floor(w_{dst} / scaleW),  self\_W - 1)
   $$
 
   $$
@@ -126,7 +126,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
       <td>scalesH（float）</td>
       <td>输入</td>
       <td>表示指定空间大小纵轴的乘数，对应公式中的`scalesH`。</td>
-      <td>-</td>
+      <td>取值大于0时生效；取值小于或等于0时不参与计算。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -136,7 +136,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
       <td>scalesW（float）</td>
       <td>输入</td>
       <td>表示指定空间大小横轴的乘数，对应公式中的`scalesW`。</td>
-      <td>-</td>
+      <td>取值大于0时生效；取值小于或等于0时不参与计算。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -155,7 +155,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
     <tr>
       <td>workspaceSize（uint64_t*）</td>
       <td>输出</td>
-      <td>返回用户需要在Device侧申请的workspace大小。</td>
+      <td>返回需要在Device侧申请的workspace大小。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
   <!-- npu="910,310p" id7 -->
   - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：
 
-    入参`self`和出参`out`的数据类型不支持FLOAT32、BFLOAT16。
+    入参`self`和出参`out`的数据类型不支持BFLOAT16。
   <!-- end id7 -->
 
 - **返回值**
@@ -206,8 +206,8 @@ aclnnStatus aclnnUpsampleNearest2dV2(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>self的数据类型不在支持的范围内或self与out数据类型不同。</td>
     </tr>
     <tr>
@@ -218,6 +218,12 @@ aclnnStatus aclnnUpsampleNearest2dV2(
     </tr>
     <tr>
       <td>outputSize中存在值为0的元素。</td>
+    </tr>
+    <tr>
+      <td>out的shape中H、W维不等于outputSize。</td>
+    </tr>
+    <tr>
+      <td>self与out的shape中N、C轴维度不一致。</td>
     </tr>
   </tbody></table>
 

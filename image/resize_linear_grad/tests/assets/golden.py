@@ -42,8 +42,8 @@ CPU 实现 (PyTorch CPU aten 原生). 详见仓外 BENCHMARK_STANDARD.md.
     实证偏差  : adjoint 恒等 <fwd(x),g>==<x,bwd(g)> 差 ≤1.4e-14, 前向用**独立**
                 精确转置构造(不复用本实现), 故该恒等具备检出能力; 旧版前后向同走
                 ATen 同一段代码, 恒等天然成立, 对 floorf 缺陷无检出力
-    ALL_COPY  : L_out==L_in → 直返 grads(拷贝的反向仍是拷贝), 对齐 kernel
-                ComputeKey ComputeDataCopy(忽略 scale)
+    ALL_COPY  : L_out==L_in → 直返 grads(拷贝的反向仍是拷贝), 按接口契约
+                (README"约束说明")执行纯拷贝(忽略 scale)
 
 不捕获异常静默回退: torch 调用失败即直接抛出。
 """
@@ -147,9 +147,9 @@ def _linear_grad(grads, input_size, align_corners, scale):
     """1D 线性反向高精度标杆, float64 精确实现(不走 ATen, 见 _linear_grad_core)。"""
     n, c, lo = grads.shape
     li = int(input_size[2])
-    # kernel ComputeKey: lenSrcLOrUb_==lenDesL_ 时 ComputeDataCopy() 无条件纯拷贝
-    # (resize_linear_grad_tiling_arch35.cpp:192-195)。拷贝前向的反向仍是拷贝,
-    # grad 原样回传, 忽略 scale / align_corners。
+    # 接口契约(README"约束说明"): grads 的 L_out 与 y 的 L_in 相同时,
+    # 反向执行纯拷贝(grads 原样回传), align_corners 与 scale 不参与计算 ——
+    # 参考按文档契约返回恒等, 不复刻实现细节。
     if int(lo) == li:
         return np.ascontiguousarray(grads, dtype=np.float64)
     return _linear_grad_core(

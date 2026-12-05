@@ -206,6 +206,19 @@ inline bool UpsampleNearest3dTiling::CheckMaxSizes(const gert::TilingContext* co
                                               reasonMsg.c_str());
         return false;
     }
+
+    // 乘积上界保护: tiling 侧 slideNumW*slideNumH*slideNumD 以 int64 直接连乘,
+    // 乘前校验三轴元素乘积不越过 int64 上限, 避免分核划分基于溢出值
+    const int64_t slideDMax = inputShapes[0] > outputShapes[0] ? inputShapes[0] : outputShapes[0];
+    const int64_t slideHMax = inputShapes[1] > outputShapes[1] ? inputShapes[1] : outputShapes[1];
+    const int64_t slideWMax = inputShapes[2] > outputShapes[2] ? inputShapes[2] : outputShapes[2];
+    if (slideDMax > 0 && slideHMax > 0 && slideWMax > 0 &&
+        (slideDMax > INT64_MAX / slideHMax || (slideDMax * slideHMax) > INT64_MAX / slideWMax)) {
+        std::string reasonMsg = "The product of the D, H and W dimensions must be less than or equal to INT64_MAX";
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(inputShape).c_str(),
+                                              reasonMsg.c_str());
+        return false;
+    }
     return true;
 }
 

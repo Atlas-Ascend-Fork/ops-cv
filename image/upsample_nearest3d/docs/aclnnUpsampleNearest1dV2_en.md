@@ -90,7 +90,7 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>self (aclTensor*)</td>
       <td>Input</td>
       <td>Represents the input data for upsampling, corresponding to `self` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li>
+      <td><ul><li>Empty tensors are supported only when the N dimension is 0; empty tensors with other zero dimensions are not supported.</li>
       <li>The input dimension must be 3D. All dimension values of self must be less than or equal to (2^31-1). When the data type is DOUBLE or UINT8, the L dimension value of self must also be less than or equal to (2^24).</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE, UINT8</td>
       <td>NCL</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>scaleL (float)</td>
       <td>Input</td>
       <td>Represents the multiplier that specifies the spatial size, corresponding to `scaleL` in the formula.</td>
-      <td>-</td>
+      <td>Takes effect when the value is greater than 0; not involved in computation when the value is less than or equal to 0.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the output result of the upsampling operation, corresponding to `out` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The data type must be consistent with that of the input `self`. All dimension values of out must be less than or equal to (2^31-1). When the data type is DOUBLE or UINT8, the L dimension value of out must also be less than or equal to (2^24).</li></ul></td>
+      <td><ul><li>Empty tensors are supported only when the N dimension is 0; empty tensors with other zero dimensions are not supported.</li><li>The data type must be consistent with that of the input `self`. All dimension values of out must be less than or equal to (2^31-1). When the data type is DOUBLE or UINT8, the L dimension value of out must also be less than or equal to (2^24).</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE, UINT8</td>
       <td>NCL</td>
       <td>3</td>

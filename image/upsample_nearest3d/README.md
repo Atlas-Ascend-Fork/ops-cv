@@ -79,7 +79,7 @@
     <tr>
       <td>scales</td>
       <td>可选属性</td>
-      <td><ul><li>指定沿每个维度的缩放数组，包含3个元素：scale_depth, scale_height, scale_width。</li><li>默认为空。</li></ul></td>
+      <td><ul><li>指定沿每个维度的缩放数组，包含3个元素：scale_depth, scale_height, scale_width。</li><li>与output_size必须且只能提供一个非空（图模式路径）。</li><li>默认为空。</li></ul></td>
       <td>LISTFLOAT</td>
       <td>-</td>
     </tr>
@@ -97,13 +97,15 @@
 
 ## 约束说明
 
+- 通过算子IR（图模式）调用时，output_size与scales必须且只能提供一个非空：两者同时为空或同时非空时，算子校验失败并拒绝执行。
+- 当scales各元素均大于0时，参数self、outputSize与scales需满足取整关系（如outputSize_D = floor(self_D * scalesD)），详见[接口文档](docs/aclnnUpsampleNearest3d.md)中的约束说明。
 - <term>Ascend 950PR&950DT系列产品</term>上不支持 GEIR，不支持通过算子 IR（[op_graph/upsample_nearest3d_proto.h](op_graph/upsample_nearest3d_proto.h)）构图方式调用本算子。
 
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_upsample_nearest1d_v2](examples/test_aclnn_upsample_nearest1d_v2.cpp) | 通过[aclnnUpsampleNearest1dV2](docs/aclnnUpsampleNearest1dV2.md)接口方式调用UpsampleNearest3d算子。 |
-| aclnn接口  | [test_aclnn_upsample_nearest2d_v2](examples/test_aclnn_upsample_nearest2d_v2.cpp) | 通过[aclnnUpsampleNearest2dV2](docs/aclnnUpsampleNearest2dV2.md)接口方式调用UpsampleNearest3d算子。 |
-| aclnn接口  | [test_aclnn_upsample_nearest3d](examples/test_aclnn_upsample_nearest3d.cpp) | 通过[aclnnUpsampleNearest3d](docs/aclnnUpsampleNearest3d.md)接口方式调用UpsampleNearest3d算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/upsample_nearest3d_proto.h)构图方式调用UpsampleNearest3d算子。         |
+| aclnn API  | [test_aclnn_upsample_nearest1d_v2](examples/test_aclnn_upsample_nearest1d_v2.cpp) | 通过[aclnnUpsampleNearest1dV2](docs/aclnnUpsampleNearest1dV2.md)接口方式调用UpsampleNearest3d算子。 |
+| aclnn API  | [test_aclnn_upsample_nearest2d_v2](examples/test_aclnn_upsample_nearest2d_v2.cpp) | 通过[aclnnUpsampleNearest2dV2](docs/aclnnUpsampleNearest2dV2.md)接口方式调用UpsampleNearest3d算子。 |
+| aclnn API  | [test_aclnn_upsample_nearest3d](examples/test_aclnn_upsample_nearest3d.cpp) | 通过[aclnnUpsampleNearest3d](docs/aclnnUpsampleNearest3d.md)接口方式调用UpsampleNearest3d算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/upsample_nearest3d_proto.h)构图方式调用UpsampleNearest3d算子。         |
