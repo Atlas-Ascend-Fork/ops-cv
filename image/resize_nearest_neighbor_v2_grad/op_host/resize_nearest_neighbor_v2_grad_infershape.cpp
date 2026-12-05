@@ -70,13 +70,15 @@ static bool GetSizeFor2D(const gert::InferShapeContext* context, const gert::Ten
         case ge::DT_INT32: {
             // 首错已由 GetSizeValueFor2D 以正式码上报，此处仅记录日志并透传
             OP_CHECK_IF(!GetSizeValueFor2D<int32_t>(context, size_tensor, out_size),
-                        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Get size const for int32 failed!"),
+                        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Get size const (int32) failed, size shape=%s.",
+                                               Ops::Base::ToString(size_tensor->GetStorageShape()).c_str()),
                         return false);
             break;
         }
         case ge::DT_INT64: {
             OP_CHECK_IF(!GetSizeValueFor2D<int64_t>(context, size_tensor, out_size),
-                        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Get size const for int64 failed!"),
+                        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Get size const (int64) failed, size shape=%s.",
+                                               Ops::Base::ToString(size_tensor->GetStorageShape()).c_str()),
                         return false);
             break;
         }
@@ -146,10 +148,12 @@ static ge::graphStatus InferShape4Resize2DWithConstSize(gert::InferShapeContext*
                 return ge::GRAPH_FAILED);
 
     OutInfo out_size;
-    OP_LOGD(context->GetNodeName(), "begin to get size from input %ld.", IN_SIZE);
+    OP_LOGD(context->GetNodeName(), "begin to get size from input %zu.", IN_SIZE);
     // 首错已由 GetSizeFor2D 以正式码上报，此处仅记录日志并透传
     OP_CHECK_IF(!GetSizeFor2D(context, size_tensor, out_size),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Get size const failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Get size const failed, size dtype=%s.",
+                                       Ops::Base::ToString(size_tensor->GetDataType()).c_str()),
+                return ge::GRAPH_FAILED);
 
     auto x_runtime_desc = context->GetInputDesc(IN_X);
     OP_CHECK_IF(
@@ -158,7 +162,9 @@ static ge::graphStatus InferShape4Resize2DWithConstSize(gert::InferShapeContext*
         return ge::GRAPH_FAILED);
     ge::Format input_format = x_runtime_desc->GetOriginFormat();
     OP_CHECK_IF(!ResizeInfershapeFor2D(context, x_shape, input_format, out_size, y_shape),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Do ResizeInfershape failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Do ResizeInfershape failed, input format=%s.",
+                                       Ops::Base::ToString(input_format).c_str()),
+                return ge::GRAPH_FAILED);
 
     OP_LOGD(context->GetNodeName(), "Do InferShape4Resize2DWithConstSize success");
 

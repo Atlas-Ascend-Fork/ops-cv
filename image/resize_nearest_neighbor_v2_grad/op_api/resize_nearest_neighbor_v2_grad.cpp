@@ -52,10 +52,11 @@ static const aclTensor* ResizeNearestNeighborV2GradAICORE(const aclTensor* grads
                                           OP_ATTR(alignCorners, halfPixelCenters, scales));
     }
     // launcher 聚合失败的首错由下层（Tiling/kernel 选择/资源）产生，本层仅记录日志并透传，返回值保持不变
-    OP_CHECK(ret == ACLNN_SUCCESS,
-             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
-                                    "ResizeNearestNeighborV2GradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed."),
-             return nullptr);
+    OP_CHECK(
+        ret == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "ResizeNearestNeighborV2GradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed, ret=%d.", ret),
+        return nullptr);
     return out;
 }
 

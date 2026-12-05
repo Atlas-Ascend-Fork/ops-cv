@@ -655,20 +655,30 @@ void ResizeNearestNeighborV2GradTiling::PrintTilingData()
 ge::graphStatus ResizeNearestNeighborV2GradTiling::Init(const ResizeNearestNeighborV2GradCompileInfo* compileInfo)
 {
     OP_LOGD(context_->GetNodeName(), "Enter ResizeNearestNeighborV2GradTiling init.");
-    // 各子步骤的首错已在根因层以正式码上报，本层仅记录日志并透传
-    OP_CHECK_IF((GetPlatformInfo(compileInfo) != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetPlatformInfo failed."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckInOutShape() != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInOutShape failed."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckInOutDtypeFormat() != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInOutDtypeFormat failed."),
+    // 各子步骤的首错已在根因层以正式码上报，本层记录子步骤与返回码并透传
+    ge::graphStatus status = GetPlatformInfo(compileInfo);
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetPlatformInfo failed, status=%u.", status),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckInputSizeParams() != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputSizeParams failed."),
+    status = CheckInOutShape();
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInOutShape failed, status=%u.", status),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckAttrsParams() != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckAttrsParams failed."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(SetDims() != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Failed to SetDims!"),
+    status = CheckInOutDtypeFormat();
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInOutDtypeFormat failed, status=%u.", status),
+                return ge::GRAPH_FAILED);
+    status = CheckInputSizeParams();
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputSizeParams failed, status=%u.", status),
+                return ge::GRAPH_FAILED);
+    status = CheckAttrsParams();
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckAttrsParams failed, status=%u.", status),
+                return ge::GRAPH_FAILED);
+    status = SetDims();
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "SetDims failed, status=%u.", status),
                 return ge::GRAPH_FAILED);
     (void)SetScales(IsMatchSimtDetermine());
 
@@ -714,13 +724,17 @@ ge::graphStatus ResizeNearestNeighborV2GradTilingForAscendC(gert::TilingContext*
     OP_LOGD(context->GetNodeName(), "Start ResizeNearestNeighborV2GradTilingForAscendC.");
     ResizeNearestNeighborV2GradTiling tilingObject(context);
 
-    if (tilingObject.Init(compileInfo) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ResizeNearestNeighborV2GradTilingForAscendC init failed.");
+    ge::graphStatus status = tilingObject.Init(compileInfo);
+    if (status != ge::GRAPH_SUCCESS) {
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "ResizeNearestNeighborV2GradTilingForAscendC init failed, status=%u.", status);
         return ge::GRAPH_FAILED;
     }
 
-    if (tilingObject.RunResizeNearestNeighborV2GradTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ResizeNearestNeighborV2GradTilingForAscendC do tiling failed.");
+    status = tilingObject.RunResizeNearestNeighborV2GradTiling();
+    if (status != ge::GRAPH_SUCCESS) {
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "ResizeNearestNeighborV2GradTilingForAscendC do tiling failed, status=%u.", status);
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

@@ -127,7 +127,9 @@ bool ResizeTilingWithInitData(gert::TilingContext* context, const size_t input_i
     auto xFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(xTensorPtr->GetStorageFormat()));
     // 首错已由 CheckShapeValid 以正式码上报，此处仅记录日志并透传
     OP_CHECK_IF(!CheckShapeValid(context, xShape, yShape, xFormat),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Shape is Invalid."), return false);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Shape is Invalid, grads shape=%s, y shape=%s.",
+                                       Ops::Base::ToString(xShape).c_str(), Ops::Base::ToString(yShape).c_str()),
+                return false);
 
     // set ResizeClassRunParams with runtime info
     run_info.input_dtype = xTensorPtr->GetDataType();
@@ -158,7 +160,9 @@ ge::graphStatus Tiling4ResizeNearestNeighborV2Grad(gert::TilingContext* context)
     ResizeClassRunParams runInfo;
     // 首错已由 ResizeTilingWithInitData 以正式码上报，此处仅记录日志并透传
     OP_CHECK_IF(!ResizeTilingWithInitData(context, inputGradsIdx, outputYIdx, runInfo),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "do ResizeTilingWithInitData failed!"),
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "do ResizeTilingWithInitData failed, input_idx=%zu, output_idx=%zu.",
+                                       inputGradsIdx, outputYIdx),
                 return ge::GRAPH_FAILED);
 
     // get tiling data ptr
