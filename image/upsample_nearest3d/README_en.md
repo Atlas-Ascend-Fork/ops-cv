@@ -79,10 +79,24 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
     <tr>
-      <td>scales</td>
+      <td>scale_d</td>
       <td>Optional attr</td>
-      <td><ul><li>Specifies the scaling array along each dimension. It contains three elements: scale_depth, scale_height, and scale_width.</li><li>Either output_size or scales must be provided (exactly one of them non-empty) in the graph mode path.</li><li>The default value is empty.</li></ul></td>
-      <td>LISTFLOAT</td>
+      <td><ul><li>Specifies the depth-dimension multiplier of output out, corresponding to `scales_depth` in the formula.</li><li>The default value is 0.0.</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scale_h</td>
+      <td>Optional attr</td>
+      <td><ul><li>Specifies the height-dimension multiplier of output out, corresponding to `scales_height` in the formula.</li><li>The default value is 0.0.</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scale_w</td>
+      <td>Optional attr</td>
+      <td><ul><li>Specifies the width-dimension multiplier of output out, corresponding to `scales_width` in the formula.</li><li>The default value is 0.0.</li></ul></td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>

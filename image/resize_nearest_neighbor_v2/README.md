@@ -97,7 +97,7 @@
 - `align_corners`与`half_pixel_centers`不支持同时为true：该组合无对应的TensorFlow ResizeNearestNeighbor语义，Tiling阶段会拒绝并返回失败。合法组合为(false, false)、(false, true)、(true, false)。
 - `size`必须为1维且恰含2个INT32元素（分别为输出的高、宽）。该输入为值依赖（ValueDepend）输入：当`size`为常量时参与InferShape推导输出尺寸。
 - 输入`x`与输出`y`均不支持空Tensor：任一元素个数为0时Tiling阶段返回失败（报错信息为`Input x and output y do not support empty tensors`）。
-- `scales`仅支持默认值{0.0f, 0.0f}，非默认取值不受支持。
+- `scales`仅支持默认值{0.0f, 0.0f}。
 - 输出`y`的N轴、C轴必须与输入`x`保持一致，数据类型和数据格式也须与`x`一致。
 - 动态Shape场景下输入Shape支持动态标记，InferShape按如下规则传播：
   - `size`为非常量（取值未知）时，输出`y`的H、W维度推导为-1（未知维度），N、C维度仍沿用`x`的对应取值。

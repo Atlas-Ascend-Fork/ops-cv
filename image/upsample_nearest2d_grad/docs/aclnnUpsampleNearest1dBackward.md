@@ -132,7 +132,7 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
       <td>scales(double)</td>
       <td>输入</td>
       <td>表示输出`out`的L维度乘数，对应公式中的'scales'。</td>
-      <td>-</td>
+      <td>scales取值不支持NaN和Inf。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -216,8 +216,9 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
     </tr>
     <tr><td>gradOut在L维度上的size与outputSize[0]不同。</td>
     </tr>
-    <tr><td>gradOut和out的N/C轴的维度大小不相等。
-      </td>
+    <tr><td>gradOut和out的N/C轴的维度大小不相等。</td>
+    </tr>
+    <tr><td>scales的取值为NaN或者Inf。</td>
     </tr>
   </tbody></table>
 

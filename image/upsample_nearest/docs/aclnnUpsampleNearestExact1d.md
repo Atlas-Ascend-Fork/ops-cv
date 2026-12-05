@@ -188,15 +188,24 @@ aclnnStatus aclnnUpsampleNearestExact1d(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>self、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>self和out的数据类型不一致。</td>
     </tr>
     <tr>
-      <td>self的shape不是3维。</td>
+      <td>self或者out的shape不是3维。</td>
+    </tr>
+    <tr>
+      <td>self或者out的shape任一维小于等于0。</td>
+    </tr>
+    <tr>
+      <td>out的L维与outputSize不一致。</td>
+    </tr>
+    <tr>
+      <td>outputSize的size不等于1。</td>
     </tr>
   </tbody></table>
 

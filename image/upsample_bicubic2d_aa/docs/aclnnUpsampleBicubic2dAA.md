@@ -176,7 +176,7 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
       <td>out(aclTensor*)</td>
       <td>输出</td>
       <td>表示采样后的输出张量，对应公式中的`out`。</td>
-      <td><ul><li>支持N轴为0的空Tensor，此时第一段接口返回成功、workspaceSize为0且不执行计算。</li><li>数据类型与入参`x`保持一致。</li><li>N轴与入参`x`保持一致，H轴、W轴与`outputSize`保持一致。</li><li>数据格式需与入参`x`保持一致。</li></ul></td>
+      <td><ul><li>支持N轴为0的空Tensor，此时第一段接口返回成功、workspaceSize为0且不执行计算。</li><li>数据类型与入参`x`保持一致。</li><li>N轴和C轴与入参`x`保持一致，H轴、W轴与`outputSize`保持一致。</li><li>数据格式需与入参`x`保持一致。</li></ul></td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>NCHW、ND</td>
       <td>4</td>
@@ -233,8 +233,8 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
       <td>传入的workspaceSize或executor是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -254,6 +254,9 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
     </tr>
     <tr>
       <td>x的C轴取值不大于0。</td>
+    </tr>
+    <tr>
+      <td>x和out的N轴或C轴不一致。</td>
     </tr>
     <tr>
       <td>out的H轴或W轴与outputSize不一致。</td>

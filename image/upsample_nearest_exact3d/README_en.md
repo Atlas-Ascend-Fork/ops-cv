@@ -80,7 +80,7 @@ English | [简体中文](./README.md)
       <td>Input</td>
       <td>Represents the input tensor for upsampling, corresponding to `self` in the formula.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>NCDHW</td>
+      <td>ND</td>
     </tr>
     <tr>
       <td>output_size</td>
@@ -101,7 +101,7 @@ English | [简体中文](./README.md)
       <td>Output</td>
       <td>Represents the output tensor after sampling, corresponding to `out` in the formula description. The data type and data format must be the same as the data type and data format of the input parameter `self`. The shape depends on the input x and output_size/scales.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>NCDHW</td>
+      <td>ND</td>
     </tr>
   </tbody></table>
 

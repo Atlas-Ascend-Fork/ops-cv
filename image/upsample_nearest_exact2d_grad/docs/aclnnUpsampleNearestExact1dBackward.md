@@ -35,7 +35,10 @@
   其中：
 
   $$
-  scalesL = outputSize[0]/inputSize[2]
+  scalesL =\begin{cases}
+  scales & scales>0\\
+  outputSize[0]/inputSize[2] & Otherwise\\
+  \end{cases}
   $$
 
   $$
@@ -192,8 +195,8 @@ aclnnStatus aclnnUpsampleNearestExact1dBackward(
       <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>gradOutput或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -207,6 +210,18 @@ aclnnStatus aclnnUpsampleNearestExact1dBackward(
     </tr>
     <tr>
       <td>inputSize的L轴取值小于1。</td>
+    </tr>
+    <tr>
+      <td>inputSize的size不为3。</td>
+    </tr>
+    <tr>
+      <td>outputSize的size不为1。</td>
+    </tr>
+    <tr>
+      <td>out和gradOutput的N轴或者C轴不一致。</td>
+    </tr>
+    <tr>
+      <td>out或gradOutput的shape不为3维。</td>
     </tr>
     <tr>
       <td>scales的取值小于0。</td>

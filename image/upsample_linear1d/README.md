@@ -81,7 +81,7 @@
     <tr>
       <td>size</td>
       <td>输入</td>
-      <td>指定输出空间大小，对应公式中的`outputSize`。size为1，且取值大于0。表示指定`y`在H和W维度上的空间大小。</td>
+      <td>指定输出空间大小，对应公式中的`outputSize`。size为1，且取值大于0。表示指定`y`在L维度上的空间大小。</td>
       <td>INT32</td>
       <td>-</td>
     </tr>

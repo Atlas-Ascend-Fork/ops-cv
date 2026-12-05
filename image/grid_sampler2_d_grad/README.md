@@ -260,7 +260,7 @@
       <td>输入</td>
       <td>表示反向传播过程中上一层的输出梯度，对应公式描述中的`grad`。</td>
       <td>FLOAT16、FLOAT32、DOUBLE、BFLOAT16</td>
-      <td>NHWC</td>
+      <td>ND</td>
     </tr>
     <tr>
       <td>x</td>
@@ -278,21 +278,21 @@
     </tr>
     <tr>
       <td>interpolation_mode</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td><ul><li>表示插值模式，对应公式描述中的`interpolation_mode`。支持"bilinear"（双线性插值）、"nearest"（最邻近插值）、"bicubic"（双三次插值）。</li><li>默认值为"bilinear"。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>padding_mode</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td><ul><li>用于表示填充模式，对应公式描述中的`padding_mode`。支持"zeros"、"border"、"reflection"三种模式。</li><li>默认值为"zeros"。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>align_corners</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td><ul><li>表示设定特征图坐标与特征值的对应方式，对应公式描述中的`align_corners`。设定为true时，特征值位于像素中心；设定为false时，特征值位于像素的角点。</li><li>默认值为false。</li></ul></td>
       <td>BOOL</td>
       <td>-</td>

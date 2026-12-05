@@ -210,21 +210,21 @@
     </tr>
     <tr>
       <td>interpolation_mode</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td><ul><li>表示插值模式，对应公式描述中的`interpolation_mode`。支持bilinear（0：双线性插值）和nearest（1：最邻近插值）。</li><li>默认值为"bilinear"。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>padding_mode</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td><ul><li>用于表示填充模式，对应公式描述中的`padding_mode`。支持0（'zeros'）、1（'border'）、2（'reflection'）三种模式。</li><li>默认值为"zeros"。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>align_corners</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td><ul><li>表示设定特征图坐标与特征值的对应方式，对应公式描述中的`align_corners`。如果为true，则将极值-1和1视为参考输入的角像素点的中心点；如果为false，则视为参考输入的角像素点的角点。</li><li>默认值为false。</li></ul></td>
       <td>BOOL</td>
       <td>-</td>
