@@ -119,8 +119,8 @@
       <td>grad_output</td>
       <td>输入</td>
       <td>表示反向计算的梯度Tensor，对应公式中的`gradOutput`。</td>
-      <td>FLOAT32、FLOAT16、DOUBLE</td>
-      <td>NCDHW</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
+      <td>ND</td>
     </tr>
     <tr>
       <td>input_size</td>
@@ -168,8 +168,8 @@
       <td>grad_input</td>
       <td>输出</td>
       <td>表示反向计算的输出张量，对应公式中的`gradInput`。数据类型和数据格式与入参`grad_output`的数据类型和数据格式保持一致；shape由`input_size`指定。</td>
-      <td>FLOAT32、FLOAT16、DOUBLE</td>
-      <td>NCDHW</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
+      <td>ND</td>
     </tr>
   </tbody></table>
 

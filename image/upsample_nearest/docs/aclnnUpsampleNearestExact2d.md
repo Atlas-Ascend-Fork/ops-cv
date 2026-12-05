@@ -115,7 +115,7 @@ aclnnStatus aclnnUpsampleNearestExact2d(
       <td>outputSize(aclIntArray*)</td>
       <td>输入</td>
       <td>表示指定`out`在H和W维度上的空间大小，对应公式中的`outputSize`。</td>
-      <td>size为2。</td>
+      <td>size为2，且取值均大于零。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -211,15 +211,24 @@ aclnnStatus aclnnUpsampleNearestExact2d(
       <td>传入的self、outputSize、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>self的数据类型不在支持的范围内或self与out数据类型不同。</td>
     </tr>
     <tr>
-      <td>self的shape不是4维。</td>
+      <td>self或者out的shape不是4维。</td>
+    </tr>
+    <tr>
+      <td>outputSize的size不等于2。</td>
+    </tr>
+    <tr>
+      <td>out的H轴或W轴与outputSize不一致。</td>
     </tr>
     <tr>
       <td>self和out的N/C轴的维度大小不相等。</td>
+    </tr>
+    <tr>
+      <td>outputSize的任一取值不大于0。</td>
     </tr>
     <tr>
       <td>self和out的数据格式不在支持的范围之内。</td>

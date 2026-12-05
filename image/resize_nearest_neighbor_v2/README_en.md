@@ -99,7 +99,7 @@ English | [简体中文](./README.md)
 - `align_corners` and `half_pixel_centers` cannot both be true: this combination has no corresponding TensorFlow ResizeNearestNeighbor semantics and is rejected in the Tiling phase. The valid combinations are (false, false), (false, true), and (true, false).
 - `size` must be a 1D tensor containing exactly 2 INT32 elements (the output height and width respectively). This input is a value-dependent input: when `size` is a constant, it participates in InferShape to derive the output size.
 - Neither the input `x` nor the output `y` supports empty tensors: when either has zero elements, the Tiling phase returns a failure (the error message is `Input x and output y do not support empty tensors`).
-- `scales` only supports the default value {0.0f, 0.0f}; non-default values are not supported.
+- `scales` only supports the default value {0.0f, 0.0f}.
 - The N and C axes of the output `y` must be consistent with the input `x`, and the data type and data format must also be consistent with `x`.
 - In dynamic shape scenarios, the input shape supports dynamic marking. InferShape propagates as follows:
   - When `size` is a non-constant (its value is unknown), the H and W dimensions of the output `y` are derived as -1 (unknown dimension), while the N and C dimensions still follow the corresponding values of `x`.

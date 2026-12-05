@@ -238,7 +238,7 @@ aclnnStatus aclnnUpsampleNearestExact3d(
       <td>outputSize的size不等于3。</td>
     </tr>
     <tr>
-      <td>self在C、D、H、W维度上的size不大于0。</td>
+      <td>self在N、C、D、H、W维度上的size不大于0。</td>
     </tr>
     <tr>
       <td>outputSize的某个元素值不大于0。</td>

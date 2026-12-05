@@ -90,8 +90,8 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>表示进行上采样的输入数据，对应公式中的`self`。</td>
-      <td><ul><li>仅支持N维为0的空Tensor；其余维度为0时不支持空Tensor。</li>
-      <li>输入维度必须是3维。self的所有维度取值均小于等于(2^31-1)，当数据类型为DOUBLE、UINT8时，self的L维取值必须同时小于等于(2^24)。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li>
+      <li>输入维度必须是3维。self的所有维度取值均小于等于(2^31-1)，当数据类型为DOUBLE、UINT8时，self的L维取值必须同时小于等于(2^24)。</li><li>shape的C维和L维的取值大于0。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、UINT8</td>
       <td>NCL</td>
       <td>3</td>
@@ -181,9 +181,9 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
-      <td>self、out的数据类型不在支持的范围之内。</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
+      <td>self、out的数据类型、数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>self、out的数据类型、数据格式不一致。</td>
@@ -191,6 +191,15 @@ aclnnStatus aclnnUpsampleNearest1dV2(
     <tr><td>self的shape不是3维。</td>
     </tr>
     <tr><td>outputSize的取值为0。</td>
+    </tr>
+    <tr>
+      <td>out的L维与outputSize不一致。</td>
+    </tr>
+    <tr>
+      <td>outputSize的size不等于1。</td>
+    </tr>
+    <tr>
+      <td>self的C维或者L维的取值小于等于0。</td>
     </tr>
   </tbody></table>
 

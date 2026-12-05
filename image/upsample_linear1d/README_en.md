@@ -83,7 +83,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>size</td>
       <td>Input</td>
-      <td>Specifies the output spatial size, corresponding to `outputSize` in the formula. The size is 1, and the value is greater than 0. It indicates the spatial size of `y` in the H and W dimensions.</td>
+      <td>Specifies the output spatial size, corresponding to `outputSize` in the formula. The size is 1, and the value is greater than 0. It indicates the spatial size of `y` in the L dimension.</td>
       <td>INT32</td>
       <td>-</td>
     </tr>

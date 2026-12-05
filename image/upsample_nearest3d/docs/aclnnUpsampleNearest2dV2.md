@@ -217,6 +217,15 @@ aclnnStatus aclnnUpsampleNearest2dV2(
       <td>self的shape不是4维。</td>
     </tr>
     <tr>
+      <td>outputSize的size不等于2。</td>
+    </tr>
+    <tr>
+      <td>out的H轴或W轴与outputSize不一致。</td>
+    </tr>
+    <tr>
+      <td>out的N轴、C轴与入参self保持不一致。</td>
+    </tr>
+    <tr>
       <td>outputSize中存在值为0的元素。</td>
     </tr>
     <tr>

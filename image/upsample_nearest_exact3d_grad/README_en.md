@@ -94,7 +94,7 @@ English | [简体中文](./README.md)
       <td>Input</td>
       <td>Represents the gradient tensor for the backward computation, corresponding to the input `gradOutput` in the formula.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>NCDHW</td>
+      <td>ND</td>
     </tr>
     <tr>
       <td>input_size</td>
@@ -122,7 +122,7 @@ English | [简体中文](./README.md)
       <td>Output</td>
       <td>Represents the output tensor of the backward computation, corresponding to `gradInput` in the formula. The data type and data format are the same as the data type and data format of the input parameter `grad_output`. The shape depends on the input `input_size`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>NCDHW</td>
+      <td>ND</td>
     </tr>
   </tbody></table>
 

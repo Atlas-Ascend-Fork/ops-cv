@@ -262,7 +262,7 @@ English | [简体中文](./README.md)
       <td>Input</td>
       <td>Output gradient of the upper layer in the backpropagation process. It corresponds to `grad` in the formula description.</td>
       <td>FLOAT16, FLOAT32, DOUBLE, BFLOAT16</td>
-      <td>NHWC</td>
+      <td>ND</td>
     </tr>
     <tr>
       <td>x</td>
@@ -280,21 +280,21 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>interpolation_mode</td>
-      <td>Optional attr</td>
+      <td>Attr</td>
       <td><ul><li>Specifies the interpolation mode. It corresponds to `interpolation_mode` in the formula description. "bilinear" (bilinear interpolation), "nearest" (nearest-neighbor interpolation), and "bicubic" (bicubic interpolation) are supported.</li><li>The default value is "bilinear".</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>padding_mode</td>
-      <td>Optional attr</td>
+      <td>Attr</td>
       <td><ul><li>Specifies the padding mode. It corresponds to `padding_mode` in the formula description. Three modes are supported: "zeros", "border", and "reflection".</li><li>The default value is "zeros".</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>align_corners</td>
-      <td>Optional attr</td>
+      <td>Attr</td>
       <td><ul><li>Specifies the mapping between feature map coordinates and feature values. It corresponds to `align_corners` in the formula description. When this parameter is set to true, the feature values are located at the pixel centers. When this parameter is set to false, the feature values are located at the pixel corners.</li><li>The default value is false.</li></ul></td>
       <td>BOOL</td>
       <td>-</td>

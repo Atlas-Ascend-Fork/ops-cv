@@ -132,7 +132,7 @@ aclnnStatus aclnnUpsampleNearestExact2dBackward(
       <td>inputSize(aclIntArray*)</td>
       <td>输入</td>
       <td>表示输出`out`分别在N、C、H和W维度上的空间大小。</td>
-      <td>size为4，且各元素均大于零。</td>
+      <td>size为4，前两个元素均大于等于零，后两个元素均大于零。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -225,6 +225,18 @@ aclnnStatus aclnnUpsampleNearestExact2dBackward(
     </tr>
     <tr>
       <td>gradOutput的shape不是4维。</td>
+    </tr>
+    <tr>
+      <td>out和gradOutput的N轴或者C轴不一致。</td>
+    </tr>
+    <tr>
+      <td>inputSize的size不为4。</td>
+    </tr>
+    <tr>
+      <td>outputSize的size不为2。</td>
+    </tr>
+    <tr>
+      <td>inputSize的N维或C维取值小于0。</td>
     </tr>
     <tr>
       <td>inputSize的H维或W维取值小于1。</td>

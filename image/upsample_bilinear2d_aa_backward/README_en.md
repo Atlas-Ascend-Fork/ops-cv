@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function Description
 
-- Operator function: backward propagation of [UpsampleBilinear2dAA](../upsample_bilinear2d_aa/README_en.md).
+- Operator function: backward propagation of [UpsampleBilinear2dAA](../upsample_bilinear2d_aa/README_en.md). If the shape of the input tensor is (N, C, H, W), the shape of the output tensor is (N, C, inputSize[2], inputSize[3]).
 
 - Calculation formula: for a 2D interpolation point $(N, C, H, W)$, the interpolation $I(N, C, H, W)$ can be expressed as:
 

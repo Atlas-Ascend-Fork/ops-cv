@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：[aclnnUpsampleBilinear2dAA](../../upsample_bilinear2d_aa/docs/aclnnUpsampleBilinear2dAA.md)的反向传播。
+- 接口功能：[aclnnUpsampleBilinear2dAA](../../upsample_bilinear2d_aa/docs/aclnnUpsampleBilinear2dAA.md)的反向传播。如果输入张量的shape为(N, C, H, W)，则输出张量的shape为(N, C, inputSize[2], inputSize[3])。
 - 计算公式：对于一个二维插值点$(N, C, H, W)$，插值$I(N, C, H, W)$可以表示为：
 
   $$
@@ -242,12 +242,18 @@ aclnnStatus aclnnUpsampleBilinear2dAABackward(
       <td>传入的gradOutput、outputSize、inputSize或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
+      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="12">161002</td>
       <td>gradOutput或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>gradOutput与out的数据类型不一致。</td>
+      <td>gradOutput的数据格式不在支持范围内。</td>
+    </tr>
+    <tr>
+      <td>gradOutput和out的数据类型或数据格式不一致。</td>
+    </tr>
+    <tr>
+      <td>gradOutput和out的N维或C维大小不一致。</td>
     </tr>
     <tr>
       <td>gradOutput、out的shape不是4维。</td>
@@ -274,6 +280,26 @@ aclnnStatus aclnnUpsampleBilinear2dAABackward(
       <td>out在H、W维度上的size与inputSize[2]和inputSize[3]不一致。</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="A3,910b" id10 -->
+  > 说明：
+  >
+  > 在<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>场景下，满足如下任一条件，第一段接口进行入参校验也会返回错误码161002（对应的返回码为ACLNN_ERR_PARAM_INVALID）：
+  >
+  > - gradOutput或out的shape任意一维超过2^31-1。
+  > - $N * C * outputSize\_H$ > 2^31-1
+  > - 输入数据缩小倍数大于50。即：
+  >
+  >   $$
+  >   outputSize\_H / 输出shape的高度H > 50
+  >   $$
+  >
+  >   或者
+  >
+  >   $$
+  >   outputSize\_W / 输出shape的宽度W > 50
+  >   $$
+  <!-- end id10 -->
 
 ## aclnnUpsampleBilinear2dAABackward
 

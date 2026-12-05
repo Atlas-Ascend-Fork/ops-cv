@@ -212,21 +212,21 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>interpolation_mode</td>
-      <td>Optional attr</td>
+      <td>Attr</td>
       <td><ul><li>Specifies the interpolation mode. It corresponds to `interpolation_mode` in the formula description. bilinear (0: bilinear interpolation) and nearest (1: nearest-neighbor interpolation) are supported.</li><li>The default value is "bilinear".</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>padding_mode</td>
-      <td>Optional attr</td>
+      <td>Attr</td>
       <td><ul><li>Specifies the padding mode. It corresponds to `padding_mode` in the formula description. Three modes are supported: 0 ('zeros'), 1 ('border'), and 2 ('reflection').</li><li>The default value is "zeros".</li></ul></td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>align_corners</td>
-      <td>Optional attr</td>
+      <td>Attr</td>
       <td><ul><li>Specifies the mapping between feature map coordinates and feature values. It corresponds to `align_corners` in the formula description. If the value is true, the extreme values -1 and 1 are regarded as the centers of the corner pixels of the reference input. If the value is false, they are regarded as the corners of the corner pixels of the reference input.</li><li>The default value is false.</li></ul></td>
       <td>BOOL</td>
       <td>-</td>

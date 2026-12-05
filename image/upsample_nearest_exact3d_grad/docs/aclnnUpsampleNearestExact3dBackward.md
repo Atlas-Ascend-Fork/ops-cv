@@ -134,7 +134,7 @@ aclnnStatus aclnnUpsampleNearestExact3dBackward(
       <td>gradOut(aclTensor*)</td>
       <td>输入</td>
       <td>表示反向计算的梯度Tensor，对应公式中的`gradOut`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>`gradOut`的所有维度取值均小于等于(2^31-1)。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>`gradOut`的所有维度取值均小于等于(2^31-1)。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCDHW、NDHWC</td>
       <td>5</td>
@@ -194,7 +194,7 @@ aclnnStatus aclnnUpsampleNearestExact3dBackward(
       <td>gradInput(aclTensor*)</td>
       <td>输出</td>
       <td>表示反向计算的输出张量，对应公式中的输出`gradInput`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型、数据格式、shape与入参`gradOut`保持一致。</li><li>gradInput的所有维度取值均小于等于(2^31-1)。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型、数据格式、shape与入参`gradOut`保持一致。</li><li>gradInput的所有维度取值均小于等于(2^31-1)。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCDHW、NDHWC</td>
       <td>5</td>
@@ -248,8 +248,8 @@ aclnnStatus aclnnUpsampleNearestExact3dBackward(
       <td>传入的gradOut、outputSize、inputSize或gradInput是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="11">161002</td>
+      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="12">161002</td>
       <td>gradOut的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
@@ -266,6 +266,9 @@ aclnnStatus aclnnUpsampleNearestExact3dBackward(
     </tr>
     <tr>
       <td>inputSize的size不等于5。</td>
+    </tr>
+    <tr>
+      <td>inputSize的某个元素值不大于0。</td>
     </tr>
     <tr>
       <td>gradOut与inputSize在N、C维度上的size不同。</td>

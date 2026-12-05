@@ -133,7 +133,7 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
       <td>gradOut(aclTensor*)</td>
       <td>输入</td>
       <td>表示反向计算的梯度Tensor，对应公式中的`gradOut`。</td>
-      <td>不支持空Tensor。</td>
+      <td>支持空Tensor。</td>
       <td>FLOAT32、FLOAT16、DOUBLE、BFLOAT16</td>
       <td>NCDHW、NDHWC</td>
       <td>5</td>
@@ -153,7 +153,7 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
       <td>inputSize(aclIntArray*)</td>
       <td>输入</td>
       <td>表示输出`gradInput`的空间大小。</td>
-      <td><ul><li>size为5，且最后两个元素均大于零。</li><li>当输入`gradOut`的数据格式为NCDHW时，表示输出`gradInput`分别在N、C、D、H和W维度上的空间大小；当输入`gradOut`的数据格式为NDHWC时，表示输出`gradInput`分别在N、D、H、W和C维度上的空间大小。</li></ul></td>
+      <td><ul><li>size为5，且最后三个元素均大于零。</li><li>当输入`gradOut`的数据格式为NCDHW时，表示输出`gradInput`分别在N、C、D、H和W维度上的空间大小；当输入`gradOut`的数据格式为NDHWC时，表示输出`gradInput`分别在N、D、H、W和C维度上的空间大小。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -323,6 +323,20 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 输入数据缩放场景放大倍数必须小于等于50，即：
+
+  $$
+  inputSize\_D/outputSize\_D <= 50
+  $$
+
+  $$
+  inputSize\_H/outputSize\_H <= 50
+  $$
+
+  $$
+  inputSize\_W/outputSize\_W <=50
+  $$
 
 - 参数`gradOut`、`gradInput`的shape约束：
   - 每个维度的取值小于等于2^20。

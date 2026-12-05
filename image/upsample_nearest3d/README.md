@@ -71,16 +71,30 @@
     </tr>
     <tr>
       <td>output_size</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>指定输出空间大小，对应公式中的`outputSize`。size为3，各元素均大于零。表示输出`y`在D、H和W维度上的空间大小。</td>
       <td>LISTINT</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>scales</td>
+      <td>scale_d</td>
       <td>可选属性</td>
-      <td><ul><li>指定沿每个维度的缩放数组，包含3个元素：scale_depth, scale_height, scale_width。</li><li>与output_size必须且只能提供一个非空（图模式路径）。</li><li>默认为空。</li></ul></td>
-      <td>LISTFLOAT</td>
+      <td><ul><li>指定输出y的depth维度乘数，对应公式中的`scales_depth`。</li><li>默认为0.0。</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scale_h</td>
+      <td>可选属性</td>
+      <td><ul><li>指定输出y的height维度乘数，对应公式中的`scales_height`。</li><li>默认为0.0。</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scale_w</td>
+      <td>可选属性</td>
+      <td><ul><li>指定输出y的width维度乘数，对应公式中的`scales_width`。</li><li>默认为0.0。</li></ul></td>
+      <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>

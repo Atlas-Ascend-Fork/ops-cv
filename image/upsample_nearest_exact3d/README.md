@@ -78,7 +78,7 @@
       <td>输入</td>
       <td>表示进行上采样的输入张量，对应公式中的`self`。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>NCDHW</td>
+      <td>ND</td>
     </tr>
     <tr>
       <td>output_size</td>
@@ -113,7 +113,7 @@
       <td>输出</td>
       <td>表示采样后的输出张量，对应公式描述中的`out`。数据类型和数据格式需与入参`self`的数据类型和数据格式保持一致，shape由输入x的N/C维和output_size决定；scale_d、scale_h和scale_w仅影响采样坐标。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>NCDHW</td>
+      <td>ND</td>
     </tr>
   </tbody></table>
 

@@ -228,9 +228,18 @@ aclnnStatus aclnnUpsampleBilinear2dAA(
       <td>传入的input、outputSize或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="11">161002</td>
       <td>input或out的数据类型不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>input的数据格式不在支持范围内。</td>
+    </tr>
+    <tr>
+      <td>input或out的shape的任一维度值小于等于0。</td>
+    </tr>
+    <tr>
+      <td>input和out的N维或者C维大小不一致。</td>
     </tr>
     <tr>
       <td>input和out的数据类型不一致。</td>
@@ -246,6 +255,9 @@ aclnnStatus aclnnUpsampleBilinear2dAA(
     </tr>
     <tr>
       <td>outputSize的取值小于等于0。</td>
+    </tr>
+    <tr>
+      <td>outputSize的size不等于2。</td>
     </tr>
     <tr>
       <td>scalesH或scalesW的取值小于0。</td>
