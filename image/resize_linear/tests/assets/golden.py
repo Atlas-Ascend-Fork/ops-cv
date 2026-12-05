@@ -28,7 +28,7 @@ CPU 实现 (PyTorch CPU aten 原生). 详见仓外 BENCHMARK_STANDARD.md.
     布局      : NCL 原生, 无需转置
     dtype     : float64 计算 → 回原 dtype
     实证偏差  : ≤4.44e-16 (含 src=1 / dst=1 / 同尺寸 / 非整数缩放)
-    ALL_COPY  : L_out==L_in → 直返输入, 对齐 kernel schId-1(DIM_1, 忽略 scale)
+    ALL_COPY  : L_out==L_in → 直返输入, 按接口契约(README"约束说明")执行纯拷贝
 
 torch align_corners=False 恒采用 half_pixel 坐标, 与 Linear kernel
 ``isHalfPiex_ = alignCorners ? 0 : 1`` 一致, 故无需独立 half_pixel 开关。
@@ -99,8 +99,8 @@ def _fp32_index_and_lambda(li, lo, align_corners, scale):
 def _linear_forward(x, lo, align_corners, scale):
     """1D 线性插值参考: fp32 权重(与 kernel 同精度) + float64 累加。"""
     li = int(x.shape[2])
-    # kernel ComputeKey schId-1(DIM_1): L_out==L_in 时无条件纯搬运,
-    # 忽略 scale / align_corners(resize_linear_tiling_arch35.cpp:73-74)。
+    # 接口契约(README"约束说明"): 当输出L与输入L相同时, 算子执行纯拷贝,
+    # align_corners 与 scale 不参与计算 —— 参考按文档契约返回恒等, 不复刻实现细节。
     if int(lo) == li:
         return np.ascontiguousarray(x, dtype=np.float64)
     i0, lam = _fp32_index_and_lambda(

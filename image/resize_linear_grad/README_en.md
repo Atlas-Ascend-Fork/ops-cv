@@ -65,16 +65,32 @@ English | [简体中文](./README.md)
       <td>FLOAT16, FLOAT32, BFLOAT16</td>
       <td>ND</td>
     </tr>
+    <tr>
+      <td>align_corners</td>
+      <td>Optional attr</td>
+      <td><ul><li>bool type, same meaning as the align_corners of forward ResizeLinear, which determines the coordinate mapping mode of interpolation: when set to true, the corner pixel centers of the input and output tensors are aligned and the gradient is scattered back at the coordinate ratio of $(L_{in}-1)/(L_{out}-1)$; when set to false, the half pixel mode is used.</li><li>When the L dimension of grads is the same as that of y, the backward pass performs a pure copy and this attribute is not involved in the calculation.</li><li>The default value is false.</li></ul></td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scale</td>
+      <td>Optional attr</td>
+      <td><ul><li>The scale attribute of forward ResizeLinear (the multiplier of the output L dimension). In the backward pass, the output gradient is scattered back to the input positions by weight accordingly: when align_corners=false and scale is greater than 0, the effective scaling factor scaleL takes 1/scale for coordinate mapping; when scale is less than or equal to 0 (including the default), scaleL is calculated as $L_{in}/L_{out}$.</li><li>When the L dimension of grads is the same as that of y, the backward pass performs a pure copy and this attribute is not involved in the calculation.</li><li>The default value is 0.0.</li></ul></td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
   </tbody>
 </table>
 
 ## Constraints
 
-- None
+- grads must be a 3D tensor (in NCL layout, with shape (N, C, L_out)), original_image must be a 3D tensor (with shape (N, C, L_in)), y has the same shape as original_image, and each dimension size must be greater than 0.
+- When the L dimension of grads is the same as that of y, the backward pass performs a pure copy (grads is passed back as-is), and the align_corners and scale attributes are not involved in the calculation.
+- The scale attribute must be a finite value. When any of the preceding constraints is violated, the operator fails validation and is rejected. For detailed constraints, see the [interface document](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward_en.md).
 
 ## Invocation Description
 
 | Invocation Method | Sample Code | Description |
 | ---- | ---- |----|
-| aclnn interface  | [test_aclnn_resize_linear_grad](examples/test_aclnn_resize_linear_grad.cpp) | Call the ResizeLinearGrad operator through the [aclnnUpsampleLinear1dBackward](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward_en.md) interface. |
-| Graph mode | -  | Call the ResizeLinearGrad operator by building a graph through [operator IR](op_graph/resize_linear_grad_proto.h). |
+| aclnn API  | [test_aclnn_resize_linear_grad](examples/test_aclnn_resize_linear_grad.cpp) | Call the ResizeLinearGrad operator through the [aclnnUpsampleLinear1dBackward](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward_en.md) API. |
+| GE graph mode | -  | Call the ResizeLinearGrad operator by building a graph through [operator IR](op_graph/resize_linear_grad_proto.h). |

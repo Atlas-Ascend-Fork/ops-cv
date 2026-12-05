@@ -37,7 +37,7 @@ original_image.
      Defaults to false.
 *@li scale: An optional float. The element represents the ratio of the L axis
      subscripts of pixels in grads to the L axis subscripts of pixels in y, only takes effect when align_corners is
-     true and the value is greater than 0. Defaults to 0.0f.
+     false and the value is greater than 0. Defaults to 0.0f.
 
 *@par Third-party framework compatibility
 *Compatible with PyTorch upsample_linear1d_backward operator.

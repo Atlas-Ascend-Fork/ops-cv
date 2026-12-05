@@ -32,21 +32,21 @@
 
     $$
     scaleD =\begin{cases}
-    scalesD & scalesD>0\&scalesH>0\&scalesW>0\\
+    scalesD & scalesD>0\\
     outputSize[0] / self\_D &  Otherwise\\
     \end{cases}
     $$
 
     $$
     scaleH =\begin{cases}
-    scalesH & scalesD>0\&scalesH>0\&scalesW>0\\
+    scalesH & scalesH>0\\
     outputSize[1] / self\_H &  Otherwise\\
     \end{cases}
     $$
 
     $$
     scaleW =\begin{cases}
-    scalesW & scalesD>0\&scalesH>0\&scalesW>0\\
+    scalesW & scalesW>0\\
     outputSize[2] / self\_W &  Otherwise\\
     \end{cases}
     $$
@@ -119,7 +119,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>self(aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the input tensor for upsampling. Corresponds to `self` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>When the data format is ND, it is processed in NCDHW format by default.</li><li>All dimensions of self are less than or equal to (2^31-1).</li><li>The size of the C, D, H, W dimensions of the shape is greater than 0.</li></ul></td>
+      <td><ul><li>Empty tensors are supported only when the N dimension is 0; empty tensors with other zero dimensions are not supported.</li><li>When the data format is ND, it is processed in NCDHW format by default.</li><li>All dimensions of self are less than or equal to (2^31-1).</li><li>The size of the C, D, H, W dimensions of the shape is greater than 0.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE, UINT8</td>
       <td>NCDHW, NDHWC, ND</td>
       <td>5</td>
@@ -139,7 +139,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>scalesD(double)</td>
       <td>Input</td>
       <td>Specifies the depth-dimension multiplier of output out, corresponding to `scalesD` in the formula.</td>
-      <td>-</td>
+      <td>Takes effect when the value is greater than 0; not involved in computation when the value is less than or equal to 0.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -149,7 +149,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>scalesH(double)</td>
       <td>Input</td>
       <td>Specifies the height-dimension multiplier of output out, corresponding to `scalesH` in the formula.</td>
-      <td>-</td>
+      <td>Takes effect when the value is greater than 0; not involved in computation when the value is less than or equal to 0.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -159,7 +159,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>scalesW(double)</td>
       <td>Input</td>
       <td>Specifies the width-dimension multiplier of output out, corresponding to `scalesW` in the formula.</td>
-      <td>-</td>
+      <td>Takes effect when the value is greater than 0; not involved in computation when the value is less than or equal to 0.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -169,7 +169,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>out(aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the sampled output tensor, corresponding to the point p coordinate of `out` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The data type and data format must be the same as those of input parameter self.</li><li>The N and C axes of the shape are the same as those of input parameter self.</li></ul></td>
+      <td><ul><li>Empty tensors are supported only when the N dimension is 0; empty tensors with other zero dimensions are not supported.</li><li>The data type and data format must be the same as those of input parameter self.</li><li>The N and C axes of the shape are the same as those of input parameter self.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE, UINT8</td>
       <td>NCDHW, NDHWC, ND</td>
       <td>5</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnUpsampleNearest3d(
     <tr>
       <td>workspaceSize(uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size that needs to be allocated on the Device side.</td>
+      <td>Returns the workspace size to be applied on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -304,19 +304,23 @@ aclnnStatus aclnnUpsampleNearest3d(
 
 ## Constraints
 
-- When the values of scalesD, scalesH, and scalesW are all greater than 0, parameters self, outputSize, and scalesD must satisfy the following constraints:
+<!-- npu="A3,910b,310p" id10 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>:
+  - When the value of scalesD is greater than 0, parameters self, outputSize, and scalesD must satisfy the following constraint:
 
   $$
   outputSize\_D = floor(self\_D * scalesD)
   $$
 
+  - When the value of scalesH is greater than 0, parameters self, outputSize, and scalesH must satisfy the following constraint:
+
   $$
   outputSize\_H = floor(self\_H * scalesH)
   $$
 
+  - When the value of scalesW is greater than 0, parameters self, outputSize, and scalesW must satisfy the following constraint:
   $$
-  outputSize\_W = floor(self\_W * scalesW)
-  $$
+<!-- end id10 -->
 
 - Deterministic computation:
   - aclnnUpsampleNearest3d defaults to a deterministic implementation.
@@ -456,6 +460,7 @@ int main()
     // 6. Release aclTensor and aclScalar; modify according to the specific API definition.
     aclDestroyTensor(self);
     aclDestroyTensor(out);
+    aclDestroyIntArray(outputSize);
 
     // 7. Release device resources; modify according to the specific API definition.
     aclrtFree(selfDeviceAddr);

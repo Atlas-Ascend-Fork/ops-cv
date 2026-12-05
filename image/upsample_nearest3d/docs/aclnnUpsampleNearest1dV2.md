@@ -90,7 +90,7 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>表示进行上采样的输入数据，对应公式中的`self`。</td>
-      <td><ul><li>不支持空Tensor。</li>
+      <td><ul><li>仅支持N维为0的空Tensor；其余维度为0时不支持空Tensor。</li>
       <li>输入维度必须是3维。self的所有维度取值均小于等于(2^31-1)，当数据类型为DOUBLE、UINT8时，self的L维取值必须同时小于等于(2^24)。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、UINT8</td>
       <td>NCL</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>scaleL（float）</td>
       <td>输入</td>
       <td>表示指定空间大小的乘数，对应公式中的`scaleL`。</td>
-      <td>-</td>
+      <td>取值大于0时生效；取值小于或等于0时不参与计算。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnUpsampleNearest1dV2(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>表示进行上采样的输出结果，对应公式中的`out`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型与入参`self`的数据类型保持一致。out的所有维度取值均小于等于(2^31-1)，当数据类型为DOUBLE、UINT8时，out的L维取值必须同时小于等于(2^24)。</li></ul></td>
+      <td><ul><li>仅支持N维为0的空Tensor；其余维度为0时不支持空Tensor。</li><li>数据类型与入参`self`的数据类型保持一致。out的所有维度取值均小于等于(2^31-1)，当数据类型为DOUBLE、UINT8时，out的L维取值必须同时小于等于(2^24)。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、UINT8</td>
       <td>NCL</td>
       <td>3</td>

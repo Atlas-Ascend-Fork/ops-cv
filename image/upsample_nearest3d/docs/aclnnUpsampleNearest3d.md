@@ -32,21 +32,21 @@
 
     $$
     scaleD =\begin{cases}
-    scalesD & scalesD>0\&scalesH>0\&scalesW>0\\
+    scalesD & scalesD>0\\
     outputSize[0] / self\_D &  Otherwise\\
     \end{cases}
     $$
 
     $$
     scaleH =\begin{cases}
-    scalesH & scalesD>0\&scalesH>0\&scalesW>0\\
+    scalesH & scalesH>0\\
     outputSize[1] / self\_H &  Otherwise\\
     \end{cases}
     $$
 
     $$
     scaleW =\begin{cases}
-    scalesW & scalesD>0\&scalesH>0\&scalesW>0\\
+    scalesW & scalesW>0\\
     outputSize[2] / self\_W &  Otherwise\\
     \end{cases}
     $$
@@ -120,7 +120,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>表示进行上采样的输入张量。对应公式中的`self`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>当数据格式为ND时，默认按照NCDHW格式处理。</li><li>self的所有维度取值均小于等于(2^31-1)。</li><li>shape的C、D、H、W维的size大于0。</li></ul></td>
+      <td><ul><li>仅支持N维为0的空Tensor；其余维度为0时不支持空Tensor。</li><li>当数据格式为ND时，默认按照NCDHW格式处理。</li><li>self的所有维度取值均小于等于(2^31-1)。</li><li>shape的C、D、H、W维的size大于0。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、UINT8</td>
       <td>NCDHW、NDHWC、ND</td>
       <td>5</td>
@@ -140,7 +140,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>scalesD（double）</td>
       <td>输入</td>
       <td>指定输出out的depth维度乘数，对应公式中的`scalesD`。</td>
-      <td>-</td>
+      <td>取值大于0时生效；取值小于或等于0时不参与计算。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -150,7 +150,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>scalesH（double）</td>
       <td>输入</td>
       <td>指定输出out的height维度乘数，对应公式中的`scalesH`。</td>
-      <td>-</td>
+      <td>取值大于0时生效；取值小于或等于0时不参与计算。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -160,7 +160,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>scalesW（double）</td>
       <td>输入</td>
       <td>指定输出out的width维度乘数，对应公式中的`scalesW`。</td>
-      <td>-</td>
+      <td>取值大于0时生效；取值小于或等于0时不参与计算。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -170,7 +170,7 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>表示采样后的输出张量，对应公式中`out`的点p坐标。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型和数据格式需与入参self的数据类型和数据格式保持一致。</li><li>输入和输出shape的N、C轴必须相同。</li><li>out的所有维度取值均小于等于(2^31-1)。</li></ul></td>
+      <td><ul><li>仅支持N维为0的空Tensor；其余维度为0时不支持空Tensor。</li><li>数据类型和数据格式需与入参self的数据类型和数据格式保持一致。</li><li>输入和输出shape的N、C轴必须相同。</li><li>out的所有维度取值均小于等于(2^31-1)。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、UINT8</td>
       <td>NCDHW、NDHWC、ND</td>
       <td>5</td>
@@ -179,7 +179,7 @@ aclnnStatus aclnnUpsampleNearest3d(
     <tr>
       <td>workspaceSize（uint64_t*）</td>
       <td>输出</td>
-      <td>返回用户需要在Device侧申请的workspace大小。</td>
+      <td>返回需要在Device侧申请的workspace大小。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -306,19 +306,23 @@ aclnnStatus aclnnUpsampleNearest3d(
 
 ## 约束说明
 
-- 当输入scalesD、scalesH、scalesW的取值均大于0时，参数self、outputSize、scalesD需要满足如下约束：
+<!-- npu="A3,910b,310p" id10 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：
+  - 当输入scalesD大于0时，参数self、outputSize、scalesD需要满足如下约束：
 
-  $$
-  outputSize\_D = floor(self\_D * scalesD)
-  $$
+    $$
+    outputSize\_D = floor(self\_D * scalesD)
+    $$
 
-  $$
-  outputSize\_H = floor(self\_H * scalesH)
-  $$
+  - 当输入scalesH大于0时，参数self、outputSize、scalesH需要满足如下约束：
 
-  $$
-  outputSize\_W = floor(self\_W * scalesW)
-  $$
+    $$
+    outputSize\_H = floor(self\_H * scalesH)
+    $$
+
+  - 当输入scalesW大于0时，参数self、outputSize、scalesW需要满足如下约束：
+    $$
+<!-- end id10 -->
 
 - 确定性计算：
   - aclnnUpsampleNearest3d默认确定性实现。
@@ -458,6 +462,7 @@ int main()
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
     aclDestroyTensor(self);
     aclDestroyTensor(out);
+    aclDestroyIntArray(outputSize);
 
     // 7. 释放device资源，需要根据具体API的接口定义修改
     aclrtFree(selfDeviceAddr);

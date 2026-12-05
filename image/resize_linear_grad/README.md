@@ -63,16 +63,32 @@
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
     </tr>
+    <tr>
+      <td>align_corners</td>
+      <td>可选属性</td>
+      <td><ul><li>bool类型，与正向ResizeLinear的align_corners含义一致，决定插值坐标的映射方式：取true时输入和输出张量按角像素中心点对齐，梯度按$(L_{in}-1)/(L_{out}-1)$的坐标比例散射回传；取false时采用half pixel方式。</li><li>当grads的L维与y的L维相同时，反向执行纯拷贝，该属性不参与计算。</li><li>默认值为false。</li></ul></td>
+      <td>BOOL</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>scale</td>
+      <td>可选属性</td>
+      <td><ul><li>正向ResizeLinear的scale属性（输出L维的空间尺寸乘数），反向据此把输出梯度按权重散射回输入位置：align_corners=false且scale大于0时，有效缩放系数scaleL取1/scale参与坐标映射；scale小于或等于0（含缺省）时，scaleL按$L_{in}/L_{out}$计算。</li><li>当grads的L维与y的L维相同时，反向执行纯拷贝，该属性不参与计算。</li><li>默认值为0.0。</li></ul></td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
   </tbody>
 </table>
 
 ## 约束说明
 
-- 无
+- grads必须为三维Tensor（NCL排布，形状为(N, C, L_out)），original_image必须为三维Tensor（形状为(N, C, L_in)），y与original_image形状相同，各维大小必须大于0。
+- 当grads的L维与y的L维相同时，反向执行纯拷贝（grads原样回传），align_corners与scale属性不参与计算。
+- 属性scale必须为有限值，违反上述约束时算子校验失败并拒绝执行，详细约束说明参见[接口文档](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward.md)。
 
 ## 调用说明
 
 | 调用方式 | 样例代码 | 说明                                                                                                                            |
 | ---- | ---- |-------------------------------------------------------------------------------------------------------------------------------|
-| aclnn接口  | [test_aclnn_resize_linear_grad](examples/test_aclnn_resize_linear_grad.cpp) | 通过[aclnnUpsampleLinear1dBackward](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward.md)接口方式调用ResizeLinearGrad算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/resize_linear_grad_proto.h)构图方式调用ResizeLinearGrad算子。         |
+| aclnn API  | [test_aclnn_resize_linear_grad](examples/test_aclnn_resize_linear_grad.cpp) | 通过[aclnnUpsampleLinear1dBackward](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward.md)接口方式调用ResizeLinearGrad算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/resize_linear_grad_proto.h)构图方式调用ResizeLinearGrad算子。         |

@@ -90,6 +90,16 @@ struct BaseTilingData {
 static const std::map<ge::DataType, int32_t> inputDtypeList = {
     {ge::DT_DOUBLE, 8}, {ge::DT_UINT8, 1}, {ge::DT_FLOAT, 4}, {ge::DT_FLOAT16, 2}, {ge::DT_BF16, 2}};
 
+// 乘积上界保护: 两正因子乘积越过 int64 上限时返回 false, 否则计算乘积写回 result
+static bool SafeMul(int64_t& result, int64_t lhs, int64_t rhs)
+{
+    if (lhs > 0 && rhs > 0 && lhs > std::numeric_limits<int64_t>::max() / rhs) {
+        return false;
+    }
+    result = lhs * rhs;
+    return true;
+}
+
 } // namespace
 
 namespace optiling {
@@ -284,7 +294,7 @@ ge::graphStatus UpsampleNearest3dRegbaseTiling::CheckDtypeAndFormat()
     auto inputDtype = input->GetDataType();
     OP_CHECK_IF(inputDtypeList.count(inputDtype) == 0,
                 OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "x", Ops::Base::ToString(inputDtype).c_str(),
-                                          "uint8, float, float16 and bfloat16"),
+                                          "uint8, float, double, float16 and bfloat16"),
                 return ge::GRAPH_FAILED);
     baseTiling_.dtypeSize = inputDtypeList.find(inputDtype)->second;
     int32_t ubBlockSize = static_cast<int32_t>(Ops::Base::GetUbBlockSize(context_));
@@ -352,6 +362,19 @@ ge::graphStatus UpsampleNearest3dRegbaseTiling::GetAndCheckShapes()
                                             baseTiling_.inW <= int32Max && baseTiling_.outD <= int32Max &&
                                             baseTiling_.outH <= int32Max && baseTiling_.outW <= int32Max);
     baseTiling_.isUint32 = isUint32;
+
+    // 乘积上界保护: 后续 CalTilingData 以 int64 直接连乘 D*H*W*C*N 得到全量元素数,
+    // 乘前校验乘积不越过 int64 上限, 避免有符号溢出使 schId 分支选择与分核划分基于未定义值
+    int64_t outDHW = 0;
+    int64_t outCDHW = 0;
+    int64_t outNCDHW = 0;
+    OP_CHECK_IF(!SafeMul(outDHW, baseTiling_.outD, baseTiling_.outH) || !SafeMul(outDHW, outDHW, baseTiling_.outW) ||
+                    !SafeMul(outCDHW, baseTiling_.dimC, outDHW) || !SafeMul(outNCDHW, baseTiling_.dimN, outCDHW),
+                error_report::ReportInvalidArgument(
+                    context_->GetNodeName(), "x",
+                    "the total element count N*C*D*H*W overflows the int64 range; check that the input and output "
+                    "shapes fit in int64"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

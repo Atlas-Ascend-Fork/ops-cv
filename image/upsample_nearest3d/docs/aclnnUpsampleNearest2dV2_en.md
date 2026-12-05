@@ -29,24 +29,24 @@
 
   $$
   scaleH =\begin{cases}
-  scalesH & scalesH>0\&scalesW>0\\
+  scalesH & scalesH>0\\
   outputSize[0] / self\_H &  Otherwise\\
   \end{cases}
   $$
 
   $$
   scaleW =\begin{cases}
-  scalesW & scalesH>0\&scalesW>0\\
+  scalesW & scalesW>0\\
   outputSize[1] / self\_W &  Otherwise\\
   \end{cases}
   $$
 
   $$
-  h_{src} = min(floor(h_{dst} * scaleH),  H - 1)
+  h_{src} = min(floor(h_{dst} / scaleH),  self\_H - 1)
   $$
 
   $$
-  w_{src} = min(floor(w_{dst} * scaleW),  W - 1)
+  w_{src} = min(floor(w_{dst} / scaleW),  self\_W - 1)
   $$
 
   $$
@@ -126,7 +126,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
       <td>scalesH (float)</td>
       <td>Input</td>
       <td>Represents the multiplier for the vertical axis of the specified spatial size, corresponding to `scalesH` in the formula.</td>
-      <td>-</td>
+      <td>Takes effect when the value is greater than 0; not involved in computation when the value is less than or equal to 0.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -136,7 +136,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
       <td>scalesW (float)</td>
       <td>Input</td>
       <td>Indicates the multiplier for the horizontal axis of the specified spatial size, corresponding to `scalesW` in the corresponding formula.</td>
-      <td>-</td>
+      <td>Takes effect when the value is greater than 0; not involved in computation when the value is less than or equal to 0.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -155,7 +155,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size that the user needs to apply for on the Device side.</td>
+      <td>Returns the workspace size to be applied on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
   <!-- npu="910,310p" id7 -->
   - <term>Atlas inference products</term>, <term>Atlas training products</term>:
 
-    The data types of input parameter `self` and output parameter `out` do not support FLOAT32 or BFLOAT16.
+    The data types of input parameter `self` and output parameter `out` do not support BFLOAT16.
   <!-- end id7 -->
 
 - **Return Value**
@@ -206,8 +206,8 @@ The first segment of the API performs input parameter validation and reports an 
       <td>The input parameter is a required input, output, or required attribute, and is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data type of self is not within the supported range, or the data type of self differs from that of out.</td>
     </tr>
     <tr>
@@ -218,6 +218,12 @@ The first segment of the API performs input parameter validation and reports an 
     </tr>
     <tr>
       <td>outputSize contains an element with a value of 0.</td>
+    </tr>
+    <tr>
+      <td>The H and W dimensions in the shape of out are not equal to outputSize.</td>
+    </tr>
+    <tr>
+      <td>The N and C dimensions in the shapes of self and out are inconsistent.</td>
     </tr>
   </tbody></table>
 
@@ -266,11 +272,13 @@ The first segment of the API performs input parameter validation and reports an 
 
 ## Constraints
 
-- When the values of scalesH and scalesW are both greater than 0, parameters self, outputSize, scalesH, and scalesW must satisfy the following constraints:
+- When the value of scalesH is greater than 0, parameters self, outputSize, and scalesH must satisfy the following constraint:
 
   $$
   outputSize\_H = floor(self\_H * scalesH)
   $$
+
+- When the value of scalesW is greater than 0, parameters self, outputSize, and scalesW must satisfy the following constraint:
 
   $$
   outputSize\_W = floor(self\_W * scalesW)
