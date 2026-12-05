@@ -15,42 +15,52 @@ English | [简体中文](./README.md)
 
 ## Function Description
 
-- Operator function: GridUnnormal is the coordinate denormalization operator in the GridSample pipeline. It takes the normalized coordinates `grid` and the size auxiliary tensor `assist` with the same shape as inputs, and outputs the fractional offset `diff` and the integer sampling position `position`.
+GridUnnormal converts normalized GridSample coordinates to sampling coordinates. For each normalized coordinate $g$ in `grid`, let $s$ be the corresponding input size in `assist` and $p$ the resulting sampling coordinate. `position` is the integer part obtained by rounding $p$ down, and `diff` is its fractional part.
 
-- Computation formula: Each element is computed independently:
+$$
+p =
+\begin{cases}
+\dfrac{g + 1}{2}(s - 1), & \texttt{align\_corners} = \mathrm{true} \\
+\dfrac{g + 1}{2}s - \dfrac{1}{2}, & \texttt{align\_corners} = \mathrm{false}
+\end{cases}
+$$
 
-  ```text
-  t        = (grid + 1) * 0.5
-  pos_base = align_corners ? t * (assist - 1) : t * assist - 0.5
-  position = floor(pos_base)
-  diff     = pos_base - floor(pos_base)
-  ```
-
-`floor` rounds toward negative infinity. It cannot be replaced by truncation toward zero.
+$$
+\mathrm{position} = \lfloor p \rfloor, \qquad \mathrm{diff} = p - \lfloor p \rfloor
+$$
 
 ## Parameter Description
 
-| Parameter name | Input/Output/Attr | Description | Data type | Data format |
+| Parameter | Input/Output/Attribute | Description | Data type | Data format |
 |---|---|---|---|---|
-| `grid` | Input | Normalized sampling coordinates. It supports 4D static shapes, dynamic shapes, and an unknown rank at compilation time. When the rank is determined, it must be 4 and the last dimension must be 2. Empty Tensors with a total of 0 elements are supported. | `FLOAT16`, `FLOAT` | ND |
-| `assist` | Input | Input size auxiliary value corresponding to each element. It must be exactly the same as `grid` in shape and dtype. Broadcasting is not supported. When the rank is determined, it must be 4 and the last dimension must be 2. | `FLOAT16`, `FLOAT` | ND |
-| `diff` | Output | Fractional part of `pos_base`. Its shape and dtype are the same as those of `grid`. | `FLOAT16`, `FLOAT` | ND |
-| `position` | Output | Floor result of `pos_base`. Its shape is the same as that of `grid`. | `INT32` | ND |
-| `align_corners` | Attr | Optional attribute. The default value is `false`. If the value is `true`, the computation uses `t * (assist - 1)`. If the value is `false`, the computation uses `t * assist - 0.5`. | `BOOL` | - |
+| `grid` | Input | Normalized sampling coordinates. | `FLOAT16`, `FLOAT` | ND |
+| `assist` | Input | Input size for each coordinate. Its shape and data type must match `grid`. | `FLOAT16`, `FLOAT` | ND |
+| `diff` | Output | Fractional part of the sampling coordinate. Its shape and data type match `grid`. | `FLOAT16`, `FLOAT` | ND |
+| `position` | Output | Sampling coordinate rounded down. Its shape matches `grid`. | `INT32` | ND |
+| `align_corners` | Attribute | Selects the corner alignment mode. Defaults to `false`. | `BOOL` | - |
 
 ## Constraints
 
-- The shape and dtype of `grid` and `assist` must be the same.
-- When the rank is determined, `grid` and `assist` must be 4D Tensors with the shape `[batch, height, width, 2]`.
-- Only the ND format is supported. Non-contiguous Tensors are not involved as user-visible APIs.
-- The dtype of `diff` follows `grid`. `position` is fixed to int32.
-- Intermediate computation uses fp32. fp16 inputs are promoted to fp32 for computation, and `diff` is written back as fp16.
-- Empty Tensors with a total of 0 elements support empty input and empty output, and the device side does not access data.
-- Non-finite inputs and `floor(pos_base)` values beyond the int32 representable range are outside the supported scope of this operator.
-- This operator is an internal GE graph operator. It does not provide external APIs for aclnn, torch, TensorFlow, ONNX, or Caffe.
+- The inputs support static shapes, dynamic shapes, and an unknown rank at graph construction time. Once known, both input shapes must be `[batch, height, width, 2]`. Broadcasting is unsupported. The graph interface does not define behavior for noncontiguous views.
+- If the inputs have zero elements, both outputs are empty tensors.
+- Inputs must be finite. The sampling coordinate $p$ is evaluated at FP32 precision, and its integer position must satisfy $-2^{31} \le \lfloor p \rfloor < 2^{31}$. For example, when `grid` is 1, the largest supported FP32 `assist` value is `2147483520`. An input of `2147483647` rounds to $2^{31}$ and puts the integer position outside the supported range.
 
 ## Invocation Description
 
-| Invocation Method | Invocation Sample | Description |
-|---|---|---|
-| Graph mode invocation | [test_geir_grid_unnormal](examples/arch35/test_geir_grid_unnormal.cpp) | Calls the GridUnnormal operator by constructing a graph in the [operator prototype](op_graph/grid_unnormal_proto.h) mode of this directory. |
+Use GridUnnormal in Graph Engine (GE) graph mode. See the [operator prototype](op_graph/grid_unnormal_proto.h) for the graph interface. To build and run the graph, see the [example](examples/arch35/test_geir_grid_unnormal.cpp) and the [operator invocation guide](../../docs/en/invocation/quick_op_invocation.md).
+
+The example requires an Ascend 950 environment with access to device 0, a compatible driver, the CANN Toolkit, an operator package containing GridUnnormal, and `g++`. The following paths are relative to the CANN installation directory.
+
+| Dependency | Location |
+|---|---|
+| Header directories | `include`, `include/graph`, `include/ge`, `opp/built-in/op_proto/inc` |
+| Shared libraries | `lib64/libgraph.so`, `lib64/libge_runner.so`, `lib64/libgraph_base.so`, `lib64/libge_compiler.so` |
+
+From the ops-cv repository root, run the following commands, adjusting the first path for your CANN installation.
+
+```bash
+source /usr/local/Ascend/cann/set_env.sh
+bash build.sh --run_example grid_unnormal graph --soc=ascend950
+```
+
+On success, the example prints `RunGraph success, outputs=2`. Both outputs have 60 elements. The first four values shown are `0.750000` for `diff` and `2` for `position`. If a GE call fails, check standard error for the return status and any available diagnostic. This graph interface does not specify a fixed operator-specific ACL error code.

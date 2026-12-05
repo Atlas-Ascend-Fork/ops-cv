@@ -10,9 +10,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-import sys
 import ast
+import sys
 from pathlib import Path
+
 import numpy as np
 
 
@@ -30,6 +31,10 @@ def gen_data_and_golden(shape_str, d_type="float32", align_corners="False"):
         assist_flat = assist.reshape(-1)
         grid_flat[:6] = np.array([-1.0, -0.984375, 0.0, 1.0, 0.0, 1.0], dtype=np_type)
         assist_flat[:6] = np.array([64.0, 64.0, 3.0, 1.0, 1.0, 2.0], dtype=np_type)
+    if np_type == np.float32 and grid.size >= 8:
+        grid.flat[6:8] = [1.0, np.nextafter(np.float32(1), np.float32(0))]
+        # Use the largest float32 below 2**31 so that position fits in int32.
+        assist.flat[6:8] = np.nextafter(np.float32(2**31), np.float32(0))
 
     # golden：按算子规格公式独立生成，统一 fp32 中间计算
     g = grid.astype(np.float32)
@@ -37,6 +42,9 @@ def gen_data_and_golden(shape_str, d_type="float32", align_corners="False"):
     t = (g + 1.0) * 0.5
     pos_base = t * (a - 1.0) if al else t * a - 0.5
     floor = np.floor(pos_base)
+    # Both endpoints of this half-open interval are exactly representable in float32.
+    if not np.all((floor >= -(2**31)) & (floor < 2**31)):
+        raise ValueError("floor(pos_base) must be finite and representable as int32")
     position = floor.astype(np.int32)
     diff = (pos_base - floor).astype(np_type)
 
