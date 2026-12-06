@@ -36,7 +36,10 @@
   where:
 
   $$
-  scalesL = outputSize[0]/inputSize[2]
+  scalesL =\begin{cases}
+  scales & scales>0\\
+  outputSize[0]/inputSize[2] & Otherwise\\
+  \end{cases}
   $$
 
   $$
