@@ -1,0 +1,33 @@
+# Arch35 implementation coverage for concrete, contract-valid inputs.
+# Both input tensors use the selected shape and dtype.
+grid:
+  type: aclTensor
+  factors:
+    grid.dtype: [float16, float32]
+    grid.shape:
+      - [1, 0, 1, 2]
+      - [1, 1, 1, 2]
+      - [1, 1, 3, 2]
+      - [1, 1, 4, 2]
+      - [1, 1, 5, 2]
+      - [1, 1, 37, 2]
+      - [1, 1, 71, 2]
+      - [1, 1, 256, 2]
+      - [1, 1, 257, 2]
+      - [1, 1, 384, 2]
+      - [1, 1, 385, 2]
+      - [1, 1, 512, 2]
+      - [1, 1, 513, 2]
+      - [1, 1, 768, 2]
+      - [1, 1, 769, 2]
+      - [1, 1, 276480, 2]
+      - [1, 1, 276481, 2]
+      - [1, 1, 442368, 2]
+      - [1, 1, 442369, 2]
+      - [1, 1, 552960, 2]
+      - [1, 1, 884736, 2]
+
+platform:
+  factors:
+    # Pairs of [AIV core count, UB bytes] for the single-core fixture, four-core fixture and device profile.
+    platform.resources: [[1, 12288], [4, 12288], [72, 253952]]
