@@ -137,7 +137,7 @@ The object confidence and class probabilities are processed according to yolo_mo
 - H and W must be greater than 0, that is, H*W > 0. Empty space dimensions are not supported.
 - yolo_version supports only "V2" or "V3".
 - Graph mode supports dynamic shape (-1 unknown dimension) and dynamic rank (-2 unknown rank).
-- The input x must be a continuous tensor.
+- The caller does not need to guarantee contiguous storage of the input x in advance. AutoContiguous is enabled for the interface, and the input is automatically converted to a contiguous Tensor before processing.
 - When the input is float16, intermediate computations are promoted to the float32 precision.
 - The channel arrangement of the output coord_data is (x, y, h, w). Note that the positions of w and h are exchanged compared with the input.
 - The softmax and background attributes are valid only when yolo_version is "V2".

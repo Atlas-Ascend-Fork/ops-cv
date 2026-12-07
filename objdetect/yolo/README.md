@@ -135,7 +135,7 @@ $$
 - H和W必须大于0，即H*W > 0，不支持空空间维度。
 - yolo_version仅支持"V2"或"V3"。
 - 图模式支持动态Shape（-1未知维）和动态Rank（-2未知秩）。
-- 输入x必须为连续tensor。
+- 输入x无需由调用者预先保证连续存储，接口已启用AutoContiguous，会自动将输入转换为连续Tensor后处理。
 - float16输入时中间计算提升到float32精度。
 - 输出coord_data的通道排列为(x, y, h, w)，注意w和h位置与输入相比发生交换。
 - softmax和background属性仅当yolo_version为"V2"时有效。
