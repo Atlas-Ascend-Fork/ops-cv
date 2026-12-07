@@ -760,6 +760,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/g_io_u/README.md">g_io_u</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Computes the Generalized-IoU (GIoU) metric: given pairwise matched predicted boxes and ground-truth boxes, outputs the generalized intersection-over-union overlap in the range [-1, 1].</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/g_io_u_grad/README.md">g_io_u_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>

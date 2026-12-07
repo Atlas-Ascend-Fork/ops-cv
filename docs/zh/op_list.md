@@ -758,6 +758,16 @@
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/g_io_u/README.md">g_io_u</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>计算Generalized-IoU (GIoU)度量：给定逐对配对的预测框与真实框，输出取值范围[-1, 1]的广义交并比重叠度。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/g_io_u_grad/README.md">g_io_u_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>
