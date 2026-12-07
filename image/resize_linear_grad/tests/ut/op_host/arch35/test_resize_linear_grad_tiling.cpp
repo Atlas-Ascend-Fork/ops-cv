@@ -275,3 +275,60 @@ TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_10_dav9202_threshol
 {
     RunResizeLinearGradTilingWithNpuArch("Ascend960PR", "9202", 256U);
 }
+
+TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_dtype_mismatch)
+{
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape outputShape = {{1, 3, 32}, {1, 3, 32}};
+
+    ResizeLinearGradCompileInfo compileInfo = {64, 200704, 32};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT16, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0f))},
+        &compileInfo);
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_ori_shape_mismatch)
+{
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{1, 3, 16}, {1, 3, 16}};
+    gert::StorageShape outputShape = {{1, 3, 32}, {1, 3, 32}};
+
+    ResizeLinearGradCompileInfo compileInfo = {64, 200704, 32};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0f))},
+        &compileInfo);
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_nc_mismatch)
+{
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{1, 3, 16}, {1, 3, 16}};
+    gert::StorageShape outputShape = {{2, 3, 16}, {2, 3, 16}};
+
+    ResizeLinearGradCompileInfo compileInfo = {64, 200704, 32};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0f))},
+        &compileInfo);
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}

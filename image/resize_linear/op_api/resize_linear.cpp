@@ -40,13 +40,15 @@ const aclTensor* ResizeLinear(const aclTensor* self, const aclIntArray* outputSi
 {
     auto size = executor->ConvertToTensor(outputSize, op::ToOpDataType(ACL_INT32));
     if (size == nullptr) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "alloc resize_linear size tensor failed");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "ResizeLinear alloc resize_linear size tensor failed; return internal null errno");
         return nullptr;
     }
 
     auto y = executor->AllocTensor(out->GetViewShape(), out->GetDataType(), out->GetViewFormat());
     if (y == nullptr) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "alloc resize_linear out tensor failed");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "ResizeLinear alloc resize_linear out tensor failed; return internal null errno");
         return nullptr;
     }
 

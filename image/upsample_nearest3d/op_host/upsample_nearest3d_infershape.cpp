@@ -45,7 +45,7 @@ static ge::graphStatus InferShape4UpsampleNearest3d(gert::InferShapeContext* con
 
     const size_t input_dim = input_shape->GetDimNum();
     OP_CHECK_IF(input_dim != SUPPORTED_DIM_NUM,
-                OP_LOGD(context->GetNodeName(), "Expected dim of input x should be 5. but get %zu", input_dim),
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", std::to_string(input_dim).c_str(), "5D"),
                 return ge::GRAPH_FAILED);
 
     auto attrs = context->GetAttrs();
@@ -55,15 +55,25 @@ static ge::graphStatus InferShape4UpsampleNearest3d(gert::InferShapeContext* con
                     "attrs is null in the infershape context; check the InferShapeContext construction"),
                 return ge::GRAPH_FAILED);
     auto output_size = attrs->GetAttrPointer<gert::TypedContinuousVector<int64_t>>(INDEX_OUTPUT_SIZE);
+    OP_CHECK_IF(output_size == nullptr,
+                error_report::ReportInferShapeStageError(
+                    context->GetNodeName(),
+                    "output_size attr is null in the infershape context; check the InferShapeContext construction"),
+                return ge::GRAPH_FAILED);
     auto scales = attrs->GetAttrPointer<gert::TypedContinuousVector<float>>(INDEX_SCALES);
+    OP_CHECK_IF(scales == nullptr,
+                error_report::ReportInferShapeStageError(
+                    context->GetNodeName(),
+                    "scales attr is null in the infershape context; check the InferShapeContext construction"),
+                return ge::GRAPH_FAILED);
 
     *output_shape = *input_shape;
 
     if (output_size->GetSize() != 0 && scales->GetSize() == 0) {
-        OP_CHECK_IF(
-            output_size->GetSize() != SUPPORTED_OUTPUT_DIM_NUM,
-            OP_LOGD(context->GetNodeName(), "attr::output_size dims must be 3, but get %ld", output_size->GetSize()),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(output_size->GetSize() != SUPPORTED_OUTPUT_DIM_NUM,
+                    OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "output_size",
+                                                 std::to_string(output_size->GetSize()).c_str(), "3"),
+                    return ge::GRAPH_FAILED);
         // set output shape D,H,W dim
         auto output_size_data = reinterpret_cast<const int64_t*>(output_size->GetData());
         for (size_t i = 0; i < SUPPORTED_OUTPUT_DIM_NUM; i++) {
@@ -71,7 +81,8 @@ static ge::graphStatus InferShape4UpsampleNearest3d(gert::InferShapeContext* con
         }
     } else if (output_size->GetSize() == 0 && scales->GetSize() != 0) {
         OP_CHECK_IF(scales->GetSize() != SUPPORTED_OUTPUT_DIM_NUM,
-                    OP_LOGD(context->GetNodeName(), "attr::scales dims must be 3, but get %ld", scales->GetSize()),
+                    OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "scales",
+                                                 std::to_string(scales->GetSize()).c_str(), "3"),
                     return ge::GRAPH_FAILED);
         // calculate and set output D,H,W dim
         auto scales_data = reinterpret_cast<const float*>(scales->GetData());

@@ -47,3 +47,118 @@ TEST_F(ResizeLinearInfershapeTest, resize_linear_infershape_test_01)
     };
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
 }
+
+TEST_F(ResizeLinearInfershapeTest, resize_linear_infershape_test_02_size_dtype_failed)
+{
+    gert::StorageShape inputXShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputSizeShape = {{
+                                             1,
+                                         },
+                                         {
+                                             1,
+                                         }};
+    gert::StorageShape outputShape = {{
+                                          -2,
+                                      },
+                                      {-2}};
+    int size_value[1] = {32};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeLinear",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputSizeShape, ge::DT_INT64, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
+
+TEST_F(ResizeLinearInfershapeTest, resize_linear_infershape_test_03_x_dim_failed)
+{
+    gert::StorageShape inputXShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+    gert::StorageShape inputSizeShape = {{
+                                             1,
+                                         },
+                                         {
+                                             1,
+                                         }};
+    gert::StorageShape outputShape = {{
+                                          -2,
+                                      },
+                                      {-2}};
+    int size_value[1] = {32};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeLinear",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
+
+TEST_F(ResizeLinearInfershapeTest, resize_linear_infershape_test_04_size_num_failed)
+{
+    gert::StorageShape inputXShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape outputShape = {{
+                                          -2,
+                                      },
+                                      {-2}};
+    int size_value[2] = {32, 32};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeLinear",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
+
+TEST_F(ResizeLinearInfershapeTest, resize_linear_infershape_test_05_size_value_failed)
+{
+    gert::StorageShape inputXShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputSizeShape = {{
+                                             1,
+                                         },
+                                         {
+                                             1,
+                                         }};
+    gert::StorageShape outputShape = {{
+                                          -2,
+                                      },
+                                      {-2}};
+    int size_value[1] = {0};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeLinear",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
+
+TEST_F(ResizeLinearInfershapeTest, resize_linear_infershape_test_06_x_l_dim_zero_failed)
+{
+    gert::StorageShape inputXShape = {{1, 3, 0}, {1, 3, 0}};
+    gert::StorageShape inputSizeShape = {{
+                                             1,
+                                         },
+                                         {
+                                             1,
+                                         }};
+    gert::StorageShape outputShape = {{
+                                          -2,
+                                      },
+                                      {-2}};
+    int size_value[1] = {32};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeLinear",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}

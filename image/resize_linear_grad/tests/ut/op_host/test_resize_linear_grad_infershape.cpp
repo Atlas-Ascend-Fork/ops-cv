@@ -43,3 +43,43 @@ TEST_F(ResizeLinearGradInfershapeTest, resize_linear_grad_infershape_test_01)
     };
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
 }
+
+TEST_F(ResizeLinearGradInfershapeTest, resize_linear_grad_infershape_test_02_image_dim_failed)
+{
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+    gert::StorageShape outputShape = {{
+                                          -2,
+                                      },
+                                      {
+                                          -2,
+                                      }};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
+
+TEST_F(ResizeLinearGradInfershapeTest, resize_linear_grad_infershape_test_03_image_l_dim_zero_failed)
+{
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{1, 3, 0}, {1, 3, 0}};
+    gert::StorageShape outputShape = {{
+                                          -2,
+                                      },
+                                      {
+                                          -2,
+                                      }};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
