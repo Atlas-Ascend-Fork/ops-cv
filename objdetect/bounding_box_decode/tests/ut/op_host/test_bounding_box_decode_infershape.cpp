@@ -257,3 +257,129 @@ TEST_F(BoundingBoxDecodeInfershape, bbd_unknown_rank)
     std::vector<std::vector<int64_t>> expectOutputShape = {{-2}};
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
 }
+TEST_F(BoundingBoxDecodeInfershape, bbd_unknown_last_dim)
+{
+    // 末维编译期未知(-1)：DynamicShapeSupportFlag(true) 合法状态，须放行并透传，
+    // 由运行期 tiling PreCheck 用已解析 shape 复核末维==4
+    gert::InfershapeContextPara infershapeContextPara(
+        "BoundingBoxDecode",
+        {
+            {{{8, -1}, {8, -1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{8, -1}, {8, -1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr(
+                "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
+            gert::InfershapeContextPara::OpAttr(
+                "stds", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::InfershapeContextPara::OpAttr("max_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({768, 1280})),
+            gert::InfershapeContextPara::OpAttr("wh_ratio_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.016f)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {{8, -1}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(BoundingBoxDecodeInfershape, bbd_unknown_n)
+{
+    // N 编译期未知(-1)：放行并透传（既有 N 相等检查的 UNKNOWN_DIM 守卫锚点）
+    gert::InfershapeContextPara infershapeContextPara(
+        "BoundingBoxDecode",
+        {
+            {{{-1, 4}, {-1, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{-1, 4}, {-1, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr(
+                "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
+            gert::InfershapeContextPara::OpAttr(
+                "stds", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::InfershapeContextPara::OpAttr("max_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({768, 1280})),
+            gert::InfershapeContextPara::OpAttr("wh_ratio_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.016f)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {{-1, 4}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(BoundingBoxDecodeInfershape, bbd_mixed_known_unknown_n)
+{
+    // 一侧 N 已知、另一侧未知：跳过相等校验（与 A3 Verify 宽容度对齐），输出拷贝 anchor 侧
+    gert::InfershapeContextPara infershapeContextPara(
+        "BoundingBoxDecode",
+        {
+            {{{-1, 4}, {-1, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr(
+                "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
+            gert::InfershapeContextPara::OpAttr(
+                "stds", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::InfershapeContextPara::OpAttr("max_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({768, 1280})),
+            gert::InfershapeContextPara::OpAttr("wh_ratio_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.016f)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {{-1, 4}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(BoundingBoxDecodeInfershape, bbd_unknown_rank_deltas_only)
+{
+    // 仅 deltas 未知秩([-2])、rois 全已知：已知侧照常校验，输出保持 rois 的已知 shape，
+    // 不再整图退化为 [-2]（对齐 BBE CheckBoxShape 逐输入跳过 + output=anchor 恒等拷贝）
+    gert::InfershapeContextPara infershapeContextPara(
+        "BoundingBoxDecode",
+        {
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{-2}, {-2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr(
+                "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
+            gert::InfershapeContextPara::OpAttr(
+                "stds", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::InfershapeContextPara::OpAttr("max_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({768, 1280})),
+            gert::InfershapeContextPara::OpAttr("wh_ratio_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.016f)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {{8, 4}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(BoundingBoxDecodeInfershape, bbd_unknown_rank_anchor_deltas_invalid)
+{
+    // anchor 未知秩([-2])不豁免另一侧：deltas 末维非法(5≠4)仍须校验失败
+    // （对齐 BBE 逐输入独立校验，修复前任一 [-2] 早退会放行非法 deltas）
+    gert::InfershapeContextPara infershapeContextPara(
+        "BoundingBoxDecode",
+        {
+            {{{-2}, {-2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{8, 5}, {8, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr(
+                "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
+            gert::InfershapeContextPara::OpAttr(
+                "stds", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::InfershapeContextPara::OpAttr("max_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({768, 1280})),
+            gert::InfershapeContextPara::OpAttr("wh_ratio_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.016f)),
+        });
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
