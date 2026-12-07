@@ -315,6 +315,11 @@ static void FillTilingData(gert::TilingContext* ctx, BoundingBoxDecodeTilingData
     // ±whMaxRatio 再进入 exp（默认 0.016 → ±4.1352）。PreCheck 已保证 clipPtr 非空且 > 0。
     const float* clipPtr = attrs->GetFloat(3);
     td->whMaxRatio = fabsf(logf(*clipPtr));
+    // Compute the exact clipping scales from the FP32 GE attribute. Evaluating
+    // exp(±whMaxRatio) instead accumulates logf and exp error at the boundary.
+    const double clip = static_cast<double>(*clipPtr);
+    td->whMaxScale = static_cast<float>(std::max(clip, 1.0 / clip));
+    td->whMinScale = static_cast<float>(std::min(clip, 1.0 / clip));
 
     if (isEmpty) {
         // empty branch: coreNum=1, compute fields=0 (kernel short-circuits via td.dim0==0).

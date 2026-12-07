@@ -54,8 +54,10 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp32_normal)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 0;
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
-                    "8 1 512 1 5248 1 512 1 8 0 0 4575657222473777152 4575657222473777152 768 1280 1082413897 ", {0});
+    ExecuteTestCase(
+        tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
+        "8 1 512 1 5248 1 512 1 8 0 0 4575657222473777152 4575657222473777152 768 1280 4790141150449390409 1015222895 ",
+        {0});
 }
 
 TEST_F(BoundingBoxDecodeTiling, bbd_fp16_normal)
@@ -82,8 +84,10 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_normal)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 1;
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
-                    "8 1 512 1 4480 1 512 1 8 0 0 4575657222473777152 4575657222473777152 768 1280 1082413897 ", {0});
+    ExecuteTestCase(
+        tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
+        "8 1 512 1 4480 1 512 1 8 0 0 4575657222473777152 4575657222473777152 768 1280 4790141150449390409 1015222895 ",
+        {0});
 }
 
 TEST_F(BoundingBoxDecodeTiling, bbd_fp32_empty)
@@ -110,8 +114,9 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp32_empty)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 0;
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
-                    "0 1 0 1 0 0 0 0 0 0 0 4575657222473777152 4575657222473777152 768 1280 1082413897 ", {0});
+    ExecuteTestCase(
+        tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
+        "0 1 0 1 0 0 0 0 0 0 0 4575657222473777152 4575657222473777152 768 1280 4790141150449390409 1015222895 ", {0});
 }
 
 TEST_F(BoundingBoxDecodeTiling, bbd_fp16_empty)
@@ -138,8 +143,9 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_empty)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 1;
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
-                    "0 1 0 1 0 0 0 0 0 0 0 4575657222473777152 4575657222473777152 768 1280 1082413897 ", {0});
+    ExecuteTestCase(
+        tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
+        "0 1 0 1 0 0 0 0 0 0 0 4575657222473777152 4575657222473777152 768 1280 4790141150449390409 1015222895 ", {0});
 }
 
 TEST_F(BoundingBoxDecodeTiling, bbd_fp32_non_default_attr)
@@ -168,7 +174,7 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp32_non_default_attr)
     uint64_t expectTilingKey = 0;
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
                     "16 1 512 1 5248 1 512 1 16 -4575657218178809856 -4647714812233515008 4453159313439771853 "
-                    "4489188110467124429 1080 1920 1024029396 ",
+                    "4489188110467124429 1080 1920 4576886747015246548 1064799568 ",
                     {0});
 }
 
@@ -198,7 +204,7 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp32_large_multicore)
     uint64_t expectTilingKey = 0;
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
                     "100000 49 2048 49 5248 1 2048 1 1696 0 0 4575657222473777152 4575657222473777152 1080 1920 "
-                    "1082413897 ",
+                    "4790141150449390409 1015222895 ",
                     {0});
 }
 
@@ -227,7 +233,9 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_nonaligned)
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 1;
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
-                    "33 1 512 1 4480 1 512 1 33 0 0 4575657222473777152 4575657222473777152 768 1280 1082413897 ", {0});
+                    "33 1 512 1 4480 1 512 1 33 0 0 4575657222473777152 4575657222473777152 768 1280 "
+                    "4790141150449390409 1015222895 ",
+                    {0});
 }
 
 TEST_F(BoundingBoxDecodeTiling, bbd_invalid_rank1)
@@ -551,6 +559,40 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_multitile_align64)
     uint64_t expectTilingKey = 1;
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
                     "300000 59 5120 59 4480 2 640 1 3040 0 0 4575657222473777152 4575657222473777152 768 1280 "
-                    "1082413897 ",
+                    "4790141150449390409 1015222895 ",
                     {0});
+}
+
+// Clipped exp scales must preserve the original ratio instead of accumulating
+// logf/exp error, which is amplified by near-zero decoded FP16 coordinates.
+TEST_F(BoundingBoxDecodeTiling, bbd_fp16_clip_scales)
+{
+    struct BoundingBoxDecodeCompileInfo {
+    } compileInfo;
+    for (const float clip : {0.016f, 1.0f, 70.23381336557738f}) {
+        gert::TilingContextPara tilingContextPara(
+            "BoundingBoxDecode",
+            {{{{8, 4}, {8, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND}, {{{8, 4}, {8, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND}},
+            {{{{8, 4}, {8, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND}},
+            {
+                gert::TilingContextPara::OpAttr(
+                    "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
+                gert::TilingContextPara::OpAttr(
+                    "stds", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+                gert::TilingContextPara::OpAttr("max_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2784, 1498})),
+                gert::TilingContextPara::OpAttr("wh_ratio_clip", Ops::Cv::AnyValue::CreateFrom<float>(clip)),
+            },
+            &compileInfo, "Ascend950", 64, 262144, 4096);
+        TilingInfo tilingInfo;
+        ASSERT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
+        ASSERT_EQ(tilingInfo.tilingDataSize, sizeof(BoundingBoxDecodeTilingData));
+        const auto* data = reinterpret_cast<const BoundingBoxDecodeTilingData*>(tilingInfo.tilingData.get());
+        if (clip >= 1.0f) {
+            EXPECT_EQ(data->whMaxScale, clip);
+        } else {
+            EXPECT_EQ(data->whMinScale, clip);
+        }
+        EXPECT_FLOAT_EQ(data->whMaxScale * data->whMinScale, 1.0f);
+    }
 }

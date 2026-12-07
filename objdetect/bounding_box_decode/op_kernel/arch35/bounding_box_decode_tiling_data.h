@@ -39,6 +39,8 @@ struct BoundingBoxDecodeTilingData {
     // whMaxRatio = |ln(wh_ratio_clip)|，kernel 在反标准化后将 dw/dh 裁剪到 ±whMaxRatio 再进入 exp。
     // （旧版注释"wh_ratio_clip 不参与核心公式"与 A2 基线及 proto.h 声明不符，已按基线补齐。）
     float whMaxRatio;
+    float whMaxScale; // max(wh_ratio_clip, 1 / wh_ratio_clip), without a log/exp round trip
+    float whMinScale; // min(wh_ratio_clip, 1 / wh_ratio_clip)
     // 注：空 tensor 标记不进 TilingData 也不进 TilingKey——kernel 以 td.dim0==0 运行期
     // 短路（Task 41：BOOL TPL 参数曾致框架 e2e tiling buffer 分配失败已移除；
     // TilingKey 仅按 dtype 分档 FP32=0/FP16=1）
