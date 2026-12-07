@@ -127,8 +127,8 @@ uint32_t ComputeBranch0Tiling(const CheckValidBranch0Inputs& in, CheckValidBranc
 
     if (tile_n <= 0) {
         OP_LOGE("CheckValid",
-                "UB tiling cannot fit one vector per column: ub_available=%" PRId64 ", per_buf_bytes=%" PRId64
-                ", dtype=%d; expected capacity for 64 rows of 4 elements per buffer.",
+                "UB tiling cannot fit one vector per column: ub_available=%" PRId64 " bytes, per_buf_bytes=%" PRId64
+                " bytes, dtype=%d; expected capacity for 64 rows of 4 elements per buffer.",
                 in.ub_available, per_buf_bytes, in.dtype);
         return CV_STATUS_FAILED;
     }
