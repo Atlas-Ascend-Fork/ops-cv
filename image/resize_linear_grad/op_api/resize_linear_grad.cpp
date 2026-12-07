@@ -31,9 +31,11 @@ static const aclTensor* ResizeLinearGradAICORE(const aclTensor* gradOut, const a
 
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ResizeLinearGrad, OP_INPUT(gradOut, image), OP_OUTPUT(y),
                                            OP_ATTR(alignCorners, scale));
-    OP_CHECK(ret == ACLNN_SUCCESS,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "ResizeLinearGradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed."),
-             return nullptr);
+    OP_CHECK(
+        ret == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "ResizeLinearGradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed; "
+                                                        "propagate the lower-layer first error"),
+        return nullptr);
 
     return y;
 }
@@ -43,7 +45,9 @@ const aclTensor* ResizeLinearGrad(const aclTensor* grads, const aclTensor* origi
 {
     auto y = executor->AllocTensor(out->GetViewShape(), out->GetDataType(), out->GetViewFormat());
     if (y == nullptr) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "alloc resize_linear_grad out tensor failed");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "ResizeLinearGrad alloc resize_linear_grad out tensor failed; return internal null "
+                               "errno");
         return nullptr;
     }
 

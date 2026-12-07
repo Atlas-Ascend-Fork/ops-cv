@@ -16,6 +16,7 @@
 #include "log/log.h"
 #include "util/shape_util.h"
 #include "infershape_utils.h"
+#include "error_report_util.h"
 
 using namespace ge;
 namespace ops {
@@ -33,33 +34,53 @@ ge::graphStatus ResizeLinearInferShape(gert::InferShapeContext* context)
     auto nodeName = context->GetNodeName();
 
     auto xShape = context->GetInputShape(IN_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
+    OP_CHECK_IF(
+        xShape == nullptr,
+        error_report::ReportInferShapeStageError(context->GetNodeName(), "x shape is null in the infershape context"),
+        return GRAPH_FAILED);
     auto yShape = context->GetOutputShape(OUT_Y);
-    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
+    OP_CHECK_IF(
+        yShape == nullptr,
+        error_report::ReportInferShapeStageError(context->GetNodeName(), "y shape is null in the infershape context"),
+        return GRAPH_FAILED);
 
     auto sizeTensor = context->GetInputTensor(IN_SIZE);
-    OP_CHECK_NULL_WITH_CONTEXT(context, sizeTensor);
+    OP_CHECK_IF(sizeTensor == nullptr,
+                error_report::ReportInferShapeStageError(context->GetNodeName(),
+                                                         "size tensor is null in the infershape context"),
+                return GRAPH_FAILED);
     auto sizeDtype = sizeTensor->GetDataType();
-    OP_CHECK_IF(sizeDtype != ge::DT_INT32, OP_LOGE(nodeName, "size dtype only support int32"), return GRAPH_FAILED);
+    OP_CHECK_IF(sizeDtype != ge::DT_INT32,
+                OP_LOGE_FOR_INVALID_DTYPE(nodeName, "size", Ops::Base::ToString(sizeDtype).c_str(), "int32"),
+                return GRAPH_FAILED);
     int32_t outL = ge::UNKNOWN_DIM;
     if (Ops::Cv::IsConstTensor(sizeTensor)) {
         const int32_t* sizeValue = sizeTensor->GetData<int32_t>();
         auto sizeNum = sizeTensor->GetShapeSize();
         OP_CHECK_IF(sizeNum != IN_SIZE_NUM,
-                    OP_LOGE(nodeName, "the element number of size should be 1, but got %ld", sizeNum),
+                    OP_LOGE_FOR_INVALID_LISTSIZE(nodeName, "size", std::to_string(sizeNum).c_str(),
+                                                 std::to_string(IN_SIZE_NUM).c_str()),
                     return GRAPH_FAILED);
         outL = sizeValue[0];
-        OP_CHECK_IF(outL <= 0, OP_LOGE(nodeName, "output size should be greater than 0"), return GRAPH_FAILED);
+        OP_CHECK_IF(outL <= 0,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "size", std::to_string(outL).c_str(),
+                                                          "The value of input size must be greater than 0"),
+                    return GRAPH_FAILED);
     }
 
     if (Ops::Base::IsUnknownRank(*xShape)) {
         Ops::Base::SetUnknownShape(IN_X_DIMS, *yShape);
     } else {
-        OP_CHECK_IF(xShape->GetDimNum() != IN_X_DIMS,
-                    OP_LOGE(nodeName, "x shape only supports 3D, but got %zuD", xShape->GetDimNum()),
-                    return GRAPH_FAILED);
+        OP_CHECK_IF(
+            xShape->GetDimNum() != IN_X_DIMS,
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(nodeName, "x", std::to_string(xShape->GetDimNum()).c_str(),
+                                                     "The shape of input x must be 3D, where L is the 2nd axis"),
+            return GRAPH_FAILED);
         OP_CHECK_IF((xShape->GetDim(IDX_L) == 0) || (xShape->GetDim(IDX_L - 1) == 0),
-                    OP_LOGE(nodeName, "input size should be greater than 0"), return GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "x", Ops::Base::ToString(*xShape).c_str(),
+                                                          "The N-dimension and L-dimension of input x must be greater "
+                                                          "than 0"),
+                    return GRAPH_FAILED);
         *yShape = *xShape;
     }
 
@@ -75,7 +96,8 @@ graphStatus ResizeLinearInferDtype(gert::InferDataTypeContext* context)
 
     auto xDtype = context->GetInputDataType(IN_X);
     OP_CHECK_IF((xDtype != ge::DT_FLOAT) && (xDtype != ge::DT_FLOAT16) && (xDtype != ge::DT_BF16),
-                OP_LOGE(context->GetNodeName(), "x dtype only support float, float16 and bfloat16"),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", Ops::Base::ToString(xDtype).c_str(),
+                                          "float, float16 or bfloat16"),
                 return GRAPH_FAILED);
 
     context->SetOutputDataType(OUT_Y, xDtype);

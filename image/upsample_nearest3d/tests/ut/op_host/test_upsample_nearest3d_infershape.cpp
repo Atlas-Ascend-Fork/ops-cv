@@ -214,3 +214,21 @@ TEST_F(UpsampleNearest3dTest, UpsampleNearest3d_output_size_without_scales)
     auto context = MakeUpsampleNearest3dTestContext("UpsampleNearest3d", {1, 1, ge::UNKNOWN_DIM, 3, 4}, {5, 6, 7}, {});
     ExecuteTestCase(context, ge::GRAPH_SUCCESS, {{1, 1, 5, 6, 7}});
 }
+
+TEST_F(UpsampleNearest3dTest, UpsampleNearest3d_infer_x_dim_failed)
+{
+    auto context = MakeUpsampleNearest3dTestContext("UpsampleNearest3d", {1, 1, 2, 3, 4, 5}, {5, 6, 7}, {});
+    ExecuteTestCase(context, ge::GRAPH_FAILED, {});
+}
+
+TEST_F(UpsampleNearest3dTest, UpsampleNearest3d_infer_output_size_num_failed)
+{
+    auto context = MakeUpsampleNearest3dTestContext("UpsampleNearest3d", {1, 1, 2, 3, 4}, {5, 6}, {});
+    ExecuteTestCase(context, ge::GRAPH_FAILED, {});
+}
+
+TEST_F(UpsampleNearest3dTest, UpsampleNearest3d_infer_scales_num_failed)
+{
+    auto context = MakeUpsampleNearest3dTestContext("UpsampleNearest3d", {1, 1, 2, 3, 4}, {}, {2.0f, 1.0f});
+    ExecuteTestCase(context, ge::GRAPH_FAILED, {});
+}

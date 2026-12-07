@@ -15,6 +15,7 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/shape_util.h"
+#include "error_report_util.h"
 
 using namespace ge;
 namespace ops {
@@ -32,18 +33,30 @@ ge::graphStatus ResizeLinearGradInferShape(gert::InferShapeContext* context)
     auto nodeName = context->GetNodeName();
 
     auto yShape = context->GetOutputShape(OUT_Y);
-    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
+    OP_CHECK_IF(
+        yShape == nullptr,
+        error_report::ReportInferShapeStageError(context->GetNodeName(), "y shape is null in the infershape context"),
+        return GRAPH_FAILED);
     auto imageShape = context->GetInputShape(IN_ORIGINAL_IMAGE);
-    OP_CHECK_NULL_WITH_CONTEXT(context, imageShape);
+    OP_CHECK_IF(imageShape == nullptr,
+                error_report::ReportInferShapeStageError(context->GetNodeName(),
+                                                         "original_image shape is null in the infershape context"),
+                return GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*imageShape)) {
         Ops::Base::SetUnknownShape(IN_GRADS_DIMS, *yShape);
     } else {
         OP_CHECK_IF(imageShape->GetDimNum() != IN_GRADS_DIMS,
-                    OP_LOGE(nodeName, "original_image shape only supports 3D, but got %zuD", imageShape->GetDimNum()),
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                        nodeName, "original_image", std::to_string(imageShape->GetDimNum()).c_str(),
+                        "The shape of input original_image must be 3D, where L is the 2nd axis"),
                     return GRAPH_FAILED);
-        OP_CHECK_IF(imageShape->GetDim(IDX_L) == 0, OP_LOGE(nodeName, "original_image size should be greater than 0"),
-                    return GRAPH_FAILED);
+        OP_CHECK_IF(
+            imageShape->GetDim(IDX_L) == 0,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "original_image", Ops::Base::ToString(*imageShape).c_str(),
+                                                  "The L-dimension of input original_image must be greater "
+                                                  "than 0"),
+            return GRAPH_FAILED);
         *yShape = *imageShape;
     }
 
@@ -57,7 +70,8 @@ graphStatus ResizeLinearGradInferDtype(gert::InferDataTypeContext* context)
 
     auto gradsDtype = context->GetInputDataType(IN_GRADS);
     OP_CHECK_IF((gradsDtype != ge::DT_FLOAT) && (gradsDtype != ge::DT_FLOAT16) && (gradsDtype != ge::DT_BF16),
-                OP_LOGE(context->GetNodeName(), "grads dtype only supports float, float16 and bfloat16"),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "grads", Ops::Base::ToString(gradsDtype).c_str(),
+                                          "float, float16 or bfloat16"),
                 return GRAPH_FAILED);
 
     context->SetOutputDataType(OUT_Y, gradsDtype);

@@ -15,6 +15,7 @@
 #include "resize_linear_tiling_arch35.h"
 #include <cmath>
 #include "image/resize_linear/op_kernel/arch35/resize_linear_tiling_key.h"
+#include "op_api/error_report_util.h"
 
 namespace optiling {
 static const uint64_t DIM_0 = 0;
@@ -86,11 +87,21 @@ void ResizeLinearTiling::ComputeKey()
 ge::graphStatus ResizeLinearTiling::CheckShapeAndAxes()
 {
     auto images = context_->GetInputShape(DIM_0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, images);
+    OP_CHECK_IF(
+        images == nullptr,
+        error_report::ReportInvalidArgument(
+            context_->GetNodeName(), "x",
+            "the input desc/shape of required input x is missing in the tiling context; check that the graph node "
+            "provides all required inputs"),
+        return ge::GRAPH_FAILED);
     gert::Shape imagesShape = images->GetStorageShape();
     int32_t imagesDims = imagesShape.GetDimNum();
     auto y = context_->GetOutputShape(DIM_0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, y);
+    OP_CHECK_IF(
+        y == nullptr,
+        error_report::ReportTilingStageError(
+            context_->GetNodeName(), "y shape is null in the tiling context; check the TilingContext construction"),
+        return ge::GRAPH_FAILED);
     gert::Shape yShape = y->GetStorageShape();
 
     int32_t yshapeDims = yShape.GetDimNum();
@@ -133,19 +144,34 @@ ge::graphStatus ResizeLinearTiling::CheckShapeAndAxes()
 ge::graphStatus ResizeLinearTiling::CheckSizeInput()
 {
     auto y = context_->GetOutputShape(DIM_0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, y);
+    OP_CHECK_IF(
+        y == nullptr,
+        error_report::ReportTilingStageError(
+            context_->GetNodeName(), "y shape is null in the tiling context; check the TilingContext construction"),
+        return ge::GRAPH_FAILED);
     gert::Shape yShape = y->GetStorageShape();
 
     auto size = context_->GetInputShape(DIM_1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, size);
+    OP_CHECK_IF(
+        size == nullptr,
+        error_report::ReportInvalidArgument(
+            context_->GetNodeName(), "size",
+            "the input desc/shape of required input size is missing in the tiling context; check that the graph node "
+            "provides all required inputs"),
+        return ge::GRAPH_FAILED);
     gert::Shape sizeShape = Ops::Cv::OpTiling::EnsureNotScalar(size->GetStorageShape());
     int32_t sizeDims = sizeShape.GetDimNum();
     OP_CHECK_IF(sizeDims != DIM_1,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "size", std::to_string(sizeDims).c_str(), "1D"),
                 return ge::GRAPH_FAILED);
     int64_t sizeL = 0;
-    OP_CHECK_IF(!Ops::Base::GetConstInt(context_, DIM_1, sizeL), OP_LOGE(context_->GetNodeName(), "get size failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !Ops::Base::GetConstInt(context_, DIM_1, sizeL),
+        error_report::ReportInvalidArgument(
+            context_->GetNodeName(), "size",
+            "the const value of input size cannot be read in the tiling context; check that input size is a const "
+            "tensor"),
+        return ge::GRAPH_FAILED);
     OP_LOGI(context_->GetNodeName(), "sizeL is %ld", sizeL);
     if (sizeL != lenDesL_) {
         std::string reasonMsg = "The linear-dimension of output y must be equal to the value (" +
@@ -159,11 +185,17 @@ ge::graphStatus ResizeLinearTiling::CheckSizeInput()
 
 ge::graphStatus ResizeLinearTiling::CheckParams()
 {
-    OP_CHECK_IF((CheckShapeAndAxes() != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "CheckShapeAndAxes failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (CheckShapeAndAxes() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "CheckShapeAndAxes failed; propagate the first error reported by the failing stage"),
+        return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((CheckSizeInput() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CheckSizeInput failed."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (CheckSizeInput() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "CheckSizeInput failed; propagate the first error reported by the failing stage"),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -181,21 +213,38 @@ float ResizeLinearTiling::ComputeScale(float scale, int64_t lenSrc, int64_t lenD
 
 ge::graphStatus ResizeLinearTiling::LinearCompute()
 {
-    OP_CHECK_IF(CheckParams() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "check input params failed"),
+    OP_CHECK_IF(CheckParams() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "CheckParams failed; propagate the first error reported by the failing stage"),
                 return ge::GRAPH_FAILED);
     // Get attrs: alignCorners
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(
+        attrs == nullptr,
+        error_report::ReportTilingStageError(
+            context_->GetNodeName(), "attrs is null in the tiling context; check the TilingContext construction"),
+        return ge::GRAPH_FAILED);
     const bool* alignCornersPtr = attrs->GetAttrPointer<bool>(DIM_0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, alignCornersPtr);
+    OP_CHECK_IF(
+        alignCornersPtr == nullptr,
+        error_report::ReportTilingStageError(
+            context_->GetNodeName(), "align_corners attr is null in the tiling context; check the TilingContext "
+                                     "construction"),
+        return ge::GRAPH_FAILED);
     alignCorners_ = *alignCornersPtr ? 1 : 0;
     isHalfPiex_ = *alignCornersPtr ? DIM_0 : DIM_1;
 
     const float* scale = attrs->GetAttrPointer<float>(DIM_1);
 
-    OP_CHECK_NULL_WITH_CONTEXT(context_, scale);
+    OP_CHECK_IF(
+        scale == nullptr,
+        error_report::ReportTilingStageError(
+            context_->GetNodeName(), "scale attr is null in the tiling context; check the TilingContext construction"),
+        return ge::GRAPH_FAILED);
     scaleL_ = *scale;
-    OP_CHECK_IF(!std::isfinite(scaleL_), OP_LOGE(context_->GetNodeName(), "scale must be finite, but got %f", scaleL_),
+    OP_CHECK_IF(!std::isfinite(scaleL_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale", std::to_string(scaleL_).c_str(),
+                                                      "the attr scale must be finite"),
                 return ge::GRAPH_FAILED);
     OP_LOGI(context_->GetNodeName(), "ori scaleL is %f, alignCorners is %d", scaleL_, alignCorners_);
     realCoreNum_ = (ySize_ < coreNum_) ? ySize_ : coreNum_;
@@ -258,7 +307,11 @@ ge::graphStatus ResizeLinearTiling::SetTilingData()
     context_->SetTilingKey(tilingKey);
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_IF(workspaces == nullptr,
+                error_report::ReportTilingStageError(
+                    context_->GetNodeName(),
+                    "workspace sizes is null in the tiling context; check the TilingContext construction"),
+                return ge::GRAPH_FAILED);
     workspaces[0] = 0;
     PrintTilingData();
     return ge::GRAPH_SUCCESS;
@@ -267,15 +320,23 @@ ge::graphStatus ResizeLinearTiling::SetTilingData()
 static ge::graphStatus Tiling4ResizeLinear(gert::TilingContext* context)
 {
     auto compileInfo = static_cast<const ResizeLinearCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(
+        compileInfo == nullptr,
+        error_report::ReportTilingStageError(
+            context->GetNodeName(), "compileInfo is null in the tiling context; check the TilingContext construction"),
+        return ge::GRAPH_FAILED);
     ResizeLinearTiling tilingObject(context);
     tilingObject.LinearGetPlatformData(compileInfo);
     if (tilingObject.LinearCompute() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "LinearCompute return failed.");
+        OP_LOGE_WITHOUT_REPORT(
+            context->GetNodeName(),
+            "Tiling4ResizeLinear LinearCompute failed; propagate the first error reported by the failing stage");
         return ge::GRAPH_FAILED;
     }
     if (tilingObject.SetTilingData() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "SetTilingData return failed.");
+        OP_LOGE_WITHOUT_REPORT(
+            context->GetNodeName(),
+            "Tiling4ResizeLinear SetTilingData failed; propagate the first error reported by the failing stage");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -285,20 +346,32 @@ static ge::graphStatus TilingPrepare4ResizeLinear(gert::TilingParseContext* cont
 {
     OP_LOGI(context->GetNodeName(), "TilingPrepare4ResizeLinear running.");
     auto compileInfo = context->GetCompiledInfo<ResizeLinearCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(compileInfo == nullptr,
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "compileInfo is null in the tiling parse context; check the TilingParseContext construction"),
+                return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_IF(platformInfo == nullptr,
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "platform info is null in the tiling parse context; check the TilingParseContext construction"),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->totalCoreNum <= 0),
-                OP_LOGE(context->GetNodeName(), "coreNum is invalid, value is %ld",
-                        static_cast<int64_t>(compileInfo->totalCoreNum)),
+                error_report::ReportTilingStageError(context->GetNodeName(),
+                                                     "aiv core num from platform info is " +
+                                                         std::to_string(compileInfo->totalCoreNum) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
 
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->totalUbSize = static_cast<int32_t>(ubSizePlatForm);
-    OP_CHECK_IF((compileInfo->totalUbSize <= 0), OP_LOGE(context->GetNodeName(), "ubSize is less than 0"),
+    OP_CHECK_IF((compileInfo->totalUbSize <= 0),
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "ub size from platform info is " + std::to_string(compileInfo->totalUbSize) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

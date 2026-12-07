@@ -171,7 +171,9 @@ static bool CheckInputElement(const aclTensor* gradOut, const aclIntArray* outpu
 
     // scales 需为有限值；scales<=0 视为「未指定、按尺寸推导」的既有语义保留
     OP_CHECK(std::isfinite(scales),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scales should be finite, but got scales [%f].", scales), return false);
+             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnUpsampleLinear1dBackward", "scales",
+                                                   std::to_string(scales).c_str(), "scales must be finite"),
+             return false);
 
     for (size_t i = 0; i < dimNum; ++i) {
         if (gradOutShape.GetDim(i) != fullOutputSize[i]) {

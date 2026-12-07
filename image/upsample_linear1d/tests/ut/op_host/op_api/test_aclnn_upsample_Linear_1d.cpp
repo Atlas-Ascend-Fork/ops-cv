@@ -236,6 +236,22 @@ TEST_F(l2_upsamplelinear1d_test, l2_upsamplelinear1d_test_regbase_scale_nonfinit
     SetPlatformSocVersion(SocVersion::ASCEND910B);
 }
 
+// ascend950 regbase 路径: 走 l0op::ResizeLinear 并返回成功
+TEST_F(l2_upsamplelinear1d_test, l2_upsamplelinear1d_test_regbase_success)
+{
+    auto selfDesc = TensorDesc({1, 1, 2}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto outDesc = TensorDesc({1, 1, 4}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto sizeDesc = IntArrayDesc({4});
+    const double_t scales_h = 2.0;
+    bool align_corners = false;
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+    auto ut = OP_API_UT(aclnnUpsampleLinear1d, INPUT(selfDesc, sizeDesc, align_corners, scales_h), OUTPUT(outDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
 // scale using default value
 TEST_F(l2_upsamplelinear1d_test, l2_upsamplelinear1d_test_scale_default)
 {
