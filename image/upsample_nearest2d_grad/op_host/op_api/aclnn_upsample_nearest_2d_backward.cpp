@@ -302,10 +302,20 @@ static const aclTensor* GoUpsampleNearestGrad(Nearest2dGradData nearest2dGradDat
     }
 }
 
-static const aclTensor* GoUpsampleNearestGradTranspose(Nearest2dGradData nearest2dGradData, aclOpExecutor* executor)
+static const aclTensor* GoUpsampleNearestGradTranspose(Nearest2dGradData& nearest2dGradData, aclOpExecutor* executor)
 {
     float realScalesH = nearest2dGradData.scalesH > 0 ? static_cast<float>(nearest2dGradData.scalesH) : 0;
     float realScalesW = nearest2dGradData.scalesW > 0 ? static_cast<float>(nearest2dGradData.scalesW) : 0;
+    // TransDataSpecial到NC1HWC0后维度按NCHW语义解释，NHWC输入需将inputSize重排为NCHW顺序
+    if (nearest2dGradData.gradOut->GetStorageFormat() == op::Format::FORMAT_NHWC) {
+        vector<int64_t> inputSizeList{};
+        inputSizeList.push_back((*nearest2dGradData.inputSize)[DIM_ZERO]);
+        inputSizeList.push_back((*nearest2dGradData.inputSize)[DIM_THREE]);
+        inputSizeList.push_back((*nearest2dGradData.inputSize)[DIM_ONE]);
+        inputSizeList.push_back((*nearest2dGradData.inputSize)[DIM_TWO]);
+        nearest2dGradData.inputSize = executor->AllocIntArray(inputSizeList.data(), inputSizeList.size());
+        CHECK_RET(nearest2dGradData.inputSize != nullptr, nullptr);
+    }
     if ((*nearest2dGradData.outputSize)[DIM_ZERO] == (*nearest2dGradData.inputSize)[DIM_TWO] &&
         (*nearest2dGradData.outputSize)[DIM_ONE] == (*nearest2dGradData.inputSize)[DIM_THREE]) {
         realScalesH = 1.0;

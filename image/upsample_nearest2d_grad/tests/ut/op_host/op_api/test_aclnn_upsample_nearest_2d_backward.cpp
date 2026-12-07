@@ -85,10 +85,50 @@ TEST_F(l2_upsample_nearest_2d_backward_test, case_float_normal_NHWC)
 
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    // EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
 
     // SAMPLE: precision simulate
     // ut.TestPrecision();
+}
+
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend910B2_case_float_normal_NHWC_scales)
+{
+    auto grad_out_desc = TensorDesc({2, 4, 4, 3}, ACL_FLOAT, ACL_FORMAT_NHWC);
+    vector<int64_t> output_size = {4, 4};
+    vector<int64_t> input_size = {2, 8, 8, 3};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 2.0;
+    const double_t scales_w = 2.0;
+    auto grad_input_desc = TensorDesc({2, 8, 8, 3}, ACL_FLOAT, ACL_FORMAT_NHWC);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_upsample_nearest_2d_backward_test, ascend910B2_case_float_normal_NHWC_scales_h_only)
+{
+    auto grad_out_desc = TensorDesc({2, 4, 4, 3}, ACL_FLOAT, ACL_FORMAT_NHWC);
+    vector<int64_t> output_size = {4, 4};
+    vector<int64_t> input_size = {2, 8, 4, 3};
+    auto output_size_desc = IntArrayDesc(output_size);
+    auto input_size_desc = IntArrayDesc(input_size);
+    const double_t scales_h = 2.0;
+    const double_t scales_w = 0.0;
+    auto grad_input_desc = TensorDesc({2, 8, 4, 3}, ACL_FLOAT, ACL_FORMAT_NHWC);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearest2dBackward,
+                        INPUT(grad_out_desc, output_size_desc, input_size_desc, scales_h, scales_w),
+                        OUTPUT(grad_input_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
 
 TEST_F(l2_upsample_nearest_2d_backward_test, case_invalid_dtype_abnormal)
