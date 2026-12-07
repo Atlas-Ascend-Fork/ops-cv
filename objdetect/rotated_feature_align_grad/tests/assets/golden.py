@@ -227,11 +227,10 @@ class RotatedFeatureAlignGradKernelSpec:
 
     third_party = {"torch": ThirdPartyImpl}
 
-    # 交付范围内只有 float32，且验收环境无 GPU（第三方 MMCV 显式禁用 CPU 回退），
-    # cross_check 无法建立数值结论。声明 TTK 官方标准 mix_tolerance，仅依赖本交付
-    # CPU golden 即可完成浮点数值比较；third_party 继续交付，具备可用 XPU 时可切回 cross_check。
+    # 交付范围内只有 float32，第三方 MMCV rotated_feature_align 实现要求可用 XPU
+    # （显式禁用 CPU 回退）。声明 TTK 官方标准 cross_check，由 third_party 提供三方交叉校验。
     tolerance = {
-        "float32": {"standard": "mix_tolerance"},
+        "float32": {"standard": "cross_check"},
     }
 
 
