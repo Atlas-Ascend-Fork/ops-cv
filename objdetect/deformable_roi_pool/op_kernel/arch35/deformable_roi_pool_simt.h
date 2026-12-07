@@ -214,7 +214,14 @@ __simt_callee__ inline float AccumulateBin(const __gm__ T* featC, int32_t H, int
             sample = sample + product4;
             float term = sample * invCount - compensation;
             float next = val + term;
-            compensation = (next - val) - term;
+            // Kahan/Neumaier compensation is only meaningful on finite values. When an
+            // operand is +/-inf or NaN the reference (fp64 sum / MMCV) propagates the
+            // non-finite result directly; updating compensation would turn (inf - inf)
+            // into NaN and corrupt every following sample of the same bin. Reset the
+            // compensation on the non-finite path and keep the IEEE sum result.
+            const bool finitePath = !isnan(val) && !isinf(val) && !isnan(term) && !isinf(term) && !isnan(next) &&
+                                    !isinf(next);
+            compensation = finitePath ? ((next - val) - term) : 0.0f;
             val = next;
         }
     }
