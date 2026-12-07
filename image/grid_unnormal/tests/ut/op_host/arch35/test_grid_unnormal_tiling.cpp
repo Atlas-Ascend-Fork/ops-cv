@@ -230,8 +230,10 @@ TEST_F(GridUnnormalTiling, tiling_rejects_mismatched_input_dtypes)
                                                   {{{1, 6, 5, 2}, {1, 6, 5, 2}}, ge::DT_INT32, ge::FORMAT_ND},
                                               },
                                               {}, &compileInfo, "Ascend950", 48, 262144, 4096);
+    errmsg_test::ClearErrorMessages();
     TilingInfo info;
     EXPECT_FALSE(ExecuteTiling(tilingContextPara, info));
+    errmsg_test::ExpectFirstError("EZ0021", {{"param_names", "grid and assist"}});
 }
 
 TEST_F(GridUnnormalTiling, tiling_rejects_unsupported_input_dtype)
@@ -248,8 +250,10 @@ TEST_F(GridUnnormalTiling, tiling_rejects_unsupported_input_dtype)
                                                   {{{1, 6, 5, 2}, {1, 6, 5, 2}}, ge::DT_INT32, ge::FORMAT_ND},
                                               },
                                               {}, &compileInfo, "Ascend950", 48, 262144, 4096);
+    errmsg_test::ClearErrorMessages();
     TilingInfo info;
     EXPECT_FALSE(ExecuteTiling(tilingContextPara, info));
+    errmsg_test::ExpectFirstError("EZ0020", {{"param_name", "grid"}});
 }
 
 TEST_F(GridUnnormalTiling, tiling_rejects_negative_dimension)

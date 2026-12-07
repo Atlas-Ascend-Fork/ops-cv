@@ -23,7 +23,8 @@
  */
 
 #include <iostream>
-#include <string.h>
+#include <cstdio>
+#include <ctime>
 #include <stdint.h>
 #include <vector>
 #include <string>
@@ -32,10 +33,13 @@
 #include "graph.h"
 #include "types.h"
 #include "tensor.h"
-#include "ge_error_codes.h"
 #include "ge_api_types.h"
 #include "ge_api.h"
+#if __has_include("ops_proto_legacy.h")
+#include "ops_proto_legacy.h"
+#else
 #include "array_ops.h"
+#endif
 #include "ge_ir_build.h"
 #include "../../op_graph/grid_unnormal_proto.h"
 
@@ -54,6 +58,15 @@ string GetTime()
     char tmp[64];
     strftime(tmp, sizeof(tmp), "%Y-%m-%d %H:%M:%S,000", localtime(&timep));
     return tmp;
+}
+
+static void PrintGeFailure(const char* api, Status status)
+{
+    const auto detail = ge::GEGetErrorMsgV2();
+    std::cerr << GetTime() << " - ERROR - [XIR]: " << api << " failed, GE status=" << status << std::endl;
+    if (detail.GetLength() > 0) {
+        std::cerr << detail.GetString() << std::endl;
+    }
 }
 
 uint32_t GetDataTypeSize(DataType dt)
@@ -190,14 +203,14 @@ static Status BuildAndRunGraph()
     uint32_t graphId = 0;
     ret = session->AddGraph(graphId, graph, graphOptions);
     if (ret != SUCCESS) {
-        printf("%s - ERROR - [XIR]: AddGraph failed\n", GetTime().c_str());
+        PrintGeFailure("AddGraph", ret);
         return FAILED;
     }
 
     std::vector<ge::Tensor> output;
     ret = session->RunGraph(graphId, input, output);
     if (ret != SUCCESS) {
-        printf("%s - ERROR - [XIR]: RunGraph failed\n", GetTime().c_str());
+        PrintGeFailure("RunGraph", ret);
         return FAILED;
     }
     printf("%s - INFO - [XIR]: RunGraph success, outputs=%zu\n", GetTime().c_str(), output.size());
@@ -212,7 +225,7 @@ int main(int argc, char* argv[])
     std::map<AscendString, AscendString> globalOptions = {{"ge.exec.deviceId", "0"}, {"ge.graphRunMode", "1"}};
     Status ret = ge::GEInitialize(globalOptions);
     if (ret != SUCCESS) {
-        printf("%s - ERROR - [XIR]: GEInitialize failed\n", GetTime().c_str());
+        PrintGeFailure("GEInitialize", ret);
         return FAILED;
     }
 
@@ -222,7 +235,7 @@ int main(int argc, char* argv[])
         return FAILED;
     }
     if (finalizeRet != SUCCESS) {
-        printf("%s - ERROR - [XIR]: GEFinalize failed\n", GetTime().c_str());
+        PrintGeFailure("GEFinalize", finalizeRet);
         return FAILED;
     }
     return SUCCESS;
