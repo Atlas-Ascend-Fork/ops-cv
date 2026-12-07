@@ -12,6 +12,9 @@
 #include <gtest/gtest.h>
 #include "infershape_context_faker.h"
 #include "infershape_case_executor.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+#include "base/err_msg.h"
+#include <cstring>
 #include "base/registry/op_impl_space_registry_v2.h"
 
 class ResizeNearestNeighborV2GradInfershapeTest : public testing::Test {
@@ -134,4 +137,126 @@ TEST_F(ResizeNearestNeighborV2GradInfershapeTest, resize_nearest_neighbor_v2_gra
         {1, 4, 32, 32},
     };
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+namespace {
+// EZ1014 的预定义码注册表位于目标版本 libnnopbase（库内嵌 json，Arglist: opName, reason）。
+// UT 进程不执行 nnopbase 的注册初始化，这里按目标版本原文注入同一注册项。
+static const char* kEz1014Registry = R"({"error_info_list":[{
+  "errClass": "Nnopbase Errors",
+  "errTitle": "Execution_Error",
+  "ErrCode": "EZ1014",
+  "ErrMessage": "Failed to execute operator %s. Reason: %s.",
+  "Arglist": "opName, reason",
+  "suggestion": {"Possible Cause": "N/A", "Solution": "1.If the inferShape function does not exist, check whether the inferShape function is registered successfully. 2.If the inferShape function fails to be executed, check the implementation logic of the inferShape function."}
+}]})";
+REG_FORMAT_ERROR_MSG(kEz1014Registry, strlen(kEz1014Registry));
+} // namespace
+
+// ---- 错误码负向用例：首错必须由根因层以正式码上报，且一次故障只产生一个 ErrorManager 首错 ----
+static void PrepareErrorManager()
+{
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    errorManager.GenWorkStreamIdDefault();
+    (void)errorManager.GetRawErrorMessages();
+}
+
+// size 元素数 != 2：EZ0025（OP_LOGE_FOR_INVALID_LISTSIZE），首报位于 GetSizeValueFor2D
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_size_num_not_two_reports_ez0025_once)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape inputSizeShape = {{3}, {3}};
+    gert::StorageShape outputShape = {{1, 2, 6, 64}, {1, 2, 6, 64}};
+    int size_value[3] = {6, 64, 1};
+    gert::InfershapeContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}});
+    PrepareErrorManager();
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0025");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "size");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_size"), "3");
+    EXPECT_EQ(errors[0].args_map.at("correct_size"), "2");
+}
+
+// size 秩 != 1（元素数仍为 2）：EZ0012（OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON），首报位于 GetSizeValueFor2D
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_size_rank_not_one_reports_ez0012_once)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape inputSizeShape = {{1, 2}, {1, 2}};
+    gert::StorageShape outputShape = {{1, 2, 6, 64}, {1, 2, 6, 64}};
+    int size_value[2] = {6, 64};
+    gert::InfershapeContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}});
+    PrepareErrorManager();
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0012");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "size");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_dim"), "2");
+    EXPECT_NE(errors[0].args_map.at("reason").find("rank must be 1"), std::string::npos);
+}
+
+// grads format 不支持（ND）：EZ0035（OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON）
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_unsupported_format_reports_ez0035_once)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape outputShape = {{1, 2, 6, 64}, {1, 2, 6, 64}};
+    int size_value[2] = {6, 64};
+    gert::InfershapeContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+    PrepareErrorManager();
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0035");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "grads");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_format"), "ND");
+    EXPECT_NE(errors[0].args_map.at("reason").find("NHWC"), std::string::npos);
+}
+
+// grads rank != 4：EZ0012（OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON，目标版本 log.h 中该宏对应 EZ0012）
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_rank_not_four_reports_ez0012_once)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3}, {1, 2, 3}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape outputShape = {{1, 2, 6}, {1, 2, 6}};
+    int size_value[2] = {6, 64};
+    gert::InfershapeContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}});
+    PrepareErrorManager();
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0012");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "grads");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_dim"), "3");
+    EXPECT_NE(errors[0].args_map.at("reason").find("rank must be 4"), std::string::npos);
+}
+
+// InferShapeContext 缺少 size 输入：框架契约失败，应上报 EZ1014 且仅一次
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_missing_size_input_reports_ez1014_once)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape outputShape = {{1, 2, 6, 64}, {1, 2, 6, 64}};
+    gert::InfershapeContextPara para("ResizeNearestNeighborV2Grad", {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+                                     {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}});
+    PrepareErrorManager();
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1014");
+    EXPECT_NE(errors[0].args_map.at("reason").find("size tensor is null"), std::string::npos);
 }

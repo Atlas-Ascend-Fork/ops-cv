@@ -119,7 +119,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>gradOut（aclTensor*）</td>
       <td>输入</td>
       <td>表示反向计算的梯度Tensor，对应公式中的`gradOut`。</td>
-      <td><ul><li>H/W轴不支持空Tensor。</li><li>支持NCHW和NHWC。</li><li>输入维度必须是4维。</li></ul></td>
+      <td><ul><li>H/W轴不支持空Tensor，支持N轴或C轴为0的空Tensor。</li><li>支持NCHW和NHWC。</li><li>输入维度必须是4维。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、NHWC</td>
       <td>4</td>
@@ -139,7 +139,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>inputSize（aclIntArray*）</td>
       <td>输入</td>
       <td>表示指定`gradInput`的空间大小。</td>
-      <td><ul><li>size为4，且最后两个元素均大于零。</li><li>当输入`gradOut`的数据格式为NCHW时，表示输出`gradInput`分别在N、C、H和W维度上的空间大小；当输入`gradOut`的数据格式为NHWC时，表示输出`gradInput`分别在N、H、W和C维度上的空间大小。</li></ul></td>
+      <td><ul><li>size为4，其中H、W对应的元素须大于零。</li><li>当输入`gradOut`的数据格式为NCHW时，表示输出`gradInput`分别在N、C、H和W维度上的空间大小；当输入`gradOut`的数据格式为NHWC时，表示输出`gradInput`分别在N、H、W和C维度上的空间大小。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -169,7 +169,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
       <td>表示反向计算的输出张量，对应公式中的`gradInput`。</td>
-      <td><ul><li>H/W轴不支持空Tensor。</li><li>数据类型和数据格式与入参`gradOut`保持一致。</li><li>shape的N轴、C轴与入参`gradOut`保持一致。</li></ul></td>
+      <td><ul><li>H/W轴不支持空Tensor，支持N轴或C轴为0的空Tensor。</li><li>数据类型和数据格式与入参`gradOut`保持一致。</li><li>shape的N轴、C轴与入参`gradOut`保持一致，H轴、W轴与`inputSize`中的H、W保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、NHWC</td>
       <td>4</td>
@@ -229,8 +229,8 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
       <td>gradOut的数据类型不在支持的范围之内。</td>
     </tr>
     <tr><td>gradOut和gradInput的数据类型不一致。</td>
@@ -243,13 +243,25 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
     </tr>
     <tr><td>inputSize的size不等于4。</td>
     </tr>
-    <tr> <td>inputSize最后两个元素中的某个元素值小于1。</td>
+    <tr> <td>inputSize中H、W对应的某个元素值小于1。</td>
     </tr>
     <tr><td>gradOut在H、W维度上的size与outputSize[0]和outputSize[1]不一致。</td>
     </tr>
     <tr><td>gradOut和gradInput的N/C轴的维度大小不相等。</td>
     </tr>
+    <tr><td>gradInput的维度不为4维。</td>
+    </tr>
+    <tr><td>gradInput在H、W维度上的size与inputSize中的H、W不一致。</td>
+    </tr>
+    <tr><td>gradOut或gradInput的数据格式不是NCHW或NHWC。</td>
+    </tr>
+    <tr><td>gradOut和gradInput的数据格式不一致。</td>
+    </tr>
   </tbody></table>
+
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：scalesH或scalesW为非有限值（如inf、nan）或超出float表示范围时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
+  <!-- end id8 -->
 
 ## aclnnUpsampleNearest2dBackward
 
@@ -306,7 +318,14 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
   outputSize\_W = floor(inputSize\_W * scalesW)
   $$
 
-  该关系为提示性约束，不作为入参校验的拒绝条件：接口不会因违反该关系而返回错误码（第一段接口的返回码场景已在上文返回值章节列全），仅影响实现内部的执行分支选择。违反该关系时，接口仍按outputSize、inputSize的实际取值完成计算。
+  该关系为提示性约束，不作为入参校验的拒绝条件：接口不会因违反该关系而返回错误码（第一段接口的返回码场景已在上文返回值章节列全），仅影响实现内部的执行分支选择。
+
+  <!-- npu="950" id9 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：违反该关系时按scalesH、scalesW的实际取值完成计算；scalesH或scalesW为非有限值（如inf、nan）或超出float表示范围时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
+  <!-- end id9 -->
+  <!-- npu="A3,910b,910,310p" id10 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：违反该关系时仍按outputSize、inputSize的实际取值完成计算。
+  <!-- end id10 -->
 
 - 确定性计算：
   - aclnnUpsampleNearest2dBackward默认确定性实现。

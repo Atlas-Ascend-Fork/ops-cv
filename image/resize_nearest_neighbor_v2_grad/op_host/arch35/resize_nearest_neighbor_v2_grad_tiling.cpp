@@ -14,6 +14,7 @@
  */
 #include "resize_nearest_neighbor_v2_grad_tiling_base.h"
 #include "op_host/tiling_util.h"
+#include "op_api/error_report_util.h"
 
 #include "log/log.h"
 
@@ -108,16 +109,27 @@ bool ResizeTilingWithInitData(gert::TilingContext* context, const size_t input_i
 {
     OP_LOGD(context->GetNodeName(), "begin do ResizeTilingWithInitData");
     auto xShapePtr = context->GetInputShape(input_idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xShapePtr);
+    OP_CHECK_IF(
+        xShapePtr == nullptr,
+        error_report::ReportTilingStageError(context->GetNodeName(), "grads shape is null in the tiling context"),
+        return false);
     const gert::Shape& xShape = Ops::Cv::OpTiling::EnsureNotScalar(xShapePtr->GetStorageShape());
     auto yShapePtr = context->GetOutputShape(output_idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, yShapePtr);
+    OP_CHECK_IF(yShapePtr == nullptr,
+                error_report::ReportTilingStageError(context->GetNodeName(), "y shape is null in the tiling context"),
+                return false);
     const gert::Shape& yShape = Ops::Cv::OpTiling::EnsureNotScalar(yShapePtr->GetStorageShape());
     auto xTensorPtr = context->GetInputDesc(input_idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xTensorPtr);
+    OP_CHECK_IF(
+        xTensorPtr == nullptr,
+        error_report::ReportTilingStageError(context->GetNodeName(), "grads desc is null in the tiling context"),
+        return false);
     auto xFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(xTensorPtr->GetStorageFormat()));
+    // 首错已由 CheckShapeValid 以正式码上报，此处仅记录日志并透传
     OP_CHECK_IF(!CheckShapeValid(context, xShape, yShape, xFormat),
-                OP_LOGE(context->GetNodeName(), "Shape is Invalid."), return false);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Shape is Invalid, grads shape=%s, y shape=%s.",
+                                       Ops::Base::ToString(xShape).c_str(), Ops::Base::ToString(yShape).c_str()),
+                return false);
 
     // set ResizeClassRunParams with runtime info
     run_info.input_dtype = xTensorPtr->GetDataType();
@@ -130,7 +142,10 @@ bool ResizeTilingWithInitData(gert::TilingContext* context, const size_t input_i
 
     // get and init tilingdata
     ResizeClassTilingParamsRT* tilingDataPtr = context->GetTilingData<ResizeClassTilingParamsRT>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, tilingDataPtr);
+    OP_CHECK_IF(
+        tilingDataPtr == nullptr,
+        error_report::ReportTilingStageError(context->GetNodeName(), "tiling data is null in the tiling context"),
+        return false);
     InitTilingData(tilingDataPtr, xShape, yShape);
     OP_LOGD(context->GetNodeName(), "end do ResizeTilingWithInitData");
 
@@ -143,17 +158,27 @@ ge::graphStatus Tiling4ResizeNearestNeighborV2Grad(gert::TilingContext* context)
     static constexpr size_t inputGradsIdx = 0;
     static constexpr size_t outputYIdx = 0;
     ResizeClassRunParams runInfo;
+    // 首错已由 ResizeTilingWithInitData 以正式码上报，此处仅记录日志并透传
     OP_CHECK_IF(!ResizeTilingWithInitData(context, inputGradsIdx, outputYIdx, runInfo),
-                OP_LOGE(context->GetNodeName(), "do ResizeTilingWithInitData failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "do ResizeTilingWithInitData failed, input_idx=%zu, output_idx=%zu.",
+                                       inputGradsIdx, outputYIdx),
+                return ge::GRAPH_FAILED);
 
     // get tiling data ptr
     ResizeClassTilingParamsRT* tilingDataPtr = context->GetTilingData<ResizeClassTilingParamsRT>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, tilingDataPtr);
+    OP_CHECK_IF(
+        tilingDataPtr == nullptr,
+        error_report::ReportTilingStageError(context->GetNodeName(), "tiling data is null in the tiling context"),
+        return ge::GRAPH_FAILED);
 
     // get compile info ptr
     const ResizeNearestNeighborV2GradCompileInfo*
         compileInfo = static_cast<const ResizeNearestNeighborV2GradCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(
+        compileInfo == nullptr,
+        error_report::ReportTilingStageError(context->GetNodeName(), "compile info is null in the tiling context"),
+        return ge::GRAPH_FAILED);
     return ResizeNearestNeighborV2GradTilingForAscendC(context, compileInfo);
 }
 
@@ -161,16 +186,29 @@ static ge::graphStatus TilingPrepare4ResizeNearestNeighborV2Grad(gert::TilingPar
 {
     OP_LOGD(context->GetNodeName(), "Start TilingPrepare4ResizeNearestNeighborV2Grad.");
     auto compileInfo = context->GetCompiledInfo<ResizeNearestNeighborV2GradCompileInfo>();
+    OP_CHECK_IF(compileInfo == nullptr,
+                error_report::ReportTilingStageError(context->GetNodeName(),
+                                                     "compile info is null in the tiling parse context"),
+                return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_IF(platformInfo == nullptr,
+                error_report::ReportTilingStageError(context->GetNodeName(),
+                                                     "platform info is null in the tiling parse context"),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->core_num = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->core_num <= 0), OP_LOGE(context->GetNodeName(), "core num invalid."),
+    OP_CHECK_IF((compileInfo->core_num <= 0),
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "aiv core num from platform info is " + std::to_string(compileInfo->core_num) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo->ubSize <= 0), OP_LOGE(context->GetNodeName(), "ub size invalid."),
+    OP_CHECK_IF((compileInfo->ubSize <= 0),
+                error_report::ReportTilingStageError(
+                    context->GetNodeName(),
+                    "ub size from platform info is " + std::to_string(compileInfo->ubSize) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

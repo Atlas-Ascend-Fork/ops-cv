@@ -119,7 +119,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>gradOut (aclTensor*)</td>
       <td>Input</td>
       <td>Represents the gradient tensor for backward computation, corresponding to `gradOutput` in the formula.</td>
-      <td><ul><li>The H/W axes do not support empty tensors.</li><li>Supports NCHW and NHWC.</li><li>The input dimension must be 4.</li></ul></td>
+      <td><ul><li>The H/W axes do not support empty tensors; empty tensors with an N or C axis of 0 are supported.</li><li>Supports NCHW and NHWC.</li><li>The input dimension must be 4.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>NCHW, NHWC</td>
       <td>4</td>
@@ -139,7 +139,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>inputSize (aclIntArray*)</td>
       <td>Input</td>
       <td>Specifies the spatial size of `gradInput`.</td>
-      <td><ul><li>The size is 4, and the last two elements are both greater than zero.</li><li>When the data format of the input `gradOut` is NCHW, it indicates the spatial size of the output `gradInput` in the N, C, H, and W dimensions respectively; when the data format of the input `gradOut` is NHWC, it indicates the spatial size of the output `gradInput` in the N, H, W, and C dimensions respectively.</li></ul></td>
+      <td><ul><li>The size is 4, and the elements corresponding to H and W must be greater than zero.</li><li>When the data format of the input `gradOut` is NCHW, it indicates the spatial size of the output `gradInput` in the N, C, H, and W dimensions respectively; when the data format of the input `gradOut` is NHWC, it indicates the spatial size of the output `gradInput` in the N, H, W, and C dimensions respectively.</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -169,7 +169,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>gradInput (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the output tensor of the backward computation, corresponding to `gradInput` in the formula.</td>
-      <td><ul><li>The H/W axes do not support empty tensors.</li><li>The data type and data format must be consistent with the input parameter `gradOut`.</li><li>The N and C axes of the shape must be consistent with the input parameter `gradOut`.</li></ul></td>
+      <td><ul><li>The H/W axes do not support empty tensors; empty tensors with an N or C axis of 0 are supported.</li><li>The data type and data format must be consistent with the input parameter `gradOut`.</li><li>The N and C axes of the shape must be consistent with the input parameter `gradOut`, and the H and W axes must be consistent with the H and W in `inputSize`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>NCHW, NHWC</td>
       <td>4</td>
@@ -229,8 +229,8 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
       <td>The input parameter is a required input, output, or required attribute, and is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
       <td>The data type of gradOut is not within the supported range.</td>
     </tr>
     <tr><td>The data types of gradOut and gradInput are inconsistent.</td>
@@ -243,13 +243,25 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
     </tr>
     <tr><td>The size of inputSize is not equal to 4.</td>
     </tr>
-    <tr> <td>An element value in the last two elements of inputSize is less than 1.</td>
+    <tr> <td>An element value corresponding to H or W in inputSize is less than 1.</td>
     </tr>
     <tr><td>The size of gradOut in the H and W dimensions is inconsistent with outputSize[0] and outputSize[1].</td>
     </tr>
     <tr><td>The dimension sizes of the N and C axes of gradOut and gradInput are not equal.</td>
     </tr>
+    <tr><td>The dimension of gradInput is not 4.</td>
+    </tr>
+    <tr><td>The size of gradInput in the H and W dimensions is inconsistent with the H and W in inputSize.</td>
+    </tr>
+    <tr><td>The data format of gradOut or gradInput is not NCHW or NHWC.</td>
+    </tr>
+    <tr><td>The data formats of gradOut and gradInput are inconsistent.</td>
+    </tr>
   </tbody></table>
+
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT products</term>: When scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
+  <!-- end id8 -->
 
 ## aclnnUpsampleNearest2dBackward
 
@@ -306,7 +318,14 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
   outputSize\_W = floor(inputSize\_W * scalesW)
   $$
 
-  These relations are advisory and are not used as rejection conditions during parameter validation: the interface does not return an error code when they are violated (the return code scenarios of the first-phase interface are fully listed in the Return Value section above); they only affect the internal execution branch selection. When the relations are violated, the interface still computes according to the actual values of outputSize and inputSize.
+  These relations are advisory and are not used as rejection conditions during parameter validation: the interface does not return an error code when they are violated (the return code scenarios of the first-phase interface are fully listed in the Return Value section above); they only affect the internal execution branch selection.
+
+  <!-- npu="950" id9 -->
+  - <term>Ascend 950PR&950DT products</term>: When the relations are violated, the computation follows the actual values of scalesH and scalesW; if scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
+  <!-- end id9 -->
+  <!-- npu="A3,910b,910,310p" id10 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: When the relations are violated, the computation still follows the actual values of outputSize and inputSize.
+  <!-- end id10 -->
 
 - Deterministic computation:
   - aclnnUpsampleNearest2dBackward defaults to a deterministic implementation.

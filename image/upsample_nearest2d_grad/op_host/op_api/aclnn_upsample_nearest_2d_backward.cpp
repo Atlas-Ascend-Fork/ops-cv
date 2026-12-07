@@ -8,6 +8,9 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cmath>
+#include <limits>
+
 #include "aclnn/aclnn_base.h"
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/cast.h"
@@ -150,6 +153,33 @@ static bool CheckShape(const aclTensor* gradOut, const aclIntArray* outputSize, 
     return true;
 }
 
+// gradInput 须为 4 维，且 H/W 与 inputSize 的 H/W 一致（inputSize 按 gradOut 布局解释）
+static bool CheckGradInputShape(const aclTensor* gradOut, const aclIntArray* inputSize, const aclTensor* gradInput)
+{
+    OP_CHECK_WRONG_DIMENSION(gradInput, DIM_LIMIT, return false);
+    int64_t inputH = (*inputSize)[DIM_TWO];
+    int64_t inputW = (*inputSize)[DIM_THREE];
+    if (gradOut->GetStorageFormat() == op::Format::FORMAT_NHWC) {
+        inputH = (*inputSize)[DIM_ONE];
+        inputW = (*inputSize)[DIM_TWO];
+    }
+    auto gradInShape = gradInput->GetViewShape();
+    int64_t gradInH = gradInShape.GetDim(DIM_TWO);
+    int64_t gradInW = gradInShape.GetDim(DIM_THREE);
+    if (gradInput->GetStorageFormat() == op::Format::FORMAT_NHWC) {
+        gradInH = gradInShape.GetDim(DIM_ONE);
+        gradInW = gradInShape.GetDim(DIM_TWO);
+    }
+    OP_CHECK(gradInH == inputH && gradInW == inputW,
+             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnUpsampleNearest2dBackward", "grad_input",
+                                                    (std::to_string(gradInH) + ", " + std::to_string(gradInW) + ", " +
+                                                     std::to_string(inputH) + ", " + std::to_string(inputW))
+                                                        .c_str(),
+                                                    "the H/W of grad_input must be equal to the H/W of input_size"),
+             return false);
+    return true;
+}
+
 static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
                                const aclTensor* gradInput)
 {
@@ -165,7 +195,10 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclIntArray* outp
     // 4.检查gradOut和gradInput N/C轴的大小是否一致
     CHECK_RET(CheckNCDimValid(gradInput, gradOut), ACLNN_ERR_PARAM_INVALID);
 
-    // 5. 检查输入元素是否合法
+    // 5. 检查gradInput的维度及其H/W与inputSize是否一致
+    CHECK_RET(CheckGradInputShape(gradOut, inputSize, gradInput), ACLNN_ERR_PARAM_INVALID);
+
+    // 6. 检查输入元素是否合法
     CHECK_RET(CheckInputElements(gradOut, outputSize, inputSize), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;
@@ -338,6 +371,18 @@ aclnnStatus aclnnUpsampleNearest2dBackwardGetWorkspaceSize(const aclTensor* grad
     auto checkRet = CheckParams(gradOut, outputSize, inputSize, gradInput);
     CHECK_RET(checkRet == ACLNN_SUCCESS, checkRet);
 
+    // 950（RegBase）路径 scales 以 float 下发给 kernel，需校验有限且在 float 范围内，避免 double->float 溢出为 inf
+    if (IsRegBase()) {
+        constexpr double maxFloat = static_cast<double>(std::numeric_limits<float>::max());
+        OP_CHECK(
+            std::isfinite(scalesH) && std::isfinite(scalesW) && std::abs(scalesH) <= maxFloat &&
+                std::abs(scalesW) <= maxFloat,
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnUpsampleNearest2dBackward", "scales_h,scales_w",
+                                                   (std::to_string(scalesH) + ", " + std::to_string(scalesW)).c_str(),
+                                                   "scales must be finite and within float range"),
+            return ACLNN_ERR_PARAM_INVALID);
+    }
+
     // resize_nearest_neighbor_v2_grad算子的空tensor在kernel中支持
     if (gradOut->IsEmpty() || gradInput->IsEmpty()) {
         // 根据实际支持情况补充
@@ -355,8 +400,8 @@ aclnnStatus aclnnUpsampleNearest2dBackwardGetWorkspaceSize(const aclTensor* grad
         bool alignCorners = false;
         bool halfPixelCenters = false;
         vector<float> scalesList{};
-        scalesList.push_back(scalesH);
-        scalesList.push_back(scalesW);
+        scalesList.push_back(static_cast<float>(scalesH));
+        scalesList.push_back(static_cast<float>(scalesW));
         const aclFloatArray* scales = uniqueExecutor->AllocFloatArray(scalesList.data(), scalesList.size());
         CHECK_RET(scales != nullptr, ACLNN_ERR_INNER_NULLPTR);
 

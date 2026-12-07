@@ -26,7 +26,8 @@ static Status ParseResizeNearestNeighborV2Grad(const ge::Operator& op_src, ge::O
     input_tensor.SetFormat(ge::FORMAT_NHWC);
     auto ret = op.UpdateInputDesc(POS_0, input_tensor);
     if (ret != ge::GRAPH_SUCCESS) {
-        OP_LOGE(TbeGetName(op).c_str(), "update input format failed.");
+        // UpdateInputDesc 的首错由 GE 下层产生，本层仅记录日志并透传，返回值保持不变
+        OP_LOGE_WITHOUT_REPORT(TbeGetName(op).c_str(), "update input format failed, status=%u.", ret);
         return FAILED;
     }
     ge::TensorDesc output_tensor = op.GetOutputDesc(POS_0);
@@ -34,7 +35,8 @@ static Status ParseResizeNearestNeighborV2Grad(const ge::Operator& op_src, ge::O
     output_tensor.SetFormat(ge::FORMAT_NHWC);
     auto ret_output = op.UpdateOutputDesc(POS_0, output_tensor);
     if (ret_output != ge::GRAPH_SUCCESS) {
-        OP_LOGE(TbeGetName(op).c_str(), "update output format failed.");
+        // UpdateOutputDesc 的首错由 GE 下层产生，本层仅记录日志并透传，返回值保持不变
+        OP_LOGE_WITHOUT_REPORT(TbeGetName(op).c_str(), "update output format failed, status=%u.", ret_output);
         return FAILED;
     }
     return SUCCESS;
