@@ -730,6 +730,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/d_io_u/README.md">d_io_u</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Computes the Distance-IoU (DIoU) between predicted boxes and ground truth boxes: IoU minus a normalized center-distance penalty.</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/d_io_u_grad/README.md">d_io_u_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>

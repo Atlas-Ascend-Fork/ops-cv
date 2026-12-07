@@ -167,41 +167,6 @@ REG_OP(NonMaxSuppressionV4)
     .OP_END_FACTORY_REG(NonMaxSuppressionV4)
 
 /**
-* @brief First calculate the minimum closure area of the two boxes, IoU,
-* The DIoU is obtained by combining the center distance and IoU. \n
-
-* @par Inputs:
-* Two inputs, including:
-* @li bboxes: Bounding boxes, a 2D Tensor of type float16 or float32 with
-* shape (4, N). "N" indicates the number of bounding boxes, and the value
-* "4" refers to [x1, y1, x2, y2] or [x, y, w, h].
-* @li gtboxes: Ground-truth boxes, a 2D Tensor of type float16 or float32
-* with shape (4, M). "M" indicates the number of ground truth boxes, and
-* the value "4" refers to [x1, y1, x2, y2] or [x, y, w, h] . \n
-
-* @par Attributes:
-* @li trans: An optional bool, true for 'xywh', false for 'xyxy', default value is false.
-* @li is_cross: An optional bool, control whether the output shape is [N, M] or [1, N], default value is false.
-* @li mode: An optional string, computation mode, a character string with the value range of [iou, iof],
-* default value is 'iou'. \n
-
-* @par Outputs:
-* overlap: A 2D Tensor of type float16 or float32 with shape [N, M] or [1, N],
-* specifying the IoU or IoF ratio . \n
-
-* @attention Constraints:
-* "is_cross" only support false.
-*/
-REG_OP(DIoU)
-    .INPUT(bboxes, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .INPUT(gtboxes, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .OUTPUT(overlap, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .ATTR(trans, Bool, false)
-    .ATTR(is_cross, Bool, true)
-    .ATTR(mode, String, "iou")
-    .OP_END_FACTORY_REG(DIoU)
-
-/**
 * @brief Performs Dilation2D on the input .
 
 * @par Inputs:

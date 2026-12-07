@@ -728,6 +728,16 @@
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/d_io_u/README.md">d_io_u</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>计算预测框与真实框之间的Distance-IoU (DIoU)：在IoU的基础上减去归一化的中心点距离惩罚。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/d_io_u_grad/README.md">d_io_u_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>
