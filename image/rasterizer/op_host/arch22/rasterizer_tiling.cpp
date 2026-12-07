@@ -14,8 +14,6 @@
  */
 
 #include <string>
-#include <vector>
-#include "base/err_msg.h"
 #include "log/log.h"
 #include "util/math_util.h"
 #include "op_host/tiling_util.h"
@@ -51,11 +49,7 @@ static ge::graphStatus CheckParam(gert::TilingContext* context, const gert::Stor
 
     auto attrs = context->GetAttrs();
     if (attrs == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName,
-                "Runtime attributes are unavailable; check Tiling context construction and Rasterizer registration."}));
+        OP_LOGE_WITHOUT_REPORT(opName, "Required Rasterizer runtime attributes are unavailable.");
         return ge::GRAPH_FAILED;
     }
     const int64_t* width = attrs->GetAttrPointer<int64_t>(IDX_0);
@@ -70,17 +64,11 @@ static ge::graphStatus CheckParam(gert::TilingContext* context, const gert::Stor
         return ge::GRAPH_FAILED;
     }
     if (findicesShape == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, "Output shape findices is unavailable; check Tiling output context construction."}));
+        OP_LOGE_WITHOUT_REPORT(opName, "Output shape metadata for findices is unavailable.");
         return ge::GRAPH_FAILED;
     }
     if (baryShape == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, "Output shape barycentric is unavailable; check Tiling output context construction."}));
+        OP_LOGE_WITHOUT_REPORT(opName, "Output shape metadata for barycentric is unavailable.");
         return ge::GRAPH_FAILED;
     }
 
