@@ -720,10 +720,7 @@ void ComputeRasterizerBranch1Tiling(const RasterizerBranch1TilingInputs& inputs,
 static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
 {
     if (context == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                "Rasterizer", "Tiling context is null; check Rasterizer Tiling invocation and context construction."}));
+        OP_LOGE_WITHOUT_REPORT("Rasterizer", "Tiling context is null; Rasterizer Tiling was invoked without context.");
         return ge::GRAPH_FAILED;
     }
 
@@ -739,10 +736,9 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     const gert::Tensor* dTensor = context->GetOptionalInputTensor(2U);
     const gert::StorageShape* dShape = context->GetOptionalInputShape(2U);
     if ((dTensor == nullptr) != (dShape == nullptr)) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName, "(Optional input d has inconsistent Tensor/shape metadata; both must be "
-                                              "present or both absent. Check Tiling context construction.)"}));
+        OP_LOGE_WITHOUT_REPORT(opName,
+                               "Optional input d has inconsistent Tensor/shape metadata; both must be present or both "
+                               "absent.");
         return ge::GRAPH_FAILED;
     }
     if (dTensor != nullptr && !FillTensorDesc(dTensor, dShape, inputs.d)) {
@@ -759,13 +755,11 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     inputs.outputAllocationSucceeded = findicesShape != nullptr && barycentricShape != nullptr;
     if (!findicesDescReady || !barycentricDescReady) {
         if (!inputs.findices.present || !inputs.barycentric.present) {
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{
-                    opName, (std::string("Output Tensor/shape descriptors are unavailable; findicesReady=") +
-                             std::to_string(findicesDescReady) + ", barycentricReady=" +
-                             std::to_string(barycentricDescReady) + "; check Tiling output context construction.")
-                                .c_str()}));
+            OP_LOGE_WITHOUT_REPORT(opName,
+                                   "Output Tensor/shape descriptors are unavailable; findices present=%s, "
+                                   "barycentric present=%s.",
+                                   inputs.findices.present ? "true" : "false",
+                                   inputs.barycentric.present ? "true" : "false");
         } else {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "findices,barycentric",
                                                    (Ops::Base::ToString(findicesShape->GetStorageShape()) + "," +
@@ -779,11 +773,7 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
 
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
     if (attrs == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName,
-                "Runtime attributes are unavailable; check Tiling context construction and Rasterizer registration."}));
+        OP_LOGE_WITHOUT_REPORT(opName, "Required Rasterizer runtime attributes are unavailable.");
         return ge::GRAPH_FAILED;
     }
     const int64_t* width = attrs->GetInt(0U);
@@ -913,34 +903,18 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
                             .c_str()}));
                 break;
             case RasterizerPublicTilingStatus::kPlatformInvalid:
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{opName, (detail + "; platform resources are unavailable or invalid; "
-                                                                "check the SoC-specific OPP and platform metadata.")
-                                                          .c_str()}));
+                OP_LOGE_WITHOUT_REPORT(opName, "%s; platform resources are unavailable or invalid.", detail.c_str());
                 break;
             case RasterizerPublicTilingStatus::kOutOfMemory:
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{
-                        opName, (detail + "; tiling resource or storage requirements cannot be satisfied; check UB "
-                                          "capacity, system workspace metadata and serialization size limits.")
-                                    .c_str()}));
+                OP_LOGE_WITHOUT_REPORT(opName, "%s; tiling resource or storage requirements cannot be satisfied.",
+                                       detail.c_str());
                 break;
             case RasterizerPublicTilingStatus::kArithmeticOverflow:
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{opName,
-                                              (detail + "; arithmetic overflow while computing tiling/workspace sizes; "
-                                                        "check the tiling strategy and platform resource limits.")
-                                                  .c_str()}));
+                OP_LOGE_WITHOUT_REPORT(opName, "%s; arithmetic overflow while computing tiling/workspace sizes.",
+                                       detail.c_str());
                 break;
             default:
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{opName, (detail + "; expected successful tiling with kernel dispatch "
-                                                                "enabled; check the Rasterizer tiling implementation.")
-                                                          .c_str()}));
+                OP_LOGE_WITHOUT_REPORT(opName, "%s; kernel dispatch was not enabled.", detail.c_str());
                 break;
         }
         return ge::GRAPH_FAILED;
@@ -950,16 +924,13 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     gert::TilingData* rawTilingData = context->GetRawTilingData();
     if (workspaceSizes == nullptr || rawTilingData == nullptr || rawTilingData->GetData() == nullptr ||
         rawTilingData->GetCapacity() < sizeof(RasterizerTilingData)) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, (std::string("Tiling output buffer is unavailable or too small; workspace slot present=") +
-                         std::to_string(workspaceSizes != nullptr) +
-                         ", raw tiling data present=" + std::to_string(rawTilingData != nullptr) + ", capacity=" +
-                         std::to_string(rawTilingData == nullptr ? std::size_t{0U} : rawTilingData->GetCapacity()) +
-                         ", required=" + std::to_string(sizeof(RasterizerTilingData)) +
-                         "; check Tiling context output buffers.")
-                            .c_str()}));
+        const std::size_t capacityBytes = rawTilingData == nullptr ? std::size_t{0U} : rawTilingData->GetCapacity();
+        OP_LOGE_WITHOUT_REPORT(opName,
+                               "Tiling output buffer is unavailable or too small; workspace slot present=%s, raw "
+                               "tiling data present=%s, capacity=%zu bytes, required=%zu bytes.",
+                               workspaceSizes != nullptr ? "true" : "false",
+                               rawTilingData != nullptr ? "true" : "false", capacityBytes,
+                               sizeof(RasterizerTilingData));
         return ge::GRAPH_FAILED;
     }
 
@@ -968,30 +939,16 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     const uint32_t oldScheduleMode = context->GetScheduleMode();
     const uint32_t scheduleMode = result.tilingKey == 1U ? 1U : 0U;
     if (context->SetTilingKey(result.tilingKey) != ge::GRAPH_SUCCESS) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, (std::string("SetTilingKey failed; requested value=") + std::to_string(result.tilingKey) +
-                         "; check the Tiling context output slot.")
-                            .c_str()}));
+        OP_LOGE_WITHOUT_REPORT(opName, "SetTilingKey failed; requested value=%u.", result.tilingKey);
         return ge::GRAPH_FAILED;
     }
     if (context->SetBlockDim(result.tilingData.activeCoreNum) != ge::GRAPH_SUCCESS) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, (std::string("SetBlockDim failed; requested value=") +
-                         std::to_string(result.tilingData.activeCoreNum) + "; check the Tiling context output slot.")
-                            .c_str()}));
+        OP_LOGE_WITHOUT_REPORT(opName, "SetBlockDim failed; requested value=%u.", result.tilingData.activeCoreNum);
         (void)context->SetTilingKey(oldTilingKey);
         return ge::GRAPH_FAILED;
     }
     if (context->SetScheduleMode(scheduleMode) != ge::GRAPH_SUCCESS) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName, (std::string("SetScheduleMode failed; requested value=") +
-                                               std::to_string(scheduleMode) + "; check the Tiling context output slot.")
-                                                  .c_str()}));
+        OP_LOGE_WITHOUT_REPORT(opName, "SetScheduleMode failed; requested value=%u.", scheduleMode);
         (void)context->SetBlockDim(oldBlockDim);
         (void)context->SetTilingKey(oldTilingKey);
         (void)context->SetScheduleMode(oldScheduleMode);
