@@ -457,6 +457,16 @@ stages:
           chip_version: 'KirinX90'
           cases_pool: 'cv_all.json'
           cases_baseline: 'cv.json'
+      A5_smoke:
+        permissions:
+          repository: read
+          id-token: write
+        name: PreSmoke_A5
+        uses: .gitcode/workflows/st_test_action.yml
+        if: env.TARGET_BRANCH == 'master'
+        with:
+          package_name: 'cann-ops-cv_a5_linux-x86_64_ubuntu24.run'
+          image_version: ${{ jobs.JOB_image.outputs.PreSmoke_A5 }}
     pre:
     - type: auto
     fail-fast: false

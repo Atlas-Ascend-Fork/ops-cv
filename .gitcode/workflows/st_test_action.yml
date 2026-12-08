@@ -1,0 +1,105 @@
+name: A5_smoke
+
+on:
+  workflow_call:
+    inputs:
+      package_name:
+        required: true
+        type: string
+      image_version:
+        required: true
+        type: string
+
+jobs:
+  A5_smoke:
+    name: PreSmoke_A5
+    runs-on: ['self-hosted', 'npu=1', 'smoke=501']
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/pre_smoke/${{ inputs.image_version }}
+    steps:
+      - name: Checkout
+        identifier: process_checkout
+        uses: checkout
+        with:
+          ref: ${{ atomgit.event.pull_request.merge_commit_sha }}
+          allow-unsafe-pr-checkout: true
+      - name: oidc_auth
+        uses: huaweicloud-oidc-auth
+        with:
+          audience: ${{ secrets.audience }}
+          agency_urn: ${{ secrets.agency_urn }}
+          provider_urn: ${{ secrets.provider_urn }}
+          region: cn-north-4
+          duration: 3600
+      - name: download
+        uses: obs-download
+        with:
+          endpoint: "https://obs.cn-north-4.myhuaweicloud.com"
+          bucket: "ascend-ci"
+          key: |
+            ${{ env.obs_path }}/pr_filelist.txt
+            ${{ env.obs_path }}/${{ inputs.package_name }}
+          path: ${{ steps.process_checkout.outputs.path }}
+      - name: check_a5_package
+        identifier: check_a5_package
+        env:
+          PACKAGE_PATH: ${{ steps.process_checkout.outputs.path }}/${{ inputs.package_name }}
+        run: |
+          set -e
+          if [[ ! -f "$PACKAGE_PATH" ]]; then
+            echo "A5 package not found: $PACKAGE_PATH" >&2
+            exit 1
+          fi
+          if [[ ! -s "$PACKAGE_PATH" ]]; then
+            echo "A5 compilation produced an empty skip marker. Skipping ST."
+            echo "need_st=no" >> "$ATOMGIT_OUTPUT"
+          else
+            echo "need_st=yes" >> "$ATOMGIT_OUTPUT"
+          fi
+      - name: install_a5_package
+        if: ${{ steps.check_a5_package.outputs.need_st == 'yes' }}
+        env:
+          PACKAGE_PATH: ${{ steps.process_checkout.outputs.path }}/${{ inputs.package_name }}
+        run: |
+          set -e
+          source /usr/local/Ascend/cann/bin/setenv.bash
+          install_args=(--quiet)
+          if bash "$PACKAGE_PATH" --help 2>&1 | grep -q -- '--full'; then
+            install_args+=(--full)
+          fi
+          bash "$PACKAGE_PATH" "${install_args[@]}" <<< y
+      - name: run_st_test
+        if: ${{ steps.check_a5_package.outputs.need_st == 'yes' }}
+        timeout-minutes: 60
+        env:
+          CI_ONLINE_MODE: '1'
+          WORKSPACE: ${{ steps.process_checkout.outputs.path }}
+        run: |
+          set -eo pipefail
+          cd "$WORKSPACE"
+          mkdir -p st
+          {
+            source /usr/local/Ascend/cann/bin/setenv.bash
+            source /opt/conda/bin/activate python312
+            bash scripts/ci/ops_st_test.sh --soc_version=ascend950 --pr_filelist=./pr_filelist.txt
+          } 2>&1 | tee st/a5_smoke.log
+      - name: package_st_results
+        identifier: package_st_results
+        if: ${{ always() && steps.check_a5_package.outputs.need_st == 'yes' }}
+        env:
+          WORKSPACE: ${{ steps.process_checkout.outputs.path }}
+        run: |
+          set -e
+          cd "$WORKSPACE"
+          if [[ -f st/a5_smoke.log ]]; then
+            tar -czf st_950_log.tar.gz st
+            echo "ready=yes" >> "$ATOMGIT_OUTPUT"
+          fi
+      - name: upload_results
+        if: ${{ always() && steps.package_st_results.outputs.ready == 'yes' }}
+        uses: obs-upload
+        with:
+          endpoint: "https://obs.cn-north-4.myhuaweicloud.com"
+          bucket: "ascend-ci"
+          artifact-path: ${{ steps.process_checkout.outputs.path }}/st_950_log.tar.gz
+          object-prefix: ${{ env.obs_path }}/st_results/cann/
