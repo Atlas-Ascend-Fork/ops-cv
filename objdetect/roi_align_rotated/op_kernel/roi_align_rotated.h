@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
+ * Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
  * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -22,6 +22,7 @@
 using namespace AscendC;
 using namespace std;
 constexpr uint32_t BUFFER_NUM = 2;
+constexpr uint32_t ROI_QUEUE_DEPTH = 1;
 constexpr uint32_t INDEX_NUM = 2;
 constexpr uint32_t NUM2 = 2;
 constexpr uint32_t NUM3 = 3;
@@ -99,12 +100,12 @@ public:
         roisGM.SetGlobalBuffer((__gm__ float*)rois, (total_rois_num * rois_info_num));
         outputGM.SetGlobalBuffer((__gm__ float*)output, (total_rois_num * channels * pooled_height * pooled_width));
 
-        pipe.InitBuffer(RoisQueueBatchIdx, BUFFER_NUM, rois_buffer_size);
-        pipe.InitBuffer(RoisQueueCenterX, BUFFER_NUM, rois_buffer_size);
-        pipe.InitBuffer(RoisQueueCenterY, BUFFER_NUM, rois_buffer_size);
-        pipe.InitBuffer(RoisQueueWidth, BUFFER_NUM, rois_buffer_size);
-        pipe.InitBuffer(RoisQueueHeight, BUFFER_NUM, rois_buffer_size);
-        pipe.InitBuffer(RoisQueueTheta, BUFFER_NUM, rois_buffer_size);
+        pipe.InitBuffer(RoisQueueBatchIdx, ROI_QUEUE_DEPTH, rois_buffer_size);
+        pipe.InitBuffer(RoisQueueCenterX, ROI_QUEUE_DEPTH, rois_buffer_size);
+        pipe.InitBuffer(RoisQueueCenterY, ROI_QUEUE_DEPTH, rois_buffer_size);
+        pipe.InitBuffer(RoisQueueWidth, ROI_QUEUE_DEPTH, rois_buffer_size);
+        pipe.InitBuffer(RoisQueueHeight, ROI_QUEUE_DEPTH, rois_buffer_size);
+        pipe.InitBuffer(RoisQueueTheta, ROI_QUEUE_DEPTH, rois_buffer_size);
         pipe.InitBuffer(PwBuffer, rois_buffer_size);
         pipe.InitBuffer(PhBuffer, rois_buffer_size);
         pipe.InitBuffer(BinSizeHBuffer, rois_buffer_size);
@@ -570,7 +571,7 @@ private:
 
 private:
     TPipe pipe;
-    TQue<QuePosition::VECIN, BUFFER_NUM> RoisQueueBatchIdx, RoisQueueCenterX, RoisQueueCenterY, RoisQueueHeight,
+    TQue<QuePosition::VECIN, ROI_QUEUE_DEPTH> RoisQueueBatchIdx, RoisQueueCenterX, RoisQueueCenterY, RoisQueueHeight,
         RoisQueueWidth, RoisQueueTheta;
     TQue<QuePosition::VECIN, BUFFER_NUM> inQueueInput;
     TQue<QuePosition::VECOUT, BUFFER_NUM> CountChannelBuffer, ValueBuffer, OutputValueBuffer;
