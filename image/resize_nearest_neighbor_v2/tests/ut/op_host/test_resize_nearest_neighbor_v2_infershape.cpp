@@ -196,3 +196,51 @@ TEST_F(ResizeNearestNeighborV2InfershapeTest, resize_nearest_neighbor_v2_infersh
 
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
 }
+
+// size 输入元素个数不为 2 时 InferShape 失败，并正式上报 EZ0014 参数 shape size 错误
+TEST_F(ResizeNearestNeighborV2InfershapeTest, resize_nearest_neighbor_v2_infershape_size_elms_rejected)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape inputSizeShape = {{3}, {3}};
+    gert::StorageShape outputShape = {{1, 2, 8, 8}, {1, 2, 8, 8}};
+    int size_value[3] = {8, 8, 8};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeNearestNeighborV2",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}});
+
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
+
+// x 输入 format 不支持（ND）时 InferShape 失败，并正式上报 EZ0035 参数 format 错误
+TEST_F(ResizeNearestNeighborV2InfershapeTest, resize_nearest_neighbor_v2_infershape_format_rejected)
+{
+    gert::StorageShape inputXShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape outputShape = {{1, 2, 8, 8}, {1, 2, 8, 8}};
+    int size_value[2] = {8, 8};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeNearestNeighborV2",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}});
+
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
+
+// x 输入为 3D 时 InferShape 失败，并正式上报 EZ0011 参数 shape dim 错误
+TEST_F(ResizeNearestNeighborV2InfershapeTest, resize_nearest_neighbor_v2_infershape_x_rank_rejected)
+{
+    gert::StorageShape inputXShape = {{2, 3, 32}, {2, 3, 32}};
+    gert::StorageShape inputSizeShape = {{2}, {2}};
+    gert::StorageShape outputShape = {{2, 8, 8}, {2, 8, 8}};
+    int size_value[2] = {8, 8};
+
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeNearestNeighborV2",
+        {{inputXShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputSizeShape, ge::DT_INT32, ge::FORMAT_ND, true, size_value}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}});
+
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
