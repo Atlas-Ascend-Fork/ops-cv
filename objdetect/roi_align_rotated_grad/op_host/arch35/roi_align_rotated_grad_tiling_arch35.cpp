@@ -82,18 +82,14 @@ static bool RequireNotNull(Context* context, const void* ptr, const char* what)
     if (ptr != nullptr) {
         return true;
     }
-    OP_LOGE_WITHOUT_REPORT(OpNameOf(context), "%s is nullptr", what);
+    OP_LOGE(OpNameOf(context), "%s is nullptr; operator: %s", what, Ops::Base::GetOpInfo(context).c_str());
     return false;
 }
 
 template <typename Context>
 static void ReportTilingFailure(Context* context, const std::string& reason)
 {
-    const char* opName = OpNameOf(context);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE(OpNameOf(context), "%s; operator: %s", reason.c_str(), Ops::Base::GetOpInfo(context).c_str());
 }
 
 // ══ 平台信息获取 ════════════════════════════════════════════════════════════
@@ -106,12 +102,12 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
     if (coreNum == 0) {
-        ReportTilingFailure(context, "coreNum is 0");
+        ReportTilingFailure(context, "coreNum is 0, must be > 0");
         return ge::GRAPH_FAILED;
     }
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     if (ubSize == 0) {
-        ReportTilingFailure(context, "ubSize is 0");
+        ReportTilingFailure(context, "ubSize is 0, must be > 0");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

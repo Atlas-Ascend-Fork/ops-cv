@@ -47,13 +47,10 @@ static ge::graphStatus InferShape4PasteSubImg(gert::InferShapeContext* context)
     OP_CHECK_IF(combineShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "combine_img"),
                 return GRAPH_FAILED);
     auto outShape = context->GetOutputShape(IDX_OUT);
-    OP_CHECK_IF(
-        outShape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName() == nullptr ? "PasteSubImg" : context->GetNodeName(),
-                                      "GetOutputShape(0) is null; InferShape cannot continue"})),
-        return GRAPH_FAILED);
+    OP_CHECK_IF(outShape == nullptr,
+                OP_LOGE(context->GetNodeName(), "GetOutputShape(0) is null; InferShape cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
+                return GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*combineShape)) {
         Ops::Base::SetUnknownRank(*outShape);

@@ -179,3 +179,49 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_invalid_shape)
     std::vector<size_t> expectWorkspaces = {};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, expectTilingKey, expectTilingData, expectWorkspaces);
 }
+
+// 用例0 的合法输入，平台参数可调（coreNum / ubSize / tiling data 容量），用于构造 host 侧内部失败场景
+static gert::TilingContextPara MakeTilingPara(uint64_t coreNum, uint64_t ubSize, uint64_t tilingDataSize)
+{
+    static struct RoiAlignRotatedGradCompileInfoUT {
+    } compileInfo;
+    return gert::TilingContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{10, 2, 2, 6}, {10, 2, 2, 6}}, ge::DT_FLOAT, ge::FORMAT_ND}, // input x_grad [N, PH, PW, C]
+            {{{6, 10}, {6, 10}}, ge::DT_FLOAT, ge::FORMAT_ND},             // input rois [6, N]
+        },
+        {
+            {{{5, 8, 8, 6}, {5, 8, 8, 6}}, ge::DT_FLOAT, ge::FORMAT_ND}, // output y_grad [B, H, W, C]
+        },
+        {
+            gert::TilingContextPara::OpAttr("y_grad_shape",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
+            gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+        },
+        &compileInfo, "Ascend950", coreNum, ubSize, tilingDataSize);
+}
+
+// 用例5：平台信息 AIV 核数为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_core_num_zero_fails)
+{
+    ExecuteTestCase(MakeTilingPara(0, 262144, 4096), ge::GRAPH_FAILED);
+}
+
+// 用例6：平台信息 UB 大小为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_size_zero_fails)
+{
+    ExecuteTestCase(MakeTilingPara(64, 0, 4096), ge::GRAPH_FAILED);
+}
+
+// 用例7：tiling data 容量小于 RoiAlignRotatedGradTilingData——GetTilingData 返回空，
+// host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_tiling_data_too_small_fails)
+{
+    ExecuteTestCase(MakeTilingPara(64, 262144, 8), ge::GRAPH_FAILED);
+}
