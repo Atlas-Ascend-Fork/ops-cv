@@ -45,14 +45,6 @@ namespace optiling {
 
 using namespace Ops::Cv::OpTiling;
 
-static void ReportTilingFailure(const std::string& detail)
-{
-    OP_LOGE_WITHOUT_REPORT("ROIAlign", "%s", detail.c_str());
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {"ROIAlign", detail.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-}
-
 constexpr int64_t PER_CORE_MIN = 1024;
 constexpr int64_t WARP_SIZE = 32;
 constexpr uint32_t DCACHE_SIZE = 128 * 1024;
@@ -119,12 +111,12 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
     if (coreNum == 0) {
-        ReportTilingFailure("coreNum is 0");
+        OP_LOGE(context, "coreNum is 0, expected > 0");
         return ge::GRAPH_FAILED;
     }
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     if (ubSize == 0) {
-        ReportTilingFailure("ubSize is 0");
+        OP_LOGE(context, "ubSize is 0, expected > 0");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -298,10 +290,9 @@ static ge::graphStatus ROIAlignTilingFunc(gert::TilingContext* context)
     // Fill tiling data
     ROIAlignTilingData* tiling = context->GetTilingData<ROIAlignTilingData>();
     ROI_ALIGN_CHECK_NULL(context, tiling);
-    if (memset_s(tiling, sizeof(ROIAlignTilingData), 0, sizeof(ROIAlignTilingData)) != EOK) {
-        ReportTilingFailure("memset_s tiling data failed");
-        return ge::GRAPH_FAILED;
-    }
+    const errno_t memsetRet = memset_s(tiling, sizeof(ROIAlignTilingData), 0, sizeof(ROIAlignTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "memset_s tiling failed, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     tiling->totalElements = totalElements;
     tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
@@ -338,15 +329,14 @@ static ge::graphStatus ROIAlignTilingFunc(gert::TilingContext* context)
 
     // Set local memory size
     if (ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE) {
-        ReportTilingFailure("ubSize " + std::to_string(ubSize) +
-                            " is not greater than DCACHE_SIZE + STATIC_UB_ESTIMATE");
+        OP_LOGE(context, "ubSize %lu is not greater than DCACHE_SIZE + STATIC_UB_ESTIMATE %u, expected > %u", ubSize,
+                DCACHE_SIZE + STATIC_UB_ESTIMATE, DCACHE_SIZE + STATIC_UB_ESTIMATE);
         return ge::GRAPH_FAILED;
     }
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    if (res != ge::GRAPH_SUCCESS) {
-        ReportTilingFailure("SetLocalMemorySize failed, rc=" + std::to_string(static_cast<int32_t>(res)));
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(res != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "SetLocalMemorySize failed, rc=%d", static_cast<int32_t>(res)),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

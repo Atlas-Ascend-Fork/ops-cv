@@ -592,6 +592,81 @@ TEST_F(ROIAlignTiling, roi_align_tiling_invalid_rois_n_count_mismatch)
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
 }
 
+// 校验: 平台信息查询失败（GetCoreNumAiv 返回 0）时 tiling 拒绝执行
+TEST_F(ROIAlignTiling, roi_align_tiling_invalid_core_num_zero)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{1, 4, 8, 8}, {1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 4, 4, 4}, {2, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 0, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
+// 校验: 平台信息查询失败（GetCoreMemSize 返回 0）时 tiling 拒绝执行
+TEST_F(ROIAlignTiling, roi_align_tiling_invalid_ub_size_zero)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{1, 4, 8, 8}, {1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 4, 4, 4}, {2, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 64, 0, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
+// 校验: ubSize 不大于 DCACHE_SIZE + STATIC_UB_ESTIMATE（128K 边界值）时 tiling 拒绝执行
+TEST_F(ROIAlignTiling, roi_align_tiling_invalid_ub_size_below_dcache)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{1, 4, 8, 8}, {1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 4, 4, 4}, {2, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 64, 131072, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
 // 校验: K * C * pooled_height * pooled_width 超过 INT64_MAX 时必须在乘法前拒绝
 TEST_F(ROIAlignTiling, roi_align_tiling_total_elements_int64_overflow)
 {
