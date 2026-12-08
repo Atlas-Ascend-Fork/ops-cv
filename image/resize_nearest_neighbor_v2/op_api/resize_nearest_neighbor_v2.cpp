@@ -77,7 +77,8 @@ static const aclTensor* ResizeNearestNeighborV2AICORE(const aclTensor* x, const 
     }
 
     OP_CHECK(ret == ACLNN_SUCCESS,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "ResizeNearestNeighborV2AiCore ADD_TO_LAUNCHER_LIST_AICORE failed."),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "ResizeNearestNeighborV2AiCore ADD_TO_LAUNCHER_LIST_AICORE failed."),
              return nullptr);
     return y;
 }

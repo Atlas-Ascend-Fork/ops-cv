@@ -1121,11 +1121,11 @@ ge::graphStatus ResizeNearestNeighborV2AscendCTilingImpl::Init()
     ubSize_ = static_cast<int64_t>(ubSize);
     OP_LOGI(context_->GetNodeName(), "coreNum_:%ld, ubSize_:%ld, ubBlockSize_:%ld", coreNum_, ubSize_, ubBlockSize_);
     // Get attrs: alignCorners, halfPixelCenters, scales
-    OP_CHECK_IF((GetAttrInfo() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "GetAttrInfo failed."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((GetAttrInfo() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetAttrInfo failed."), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((GetDtypeInfo() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "GetDtypeInfo failed."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((GetDtypeInfo() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetDtypeInfo failed."), return ge::GRAPH_FAILED);
 
     // Check format and dims match or not.
     if (CheckFormatMatchDims() != ge::GRAPH_SUCCESS) {
@@ -1136,12 +1136,12 @@ ge::graphStatus ResizeNearestNeighborV2AscendCTilingImpl::Init()
     SetDimsByFormat();
 
     // Check dims valid
-    OP_CHECK_IF(CheckDimsValid() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "check dims valid failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CheckDimsValid() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "check dims valid failed"), return ge::GRAPH_FAILED);
 
     // Check input size
-    OP_CHECK_IF(CheckInputSize() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "get input size failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CheckInputSize() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "get input size failed"), return ge::GRAPH_FAILED);
 
     // compute new scales
     SetScales();
@@ -1153,8 +1153,8 @@ ge::graphStatus ResizeNearestNeighborV2AscendCTilingImpl::DoTiling()
 {
     OP_LOGD(context_->GetNodeName(), "Enter ResizeNearestNeighborV2AscendCTilingImpl DoTiling.");
 
-    OP_CHECK_IF((TilingStrategy() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "tiling strategy failed."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((TilingStrategy() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "tiling strategy failed."), return ge::GRAPH_FAILED);
     FillTilingData();
     PrintTilingData();
     if (schId_ == SCHEDULE_ID_GATHER_ALL_HW || schId_ == SCHEDULE_ID_GATHER_CUT_H) {
@@ -1185,12 +1185,12 @@ ge::graphStatus Tiling4ResizeNearestNeighborV2ForAscendC(gert::TilingContext* co
 
     ResizeNearestNeighborV2AscendCTilingImpl tilingImpl = ResizeNearestNeighborV2AscendCTilingImpl(context);
     if (tilingImpl.Init() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4ResizeNearestNeighborV2ForAscendC init failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling4ResizeNearestNeighborV2ForAscendC init failed.");
         return ge::GRAPH_FAILED;
     }
 
     if (tilingImpl.DoTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4ResizeNearestNeighborV2ForAscendC do tiling failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling4ResizeNearestNeighborV2ForAscendC do tiling failed.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
