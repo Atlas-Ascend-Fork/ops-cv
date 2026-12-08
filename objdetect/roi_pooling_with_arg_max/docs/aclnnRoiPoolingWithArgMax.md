@@ -92,7 +92,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnRoiPoolingWithArgMaxGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnRoiPoolingWithArgMax”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnRoiPoolingWithArgMaxGetWorkspaceSize(
   const aclTensor   *x,
   const aclTensor   *rois,
@@ -106,7 +106,7 @@ aclnnStatus aclnnRoiPoolingWithArgMaxGetWorkspaceSize(
   aclOpExecutor    **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRoiPoolingWithArgMax(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -327,7 +327,7 @@ aclnnStatus aclnnRoiPoolingWithArgMax(
 
 - 确定性计算：
   - aclnnRoiPoolingWithArgMax默认确定性实现。
-- x.shape[0] 表示输入 batch 数；y、argmax 的 shape[0] 等于 rois.shape[0]（num_rois）。
+- x.shape[0] 表示输入batch数；y、argmax的shape[0] 等于rois.shape[0]（num_rois）。
 
 ## 调用示例
 

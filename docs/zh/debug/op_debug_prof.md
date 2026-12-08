@@ -84,7 +84,7 @@
 
   可通过如下宏打印算子执行过程中的日志信息，包括DEBUG、INFO、WARN、ERROR级别日志。
 
-  ```Cpp
+  ```cpp
   KERNEL_LOG_DEBUG(fmt, …)      // fmt参数表示格式控制字符串
   KERNEL_LOG_INFO(fmt, …)
   KERNEL_LOG_WARN(fmt, …)

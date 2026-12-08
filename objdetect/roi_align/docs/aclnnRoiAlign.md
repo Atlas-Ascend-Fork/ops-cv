@@ -29,7 +29,7 @@ RoiAlign是一种池化层，用于非均匀输入尺寸的特征图，并输出
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnRoiAlignGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnRoiAlign”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnRoiAlignGetWorkspaceSize(
   const aclTensor*        self,
   const aclTensor*        rois,
@@ -44,7 +44,7 @@ aclnnStatus aclnnRoiAlignGetWorkspaceSize(
   aclOpExecutor**         executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRoiAlign(
   void*                   workspace,
   uint64_t                workspaceSize,
@@ -102,7 +102,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">batchIndices(aclTensor*)</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">表示每batch对应图像的索引。</td>
-      <td class="tg-0lax">元素需满足 0 &lt;= v &lt; self.shape[0]，由调用方保证；算子不对索引取值做运行时校验。</td>
+      <td class="tg-0lax">元素需满足0 &lt;= v &lt; self.shape[0]，由调用方保证；算子不对索引取值做运行时校验。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1维，为(numRois,)</td>
@@ -305,8 +305,8 @@ aclnnStatus aclnnRoiAlign(
 - batchIndices：每个元素需满足 `0 <= v < self.shape[0]`，由调用方保证合法；算子不对索引取值做运行时校验。
 - rois：坐标需满足 `0 <= x1 <= x2 <= W/spatialScale`、`0 <= y1 <= y2 <= H/spatialScale`，由调用方保证；坐标超出W/spatialScale、H/spatialScale上界时算子不报错，换算到特征图尺度后落在采样窗口`[-1, W]×[-1, H]`之外的采样点不参与插值（贡献为0）。
 - outputHeight/outputWidth：需满足 `1 <= 值 <= INT32_MAX`。
-- samplingRatio：需满足 `0 <= 值 <= 46340`（即 floor(sqrt(INT32_MAX))）。
-- spatialScale：需为有限值且大于 0。
+- samplingRatio：需满足 `0 <= 值 <= 46340`（即floor(sqrt(INT32_MAX))）。
+- spatialScale：需为有限值且大于0。
 
 ## 调用示例
 

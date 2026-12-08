@@ -54,7 +54,7 @@
     <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
-    <td>将滑动局部块重排组合为批处理图像张量（Col2Im，kernel_size/output_size 为 const tensor 输入）。</td>
+    <td>将滑动局部块重排组合为批处理图像张量（Col2Im，kernel_size/output_size为const tensor输入）。</td>
   </tr>
   <tr>
     <td>image</td>
@@ -214,7 +214,7 @@
     <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
-    <td>图像双线性插值采样算子，用于 OCR 场景中的图像变形缩放。接收预处理好的四角像素值和浮点坐标，通过双线性插值计算输出像素值。</td>
+    <td>图像双线性插值采样算子，用于OCR场景中的图像变形缩放。接收预处理好的四角像素值和浮点坐标，通过双线性插值计算输出像素值。</td>
   </tr>
   <tr>
     <td>image</td>
@@ -244,7 +244,7 @@
     <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
-    <td>面向图像或特征图 patch 拼接场景的区域累加算子，从源图像按指定矩形子区域提取像素，经坐标缩放与平移量映射到目标画布对应位置执行逐元素累加，适用于图像拼接、超分辨率回填、滑窗推理特征图聚合等场景。</td>
+    <td>面向图像或特征图patch拼接场景的区域累加算子，从源图像按指定矩形子区域提取像素，经坐标缩放与平移量映射到目标画布对应位置执行逐元素累加，适用于图像拼接、超分辨率回填、滑窗推理特征图聚合等场景。</td>
   </tr>
   <tr>
     <td>image</td>
@@ -274,7 +274,7 @@
     <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
-    <td>将 RGB 图像转换为 YUV422 (YUYV 打包格式) 色彩空间。</td>
+    <td>将RGB图像转换为YUV422 (YUYV打包格式) 色彩空间。</td>
   </tr>
   <tr>
     <td>image</td>
@@ -604,7 +604,7 @@
     <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
-    <td>将 YUV444 格式图像数据转换为 YUV422 格式。</td>
+    <td>将YUV444格式图像数据转换为YUV422格式。</td>
   </tr>
   <tr>
     <td>image</td>
@@ -764,7 +764,7 @@
     <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
-    <td>计算可变形 ROI 池化对 feature_map 和 offset 的反向梯度。</td>
+    <td>计算可变形ROI池化对feature_map和offset的反向梯度。</td>
   </tr>
   <tr>
     <td>objdetect</td>

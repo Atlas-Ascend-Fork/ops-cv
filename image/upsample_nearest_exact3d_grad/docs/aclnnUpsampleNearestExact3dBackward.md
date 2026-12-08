@@ -83,7 +83,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnUpsampleNearestExact3dBackwardGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnUpsampleNearestExact3dBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnUpsampleNearestExact3dBackwardGetWorkspaceSize(
   const aclTensor   *gradOut,
   const aclIntArray *outputSize,
@@ -96,7 +96,7 @@ aclnnStatus aclnnUpsampleNearestExact3dBackwardGetWorkspaceSize(
   aclOpExecutor    **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnUpsampleNearestExact3dBackward(
   void          *workspace,
   uint64_t       workspaceSize,

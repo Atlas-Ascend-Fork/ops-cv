@@ -195,7 +195,7 @@ resultData[3] is: 4.000000
 
    为方便理解，以`AddExample`算子为例，调用脚本如下，仅供参考，全量代码参见[test_aclnn_add_example.cpp](../../../examples/add_example/examples/test_aclnn_add_example.cpp)。
 
-   ```Cpp
+   ```cpp
    int main()
    {
        // 1. 调用acl进行device/stream初始化

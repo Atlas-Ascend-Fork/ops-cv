@@ -25,7 +25,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnThreeInterpolateBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnThreeInterpolateBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnThreeInterpolateBackwardGetWorkspaceSize(
   const aclTensor *grad_x,
   const aclTensor *idx,
@@ -36,7 +36,7 @@ aclnnStatus aclnnThreeInterpolateBackwardGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnThreeInterpolateBackward(
   void          *workspace,
   uint64_t       workspace_size,
@@ -461,7 +461,7 @@ int main() {
   >
   > 本示例输入和输出的shape为3D，数据格式为ND。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

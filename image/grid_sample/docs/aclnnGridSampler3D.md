@@ -132,7 +132,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnGridSampler3DGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnGridSampler3D”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnGridSampler3DGetWorkspaceSize(
   const aclTensor *input,
   const aclTensor *grid,
@@ -144,7 +144,7 @@ aclnnStatus aclnnGridSampler3DGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnGridSampler3D(
   void          *workspace,
   uint64_t       workspaceSize,

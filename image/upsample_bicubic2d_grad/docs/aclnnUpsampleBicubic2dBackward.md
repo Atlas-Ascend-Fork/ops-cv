@@ -70,7 +70,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnUpsampleBicubic2dBackwardGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnUpsampleBicubic2dBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnUpsampleBicubic2dBackwardGetWorkspaceSize(
   const aclTensor*   gradOut,
   const aclIntArray* outputSize,
@@ -83,7 +83,7 @@ aclnnStatus aclnnUpsampleBicubic2dBackwardGetWorkspaceSize(
   aclOpExecutor**    executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnUpsampleBicubic2dBackward(
   void          *workspace,
   uint64_t       workspaceSize,

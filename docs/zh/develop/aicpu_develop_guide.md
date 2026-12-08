@@ -68,7 +68,7 @@ ${op_name}                              # 替换为实际算子名的小写下�
 
 若```${op_class}```为全新算子分类需额外在`CMakeLists`中添加`add_subdirectory(${op_class})`，否则无法正常编译。
 
-```Cpp
+```cpp
 if(ENABLE_EXPERIMENTAL)
   # genop新增experimental算子分类
   # add_subdirectory(${op_class})
@@ -143,7 +143,7 @@ Compute函数实现与AI CPU算子注册
 
 如需查看详细实现，请参考[add_example_aicpu_aicpu.cpp](../../../examples/add_example_aicpu/op_kernel_aicpu/add_example_aicpu_aicpu.cpp)。
 
-```C++
+```c++
 // 2、Compute函数实现
 #include "add_example_aicpu.h"
 

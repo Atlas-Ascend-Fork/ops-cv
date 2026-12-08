@@ -39,7 +39,7 @@
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnMrgbaCustomGetWorkspaceSize”接口获取计算所需
 workspace大小以及包含了算子计算流程的执行器，再调用“aclnnMrgbaCustom”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnMrgbaCustomGetWorkspaceSize(
   const aclTensor*      rgb,
   const aclTensor*      alpha,
@@ -48,7 +48,7 @@ aclnnStatus aclnnMrgbaCustomGetWorkspaceSize(
   aclOpExecutor**       executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnMrgbaCustom(
   void*                 workspace,
   uint64_t              workspaceSize,

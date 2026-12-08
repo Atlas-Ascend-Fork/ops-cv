@@ -67,7 +67,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用`aclnnUpsampleLinear1dGetWorkspaceSize`接口获取入参并根据计算流程计算所需workspace大小，再调用`aclnnUpsampleLinear1d`接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnUpsampleLinear1dGetWorkspaceSize(
   const aclTensor   *self,
   const aclIntArray *outputSize,
@@ -78,7 +78,7 @@ aclnnStatus aclnnUpsampleLinear1dGetWorkspaceSize(
   aclOpExecutor    **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnUpsampleLinear1d(
   void          *workspace,
   uint64_t       workspaceSize,

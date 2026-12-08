@@ -29,7 +29,7 @@ RoiAlign是一种池化层，用于非均匀输入尺寸的特征图，并输出
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnRoiAlignV2GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnRoiAlignV2”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnRoiAlignV2GetWorkspaceSize(
   const aclTensor*        self,
   const aclTensor*        boxes,
@@ -43,7 +43,7 @@ aclnnStatus aclnnRoiAlignV2GetWorkspaceSize(
   aclOpExecutor**         executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRoiAlignV2(
   void*                   workspace,
   uint64_t                workspaceSize,
@@ -268,8 +268,8 @@ aclnnStatus aclnnRoiAlignV2(
 - 空Tensor处理：
   - self或boxes为空Tensor时，将out填充为0并返回成功。
 - self：B、C、inputHeight、inputWidth均不支持0维。
-- pooledHeight 和 pooledWidth 需小于等于 INT32_MAX（2147483647）。
-- samplingRatio：需满足 `0 <= 值 <= 46340`（即 floor(sqrt(INT32_MAX))）。
+- pooledHeight和pooledWidth需小于等于INT32_MAX（2147483647）。
+- samplingRatio：需满足 `0 <= 值 <= 46340`（即floor(sqrt(INT32_MAX))）。
 
 ## 调用示例
 

@@ -287,7 +287,7 @@ aclnnStatus aclnnRoiPoolingGradWithArgMax(
 - gradOutput、argmax的shape[2]等于pooledH，shape[3]等于pooledW。
 - pooledH、pooledW大于0。
 - rois.shape[0]、gradOutput.shape[0]小于等于1024。
-- `rois` 的坐标分量（x1/y1/x2/y2）不参与反向计算，任意值均被接受；`batchId` 越界时该 ROI 被静默跳过。
+- `rois` 的坐标分量（x1/y1/x2/y2）不参与反向计算，任意值均被接受；`batchId` 越界时该ROI被静默跳过。
 - 确定性计算：
   - aclnnRoiPoolingGradWithArgMax默认非确定性实现，不支持开启。
 

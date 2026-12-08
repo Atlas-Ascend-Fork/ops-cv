@@ -276,7 +276,7 @@ aclnnStatus aclnnCIoU(
 - 空Tensor处理：
   - 任一输入为空Tensor时，直接返回成功（workspaceSize为0）。
 - 若输入格式为[x0, y0, x1, y1]，(x0, y0)和(x1, y1)分别表示矩形框的左上角和右下角，需满足x1 > x0，y1 > y0。
-- `isCross=false`时 M 与 N 需一致；第二维 N 支持任意非负整数。
+- `isCross=false`时M与N需一致；第二维N支持任意非负整数。
 - `isCross`目前仅支持`false`。
 
 ## 调用示例
