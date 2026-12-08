@@ -214,27 +214,22 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
     OP_LOGI(context->GetNodeName(), "Begin to do PasteSubImgTilingFunc");
 
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_IF(
-        platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "GetPlatformInfo is null; Tiling cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(platformInfo == nullptr,
+                OP_LOGE(context->GetNodeName(), "GetPlatformInfo is null; Tiling cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     uint32_t coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(
-        coreNum == 0,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "GetCoreNumAiv returned 0; Tiling cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0,
+                OP_LOGE(context->GetNodeName(), "GetCoreNumAiv is 0, must be > 0; Tiling cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(
         ubSize == 0,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "GetCoreMemSize(UB) returned 0; Tiling cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "GetCoreMemSize(UB) is 0, must be > 0; Tiling cannot continue; operator: %s",
+                Ops::Base::GetOpInfo(context).c_str()),
         return ge::GRAPH_FAILED);
 
     auto patchShape = context->GetInputShape(IDX_PATCH_IMG);
@@ -298,9 +293,8 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
 
     auto attrs = context->GetAttrs();
     OP_CHECK_IF(attrs == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "GetAttrs is null; Tiling cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "GetAttrs is null; Tiling cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
                 return ge::GRAPH_FAILED);
 
     int64_t patchCoordArr[4] = {};
@@ -364,20 +358,15 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
     if (coord.activeH == 0 || coord.activeW == 0) {
         OP_LOGI(context->GetNodeName(), "active region is empty, skip as no-op");
         PasteSubImgTilingData* tdNoop = context->GetTilingData<PasteSubImgTilingData>();
-        OP_CHECK_IF(
-            tdNoop == nullptr,
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                "GetTilingData is null; Tiling cannot continue"})),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(tdNoop == nullptr,
+                    OP_LOGE(context->GetNodeName(), "GetTilingData is null; Tiling cannot continue; operator: %s",
+                            Ops::Base::GetOpInfo(context).c_str()),
+                    return ge::GRAPH_FAILED);
         auto memsetNoopRet = memset_s(tdNoop, sizeof(PasteSubImgTilingData), 0, sizeof(PasteSubImgTilingData));
         OP_CHECK_IF(memsetNoopRet != EOK,
-                    REPORT_PREDEFINED_ERR_MSG(
-                        "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                        (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                  (std::string("Failed to memset tiling data, ret is ") +
-                                                   std::to_string(memsetNoopRet) + "; Tiling cannot continue")
-                                                      .c_str()})),
+                    OP_LOGE(context->GetNodeName(),
+                            "Failed to memset tiling data, ret is %d; Tiling cannot continue; operator: %s",
+                            memsetNoopRet, Ops::Base::GetOpInfo(context).c_str()),
                     return ge::GRAPH_FAILED);
         tdNoop->rank = RANK_MERGED;
         tdNoop->bufferSize = 32;
@@ -385,12 +374,11 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
         context->SetBlockDim(1);
         context->SetTilingKey(GET_TPL_TILING_KEY(static_cast<uint64_t>(PASTE_SUB_IMG_KEY_UBAXIS_C)));
         size_t* workspacesNoop = context->GetWorkspaceSizes(1);
-        OP_CHECK_IF(workspacesNoop == nullptr,
-                    REPORT_PREDEFINED_ERR_MSG(
-                        "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                        (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                  "GetWorkspaceSizes(1) is null; Tiling cannot continue"})),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            workspacesNoop == nullptr,
+            OP_LOGE(context->GetNodeName(), "GetWorkspaceSizes(1) is null; Tiling cannot continue; operator: %s",
+                    Ops::Base::GetOpInfo(context).c_str()),
+            return ge::GRAPH_FAILED);
         workspacesNoop[0] = 0;
         return ge::GRAPH_SUCCESS;
     }
@@ -425,18 +413,14 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
 
     PasteSubImgTilingData* td = context->GetTilingData<PasteSubImgTilingData>();
     OP_CHECK_IF(td == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "GetTilingData is null; Tiling cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "GetTilingData is null; Tiling cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
                 return ge::GRAPH_FAILED);
     auto memsetRet = memset_s(td, sizeof(PasteSubImgTilingData), 0, sizeof(PasteSubImgTilingData));
     OP_CHECK_IF(
         memsetRet != EOK,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            (std::string("Failed to memset tiling data, ret is ") +
-                                                             std::to_string(memsetRet) + "; Tiling cannot continue")
-                                                                .c_str()})),
+        OP_LOGE(context->GetNodeName(), "Failed to memset tiling data, ret is %d; Tiling cannot continue; operator: %s",
+                memsetRet, Ops::Base::GetOpInfo(context).c_str()),
         return ge::GRAPH_FAILED);
 
     td->rank = RANK_MERGED;
@@ -466,12 +450,10 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
     context->SetTilingKey(GET_TPL_TILING_KEY(static_cast<uint64_t>(split.tilingKey)));
 
     size_t* workspaces = context->GetWorkspaceSizes(1);
-    OP_CHECK_IF(
-        workspaces == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "GetWorkspaceSizes(1) is null; Tiling cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(workspaces == nullptr,
+                OP_LOGE(context->GetNodeName(), "GetWorkspaceSizes(1) is null; Tiling cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
+                return ge::GRAPH_FAILED);
     workspaces[0] = 0;
 
     OP_LOGI(context->GetNodeName(),
@@ -486,19 +468,15 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
 static ge::graphStatus TilingPrepareForPasteSubImg(gert::TilingParseContext* context)
 {
     auto compileInfo = context->GetCompiledInfo<PasteSubImgCompileInfo>();
-    OP_CHECK_IF(
-        compileInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "GetCompiledInfo is null; TilingParse cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo == nullptr,
+                OP_LOGE(context->GetNodeName(), "GetCompiledInfo is null; TilingParse cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
+                return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_IF(
-        platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "GetPlatformInfo is null; Tiling cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(platformInfo == nullptr,
+                OP_LOGE(context->GetNodeName(), "GetPlatformInfo is null; TilingParse cannot continue; operator: %s",
+                        Ops::Base::GetOpInfo(context).c_str()),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
