@@ -42,6 +42,7 @@ public:
 
         this->Attr("align_corners").AttrType(OPTIONAL).Bool(false);
         this->Attr("scale").AttrType(OPTIONAL).Float(0.0f);
+        this->Attr("input_size").AttrType(OPTIONAL).ListInt({-1});
 
         OpAICoreConfig aicoreConfig;
         aicoreConfig.DynamicCompileStaticFlag(true)

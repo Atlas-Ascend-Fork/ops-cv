@@ -100,14 +100,21 @@ English | [简体中文](./README.md)
       <td>LIST_FLOAT</td>
       <td>-</td>
     </tr>
+    <tr>
+      <td>input_size</td>
+      <td>Attr</td>
+      <td>Optional, ListInt, default {-1}. Carries the shape information of the output y: when it is the default value {-1} or is not a 4-element list, the input_size input is invalid, the original_image input is required, and the output shape is derived from original_image with validity check on it. When it is a 4-element list, it carries the NCHW or NHWC shape of the output y (element order consistent with the output format), and N must be greater than or equal to 0 while C, H and W must be greater than 0, otherwise the operator fails validation; in this case no validity check is performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from input_size.</td>
+      <td>LIST_INT</td>
+      <td>-</td>
+    </tr>
   </tbody>
 </table>
 
 ## Constraints
 
-- grads, original_image and y are 4D tensors; the three must share the same data type and N, C dimensions; the shape of y is the same as original_image.
 - Every dimension must be greater than 0 (empty tensors are not supported; zero-length axes are rejected at the tiling stage).
 - The scales attribute must contain exactly 2 elements.
+- When input_size is the default value {-1} or is not a 4-element list, the input_size input is invalid, the original_image input is required, and the output shape is derived from original_image with validity check on it: grads, original_image and y are 4D tensors, the three must share the same data type and N, C dimensions, and the shape of y is the same as original_image. When input_size is a 4-element list, it carries the NCHW or NHWC shape of the output y (element order consistent with the output format), and N must be greater than or equal to 0 while C, H and W must be greater than 0, otherwise the operator fails validation; in this case no validity check is performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from input_size.
 - The direct Kernel invocation (operator IR graph mode) is implemented and verified with contiguous tensors; the semantics of non-contiguous inputs are not defined in the public contract (the aclnn API path normalizes non-contiguous inputs internally).
 
 ## Invocation Description

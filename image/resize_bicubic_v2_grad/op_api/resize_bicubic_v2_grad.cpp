@@ -30,12 +30,13 @@ namespace l0op {
 OP_TYPE_REGISTER(ResizeBicubicV2Grad);
 
 static const aclTensor* ResizeBicubicV2GradAICORE(const aclTensor* gradOut, const aclTensor* image, bool alignCorners,
-                                                  const aclFloatArray* scales, aclTensor* y, aclOpExecutor* executor)
+                                                  const aclFloatArray* scales, const aclIntArray* inputSize,
+                                                  aclTensor* y, aclOpExecutor* executor)
 {
-    L0_DFX(ResizeBicubicV2GradAICORE, gradOut, image, alignCorners, scales, y);
+    L0_DFX(ResizeBicubicV2GradAICORE, gradOut, image, alignCorners, scales, inputSize, y);
 
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ResizeBicubicV2Grad, OP_INPUT(gradOut, image), OP_OUTPUT(y),
-                                           OP_ATTR(alignCorners, scales));
+                                           OP_ATTR(alignCorners, scales, inputSize));
     OP_CHECK(ret == ACLNN_SUCCESS,
              OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "ResizeBicubicV2GradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed."),
              return nullptr);
@@ -44,15 +45,28 @@ static const aclTensor* ResizeBicubicV2GradAICORE(const aclTensor* gradOut, cons
 }
 
 const aclTensor* ResizeBicubicV2Grad(const aclTensor* grads, const aclTensor* originalImage, const bool alignCorners,
-                                     const aclFloatArray* scales, const aclTensor* out, aclOpExecutor* executor)
+                                     const aclFloatArray* scales, const aclIntArray* inputSize, const aclTensor* out,
+                                     aclOpExecutor* executor)
 {
+    // input_size为4维时表示输出shape信息，此时忽略original_image（aclnn场景传入shape为0的tensor），
+    // 由host侧使用input_size推导输出shape；否则从original_image推导输出shape。
+    const aclIntArray* inputSizeAttr = inputSize;
+    if (inputSizeAttr == nullptr) {
+        const int64_t defaultInputSizeList[] = {-1};
+        inputSizeAttr = executor->AllocIntArray(defaultInputSizeList, 1);
+        if (inputSizeAttr == nullptr) {
+            OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "alloc default input_size array failed");
+            return nullptr;
+        }
+    }
+
     auto y = executor->AllocTensor(out->GetViewShape(), out->GetDataType(), out->GetViewFormat());
     if (y == nullptr) {
         OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "alloc resize_bicubic_v2_grad out tensor failed");
         return nullptr;
     }
 
-    return ResizeBicubicV2GradAICORE(grads, originalImage, alignCorners, scales, y, executor);
+    return ResizeBicubicV2GradAICORE(grads, originalImage, alignCorners, scales, inputSizeAttr, y, executor);
 }
 
 } // namespace l0op

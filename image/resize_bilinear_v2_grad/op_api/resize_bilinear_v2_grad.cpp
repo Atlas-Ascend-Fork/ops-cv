@@ -25,6 +25,8 @@ using namespace op;
 namespace l0op {
 OP_TYPE_REGISTER(ResizeBilinearV2Grad);
 
+static constexpr size_t INPUT_SIZE_DIM_NUM = 4;
+
 static aclTensor* ResizeBilinearV2Grad5HdAICORE(const aclTensor* gradOut, const aclTensor* image, bool alignCorners,
                                                 bool halfPixelCenters, aclTensor* out, aclOpExecutor* executor)
 {
@@ -50,11 +52,12 @@ const aclTensor* ResizeBilinearV2Grad5Hd(const aclTensor* gradOut, const aclTens
 
 static aclTensor* ResizeBilinearV2GradAiCore(const aclTensor* grads, const aclTensor* originalImage,
                                              const bool alignCorners, const bool halfPixelCenters,
-                                             const aclFloatArray* scales, aclTensor* y, aclOpExecutor* executor)
+                                             const aclFloatArray* scales, const aclIntArray* inputSize, aclTensor* y,
+                                             aclOpExecutor* executor)
 {
-    L0_DFX(ResizeBilinearV2GradAiCore, grads, originalImage, alignCorners, halfPixelCenters, scales, y);
+    L0_DFX(ResizeBilinearV2GradAiCore, grads, originalImage, alignCorners, halfPixelCenters, scales, inputSize, y);
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ResizeBilinearV2Grad, OP_INPUT(grads, originalImage), OP_OUTPUT(y),
-                                           OP_ATTR(alignCorners, halfPixelCenters, scales));
+                                           OP_ATTR(alignCorners, halfPixelCenters, scales, inputSize));
     OP_CHECK(ret == ACLNN_SUCCESS,
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
                                     "ResizeBilinearV2GradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed; "
@@ -64,12 +67,31 @@ static aclTensor* ResizeBilinearV2GradAiCore(const aclTensor* grads, const aclTe
 }
 
 const aclTensor* ResizeBilinearV2Grad(const aclTensor* grads, const aclTensor* originalImage, const bool alignCorners,
-                                      const bool halfPixelCenters, const aclFloatArray* scales, aclOpExecutor* executor)
+                                      const bool halfPixelCenters, const aclFloatArray* scales,
+                                      const aclIntArray* inputSize, aclOpExecutor* executor)
 {
-    auto y = executor->AllocTensor(originalImage->GetViewShape(), originalImage->GetDataType(),
-                                   originalImage->GetViewFormat());
+    const aclIntArray* inputSizeAttr = inputSize;
+    if (inputSizeAttr == nullptr) {
+        const int64_t defaultInputSizeList[] = {-1};
+        inputSizeAttr = executor->AllocIntArray(defaultInputSizeList, 1);
+        CHECK_RET(inputSizeAttr != nullptr, nullptr);
+    }
+
+    // input_size为4维时表示输出shape信息，此时忽略original_image（aclnn场景传入shape为0的tensor），
+    // 使用input_size推导输出shape；否则从original_image推导输出shape。
+    op::Shape yShape;
+    if (inputSizeAttr->Size() == INPUT_SIZE_DIM_NUM) {
+        yShape.SetDimNum(INPUT_SIZE_DIM_NUM);
+        for (size_t i = 0; i < INPUT_SIZE_DIM_NUM; ++i) {
+            yShape.SetDim(i, (*inputSizeAttr)[i]);
+        }
+    } else {
+        yShape = originalImage->GetViewShape();
+    }
+    auto y = executor->AllocTensor(yShape, originalImage->GetDataType(), originalImage->GetViewFormat());
     CHECK_RET(y != nullptr, nullptr);
 
-    return ResizeBilinearV2GradAiCore(grads, originalImage, alignCorners, halfPixelCenters, scales, y, executor);
+    return ResizeBilinearV2GradAiCore(grads, originalImage, alignCorners, halfPixelCenters, scales, inputSizeAttr, y,
+                                      executor);
 }
 } // namespace l0op

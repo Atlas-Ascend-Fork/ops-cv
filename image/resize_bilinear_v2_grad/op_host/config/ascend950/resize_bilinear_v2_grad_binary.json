@@ -52,6 +52,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -106,6 +111,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -160,6 +170,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -214,6 +229,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -268,6 +288,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -322,6 +347,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -376,6 +406,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -430,6 +465,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -484,6 +524,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -538,6 +583,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": []
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     }

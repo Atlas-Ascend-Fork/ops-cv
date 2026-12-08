@@ -356,7 +356,6 @@ aclnnStatus aclnnUpsampleLinear1dBackwardGetWorkspaceSize(const aclTensor* gradO
     }
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     if (IsRegBase(curArch)) {
-        op::Shape imageShape = gradOut->GetViewShape();
         const aclTensor* kernelOut = gradOut;
         const aclTensor* originalImage;
         const aclTensor* viewCopyResult;
@@ -366,14 +365,16 @@ aclnnStatus aclnnUpsampleLinear1dBackwardGetWorkspaceSize(const aclTensor* gradO
         CHECK_RET(gradOutContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
         if (!CheckIOSizesIsSame(gradOut, inputSize)) {
-            imageShape.SetDimNum(DIM_THREE);
-            for (size_t i = 0; i < DIM_THREE; ++i) {
-                imageShape.SetDim(i, (*inputSize)[i]);
-            }
-            originalImage = uniqueExecutor.get()->AllocTensor(imageShape, out->GetDataType(), out->GetStorageFormat());
+            // aclnn场景不存在originalImage输入：向L0接口统一传入shape为0的tensor和input_size属性，
+            // 由L0侧使用input_size推导输出shape，避免按inputSize构造originalImage导致OOM场景下越界
+            auto outContiguous = l0op::Contiguous(out, uniqueExecutor.get());
+            CHECK_RET(outContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            originalImage = uniqueExecutor.get()->AllocTensor(op::Shape({0}), out->GetDataType(),
+                                                              out->GetStorageFormat());
             CHECK_RET(originalImage != nullptr, ACLNN_ERR_INNER_NULLPTR);
             kernelOut = l0op::ResizeLinearGrad(gradOutContiguous, originalImage, alignCorners,
-                                               static_cast<float>(scales), out, uniqueExecutor.get());
+                                               static_cast<float>(scales), inputSize, outContiguous,
+                                               uniqueExecutor.get());
             CHECK_RET(kernelOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
             viewCopyResult = l0op::ViewCopy(kernelOut, out, uniqueExecutor.get());
         } else {

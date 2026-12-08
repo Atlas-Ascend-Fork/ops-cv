@@ -50,6 +50,11 @@
           "name": "scale",
           "dtype": "float",
           "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -102,6 +107,11 @@
           "name": "scale",
           "dtype": "float",
           "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -153,6 +163,11 @@
         {
           "name": "scale",
           "dtype": "float",
+          "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
           "value": null
         }
       ]

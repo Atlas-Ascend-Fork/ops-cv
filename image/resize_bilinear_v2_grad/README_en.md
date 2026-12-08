@@ -117,12 +117,20 @@ English | [简体中文](./README.md)
       <td>FLOAT16, FLOAT32, BFLOAT16</td>
       <td>NCHW, NHWC</td>
     </tr>
+    <tr>
+      <td>input_size</td>
+      <td>Attr</td>
+      <td>Optional, ListInt, default [-1]. Carries the shape information of the output y. When input_size is the default value [-1] or is not a 4-element list, the input_size input is invalid, the original_image input is required, and the output shape is derived from original_image with validity check on it. When it is a 4-element list, it carries the NCHW or NHWC shape of the output y (element order consistent with the output format), and N must be greater than or equal to 0 while C, H and W must be greater than 0, otherwise the operator fails validation; in this case no validity check is performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from input_size.</td>
+      <td>LIST_INT</td>
+      <td>-</td>
+    </tr>
   </tbody></table>
 
 ## Constraints
 
 - `align_corners` and `half_pixel_centers` cannot both be true.
 - When `scales` is set, provide two scaling factors for H and W; the default value is `[0.0, 0.0]`.
+- When input_size is the default value [-1] or is not a 4-element list, the input_size input is invalid, the original_image input is required, and the output shape is derived from original_image and original_image is validated. When input_size is a 4-element list, it carries the NCHW or NHWC shape of the output y (element order consistent with the output format), and N must be greater than or equal to 0 while C, H and W must be greater than 0, otherwise the operator fails validation; in this case no validity check is performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from input_size.
 - Data format restriction: the data formats of grads, original_image, and y must be consistent, and only NCHW and NHWC are supported; ND and other formats are not supported.
 - Empty tensor restriction: empty tensors are not supported. The N, H, and W extents of grads and y must all be greater than 0; a non-positive N, H, or W extent is rejected during tiling with a shape error.
 - Dynamic shape and dynamic rank: the operator declares support for dynamic shape and dynamic rank at registration (DynamicShapeSupportFlag, DynamicRankSupportFlag); that is, -1 (unknown dimension) and -2 (unknown rank) placeholders are allowed in shapes at compile time. At execution time, the real shape must be a determined 4-D shape satisfying the above restrictions, and the placeholders must be resolved before execution.

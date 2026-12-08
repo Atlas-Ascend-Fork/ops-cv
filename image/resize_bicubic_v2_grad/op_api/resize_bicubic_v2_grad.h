@@ -14,6 +14,7 @@
 
 namespace l0op {
 const aclTensor* ResizeBicubicV2Grad(const aclTensor* grads, const aclTensor* originalImage, const bool alignCorners,
-                                     const aclFloatArray* scales, const aclTensor* out, aclOpExecutor* executor);
+                                     const aclFloatArray* scales, const aclIntArray* inputSize, const aclTensor* out,
+                                     aclOpExecutor* executor);
 }
 #endif // PTA_NPU_OP_API_INC_LEVEL0_OP_RESIZE_BICUBIC_V2_GRAD_OP_H_

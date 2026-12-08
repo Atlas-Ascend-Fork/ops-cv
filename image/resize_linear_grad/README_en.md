@@ -79,11 +79,19 @@ English | [简体中文](./README.md)
       <td>FLOAT</td>
       <td>-</td>
     </tr>
+    <tr>
+      <td>input_size</td>
+      <td>Attr</td>
+      <td>Optional, ListInt, default {-1}. Carries the shape information of the output y: when it is the default value {-1} or is not a 3-element list, the input_size input is invalid, the original_image input is required, and the output shape is derived from original_image with validity check on it. When it is a 3-element list (N, C, L), it carries the shape of the output y, and N must be greater than or equal to 0 while C and L must be greater than 0, otherwise the operator fails validation; in this case no validity check is performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from input_size.</td>
+      <td>LIST_INT</td>
+      <td>-</td>
+    </tr>
   </tbody>
 </table>
 
 ## Constraints
 
+- When input_size is the default value {-1} or is not a 3-element list, the input_size input is invalid, the original_image input is required, and the output shape is derived from original_image and original_image is validated. When input_size is a 3-element list (N, C, L), it carries the shape of the output y, and N must be greater than or equal to 0 while C and L must be greater than 0, otherwise the operator fails validation; in this case no validity check is performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from input_size.
 - grads must be a 3D tensor (in NCL layout, with shape (N, C, L_out)), original_image must be a 3D tensor (with shape (N, C, L_in)), y has the same shape as original_image, and each dimension size must be greater than 0.
 - When the L dimension of grads is the same as that of y, the backward pass performs a pure copy (grads is passed back as-is), and the align_corners and scale attributes are not involved in the calculation.
 - The scale attribute must be a finite value. When any of the preceding constraints is violated, the operator fails validation and is rejected. For detailed constraints, see the [interface document](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward_en.md).

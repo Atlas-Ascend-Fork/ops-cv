@@ -46,6 +46,13 @@ original_image.
      pixels in grads to the W axis subscripts of pixels in y, only takes effect when align_corners is false and the
      value is greater than 0.0f. When align_corners is true, both elements are ignored and the scaling ratio is derived
      from the H/W extents of grads and y. Defaults to {0.0f, 0.0f}.
+*@li input_size: An optional listint, defaults to {-1}. When it is a 4-element list, it carries the NCHW or NHWC shape
+     of the output y (element order consistent with the output format), where N must be greater than or equal to 0
+     and C, H, W must be greater than 0, otherwise the operator fails validation; in this case no validity check is
+     performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from
+     input_size. When it is the default value {-1} or is not a 4-element list, the input_size input is invalid and
+     the original_image input is required; the output shape is derived from original_image and original_image
+     must be valid.
 *@li Note: align_corners and half_pixel_centers must not be true at the same time, otherwise the operator reports an
      invalid-value error.
 
@@ -69,6 +76,7 @@ REG_OP(ResizeBilinearV2Grad)
     .ATTR(align_corners, Bool, false)
     .ATTR(half_pixel_centers, Bool, false)
     .ATTR(scales, ListFloat, {0.0f, 0.0f})
+    .ATTR(input_size, ListInt, {-1})
     .OP_END_FACTORY_REG(ResizeBilinearV2Grad)
 } // namespace ge
 

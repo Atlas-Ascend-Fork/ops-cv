@@ -158,19 +158,6 @@ static bool CheckShape(const aclTensor* gradOut, const aclTensor* gradIn, const 
     return true;
 }
 
-static bool CheckIOSizesIsSame(const aclTensor* gradOut, const aclIntArray* inputSize)
-{
-    auto gradOutShape = gradOut->GetViewShape();
-    size_t dimNum = gradOutShape.GetDimNum();
-
-    for (size_t i = 0; i < dimNum; ++i) {
-        if (gradOutShape.GetDim(i) != (*inputSize)[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
 static bool CheckInputElement(const aclTensor* gradOut, const aclIntArray* outputSize, const aclIntArray* inputSize,
                               const aclTensor* gradIn)
 {
@@ -393,20 +380,13 @@ aclnnStatus aclnnUpsampleBicubic2dBackwardGetWorkspaceSize(const aclTensor* grad
         gradInputContiguous = l0op::Contiguous(gradInput, uniqueExecutor.get());
         CHECK_RET(gradInputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-        // const aclTensor* kernelOut;
-        op::Shape imageShape = gradOut->GetViewShape();
-        if (!CheckIOSizesIsSame(gradOutContiguous, inputSize)) {
-            imageShape.SetDimNum(DIM_FOUR);
-            for (size_t i = 0; i < DIM_FOUR; ++i) {
-                imageShape.SetDim(i, (*inputSize)[i]);
-            }
-        }
-
-        auto originalImage = uniqueExecutor.get()->AllocTensor(imageShape, gradOutContiguous->GetDataType(),
+        // aclnn场景不存在originalImage输入：向L0接口统一传入shape为0的tensor和input_size属性，
+        // 由L0侧使用input_size推导输出shape，避免按input_size构造originalImage导致OOM场景下越界
+        auto originalImage = uniqueExecutor.get()->AllocTensor(op::Shape({0}), gradOutContiguous->GetDataType(),
                                                                gradOutContiguous->GetStorageFormat());
         CHECK_RET(originalImage != nullptr, ACLNN_ERR_INNER_NULLPTR);
         const aclTensor* kernelOut = l0op::ResizeBicubicV2Grad(gradOutContiguous, originalImage, alignCorners, scales,
-                                                               gradInputContiguous, uniqueExecutor.get());
+                                                               inputSize, gradInputContiguous, uniqueExecutor.get());
         CHECK_RET(kernelOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
         // view copy out

@@ -31,6 +31,19 @@ static const int32_t DB = 2;
 static const float LOWER_DETERMINE = 0.8f; // scale小于此值走确定性实现(默认)
 static const float LOWER_DETERMINE_CALI = 0.75f;
 static const int64_t HIGH_DETERMINE = 100; // 重复个数大于此值走确定性实现
+
+// input_size为3维（N、C、L）时表示输出shape信息，此时忽略original_image（不对original_image做shape一致性校验，
+// aclnn场景original_image传入shape为0的tensor），并校验input_size取值满足N大于等于0且C、L均大于0；
+// input_size为默认值{-1}或不为3维时，表示input_size输入非法，需要使用original_image输入，
+// 需校验original_image与y的shape一致。
+static bool IsInputSizeValid(const gert::RuntimeAttrs* attrs)
+{
+    if (attrs == nullptr || attrs->GetAttrNum() <= DIM_2) {
+        return false;
+    }
+    auto inputSize = attrs->GetAttrPointer<gert::ContinuousVector>(DIM_2);
+    return (inputSize != nullptr) && (inputSize->GetSize() == DIM_3);
+}
 class ResizeLinearGradTiling {
 public:
     explicit ResizeLinearGradTiling(gert::TilingContext* context) : context_(context) {};
@@ -304,7 +317,23 @@ ge::graphStatus ResizeLinearGradTiling::CheckShapeDtypeParams()
                                                   "The shapes of grads and y must be 3D");
         return ge::GRAPH_FAILED;
     }
-    if (oriShape != yShape) {
+    if (IsInputSizeValid(context_->GetAttrs())) {
+        auto inputSize = context_->GetAttrs()->GetAttrPointer<gert::ContinuousVector>(DIM_2);
+        const int64_t* inputSizeData = reinterpret_cast<const int64_t*>(inputSize->GetData());
+        OP_CHECK_IF(inputSizeData == nullptr,
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "input_size", "null",
+                                                           "The attr data of input_size is null in the tiling "
+                                                           "context; check the operator registration"),
+                    return ge::GRAPH_FAILED);
+        std::string inputSizeMsg = "[" + std::to_string(inputSizeData[0]) + ", " + std::to_string(inputSizeData[1]) +
+                                   ", " + std::to_string(inputSizeData[2]) + "]";
+        OP_CHECK_IF(inputSizeData[0] < 0 || inputSizeData[1] <= 0 || inputSizeData[2] <= 0,
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        context_->GetNodeName(), "input_size", inputSizeMsg.c_str(),
+                        "When input_size is a 3-element list carrying the (N, C, L) shape of the output y, N must be "
+                        "greater than or equal to 0, and C and L must be greater than 0"),
+                    return ge::GRAPH_FAILED);
+    } else if (oriShape != yShape) {
         std::string shapeMsg = Ops::Base::ToString(oriShape) + " and " + Ops::Base::ToString(yShape);
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "original_image and y", shapeMsg.c_str(),
                                                "The shapes of original_image and y must be the same");

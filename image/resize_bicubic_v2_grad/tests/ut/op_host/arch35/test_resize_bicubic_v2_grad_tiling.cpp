@@ -50,6 +50,57 @@ TEST_F(ResizeBicubicV2GradTilingTest, resize_bicubic_v2_grad_tiling_01)
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
+TEST_F(ResizeBicubicV2GradTilingTest, resize_bicubic_v2_grad_tiling_input_size)
+{
+    // input_size为4维时忽略original_image（shape为0的tensor），使用input_size推导输出shape，
+    // tiling结果与original_image合法且等于y shape的场景一致
+    gert::StorageShape inputGradsShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+    gert::StorageShape inputOriImageShape = {{0}, {0}};
+    gert::StorageShape outputShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+
+    ResizeBicubicV2GradCompileInfo compileInfo = {64, 200704, 32, 0};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBicubicV2Grad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f})),
+         gert::TilingContextPara::OpAttr("input_size",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 3, 32, 32}))},
+        &compileInfo);
+    uint64_t expectTilingKey = 30000;
+    string expectTilingData = "64 48 0 32736 ";
+    std::vector<size_t> expectWorkspaces = {4294967295};
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+TEST_F(ResizeBicubicV2GradTilingTest, resize_bicubic_v2_grad_tiling_input_size_invalid_fallback)
+{
+    // input_size不为4维时表示input_size输入非法，需要使用original_image输入，校验original_image与y的shape一致，
+    // tiling结果与合法original_image场景一致
+    gert::StorageShape inputGradsShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+    gert::StorageShape inputOriImageShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+    gert::StorageShape outputShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+
+    ResizeBicubicV2GradCompileInfo compileInfo = {64, 200704, 32, 0};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBicubicV2Grad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f})),
+         gert::TilingContextPara::OpAttr("input_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 3}))},
+        &compileInfo);
+    uint64_t expectTilingKey = 30000;
+    string expectTilingData = "64 48 0 32736 ";
+    std::vector<size_t> expectWorkspaces = {4294967295};
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
 TEST_F(ResizeBicubicV2GradTilingTest, resize_bicubic_v2_grad_tiling_02)
 {
     gert::StorageShape inputGradsShape = {{1, 3, 225, 32}, {1, 3, 225, 32}};
@@ -287,4 +338,48 @@ TEST_F(ResizeBicubicV2GradTilingTest, resize_bicubic_v2_grad_tiling_splitk_thres
     ASSERT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
     EXPECT_EQ(tilingInfo.tilingKey, 20000);
     EXPECT_EQ(tilingInfo.blockNum, 2U);
+}
+
+TEST_F(ResizeBicubicV2GradTilingTest, resize_bicubic_v2_grad_tiling_input_size_negative_w_rejected)
+{
+    // input_size为4维但W维度小于0时, tiling按非法属性值拒绝(C/H/W均需大于0)
+    gert::StorageShape inputGradsShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+    gert::StorageShape inputOriImageShape = {{0}, {0}};
+    gert::StorageShape outputShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+
+    ResizeBicubicV2GradCompileInfo compileInfo = {64, 200704, 32, 0};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBicubicV2Grad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f})),
+         gert::TilingContextPara::OpAttr("input_size",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 3, 32, -1}))},
+        &compileInfo);
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(ResizeBicubicV2GradTilingTest, resize_bicubic_v2_grad_tiling_input_size_zero_c_rejected)
+{
+    // input_size为4维但C维度为0时, tiling按非法属性值拒绝(C/H/W均需大于0)
+    gert::StorageShape inputGradsShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+    gert::StorageShape inputOriImageShape = {{0}, {0}};
+    gert::StorageShape outputShape = {{1, 3, 32, 32}, {1, 3, 32, 32}};
+
+    ResizeBicubicV2GradCompileInfo compileInfo = {64, 200704, 32, 0};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBicubicV2Grad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_NCHW}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_NCHW}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f})),
+         gert::TilingContextPara::OpAttr("input_size",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 0, 32, 32}))},
+        &compileInfo);
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }

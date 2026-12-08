@@ -50,6 +50,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -101,6 +106,11 @@
         {
           "name": "scales",
           "dtype": "list_float",
+          "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
           "value": null
         }
       ]
@@ -154,6 +164,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -205,6 +220,11 @@
         {
           "name": "scales",
           "dtype": "list_float",
+          "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
           "value": null
         }
       ]
@@ -258,6 +278,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -309,6 +334,11 @@
         {
           "name": "scales",
           "dtype": "list_float",
+          "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
           "value": null
         }
       ]
@@ -362,6 +392,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -414,6 +449,11 @@
           "name": "scales",
           "dtype": "list_float",
           "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
+          "value": null
         }
       ]
     },
@@ -465,6 +505,11 @@
         {
           "name": "scales",
           "dtype": "list_float",
+          "value": null
+        },
+        {
+          "name": "input_size",
+          "dtype": "list_int",
           "value": null
         }
       ]

@@ -24,7 +24,22 @@ constexpr size_t NUM_1 = 1;
 constexpr size_t NUM_2 = 2;
 constexpr size_t NUM_3 = 3;
 constexpr size_t NUM_4 = 4;
+constexpr size_t ATTR_INPUT_SIZE_IDX = 2;
+constexpr size_t INPUT_SIZE_DIM_NUM = 4;
 constexpr int64_t RSV_BLOCK_NUM = 8;
+
+// input_size为4维时表示输出shape信息，此时忽略original_image（不对original_image做shape一致性校验，
+// aclnn场景original_image传入shape为0的tensor），并校验input_size取值满足N大于等于0且C、H、W均大于0
+// （元素顺序与输出的数据格式一致，NCHW为{N,C,H,W}，NHWC为{N,H,W,C}）；input_size为默认值{-1}或不为4维时，
+// 表示input_size输入非法，需要使用original_image输入，需校验original_image与y的shape一致。
+static bool IsInputSizeValid(const gert::RuntimeAttrs* attrs)
+{
+    if (attrs == nullptr || attrs->GetAttrNum() <= ATTR_INPUT_SIZE_IDX) {
+        return false;
+    }
+    auto inputSize = attrs->GetAttrPointer<gert::ContinuousVector>(ATTR_INPUT_SIZE_IDX);
+    return (inputSize != nullptr) && (inputSize->GetSize() == INPUT_SIZE_DIM_NUM);
+}
 
 bool ResizeBicubicV2GradBaseTiling::IsCapable() { return true; }
 
@@ -190,7 +205,23 @@ ge::graphStatus ResizeBicubicV2GradBaseTiling::CheckShapeDimValid()
         return ge::GRAPH_FAILED;
     }
 
-    if (inputInfo_.originalImageShape != inputInfo_.yShape) {
+    if (IsInputSizeValid(context_->GetAttrs())) {
+        auto inputSize = context_->GetAttrs()->GetAttrPointer<gert::ContinuousVector>(ATTR_INPUT_SIZE_IDX);
+        const int64_t* inputSizeData = reinterpret_cast<const int64_t*>(inputSize->GetData());
+        OP_CHECK_IF(inputSizeData == nullptr,
+                    error_report::ReportTilingStageError(context_->GetNodeName(),
+                                                         "input_size attr data is null in the tiling context"),
+                    return ge::GRAPH_FAILED);
+        std::string inputSizeMsg = "[" + std::to_string(inputSizeData[0]) + ", " + std::to_string(inputSizeData[1]) +
+                                   ", " + std::to_string(inputSizeData[2]) + ", " + std::to_string(inputSizeData[3]) +
+                                   "]";
+        OP_CHECK_IF(inputSizeData[0] < 0 || inputSizeData[1] <= 0 || inputSizeData[2] <= 0 || inputSizeData[3] <= 0,
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        context_->GetNodeName(), "input_size", inputSizeMsg.c_str(),
+                        "When input_size is a 4-element list carrying the NCHW or NHWC shape of the output y, N must "
+                        "be greater than or equal to 0, and C, H and W must be greater than 0"),
+                    return ge::GRAPH_FAILED);
+    } else if (inputInfo_.originalImageShape != inputInfo_.yShape) {
         std::string shapeMsg = Ops::Base::ToString(inputInfo_.originalImageShape) + " and " +
                                Ops::Base::ToString(inputInfo_.yShape);
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "original_image and y", shapeMsg.c_str(),

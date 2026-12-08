@@ -25,12 +25,13 @@ namespace l0op {
 OP_TYPE_REGISTER(ResizeLinearGrad);
 
 static const aclTensor* ResizeLinearGradAICORE(const aclTensor* gradOut, const aclTensor* image, bool alignCorners,
-                                               const float scale, aclTensor* y, aclOpExecutor* executor)
+                                               const float scale, const aclIntArray* inputSize, aclTensor* y,
+                                               aclOpExecutor* executor)
 {
-    L0_DFX(ResizeLinearGradAICORE, gradOut, image, alignCorners, scale, y);
+    L0_DFX(ResizeLinearGradAICORE, gradOut, image, alignCorners, scale, inputSize, y);
 
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ResizeLinearGrad, OP_INPUT(gradOut, image), OP_OUTPUT(y),
-                                           OP_ATTR(alignCorners, scale));
+                                           OP_ATTR(alignCorners, scale, inputSize));
     OP_CHECK(
         ret == ACLNN_SUCCESS,
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "ResizeLinearGradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed; "
@@ -41,8 +42,21 @@ static const aclTensor* ResizeLinearGradAICORE(const aclTensor* gradOut, const a
 }
 
 const aclTensor* ResizeLinearGrad(const aclTensor* grads, const aclTensor* originalImage, const bool alignCorners,
-                                  const float scale, const aclTensor* out, aclOpExecutor* executor)
+                                  const float scale, const aclIntArray* inputSize, const aclTensor* out,
+                                  aclOpExecutor* executor)
 {
+    // input_size为3维（N、C、L）时表示输出shape信息，此时忽略original_image（aclnn场景传入shape为0的tensor），
+    // 由host侧使用input_size推导输出shape；否则从original_image推导输出shape。
+    const aclIntArray* inputSizeAttr = inputSize;
+    if (inputSizeAttr == nullptr) {
+        const int64_t defaultInputSizeList[] = {-1};
+        inputSizeAttr = executor->AllocIntArray(defaultInputSizeList, 1);
+        if (inputSizeAttr == nullptr) {
+            OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "alloc default input_size array failed");
+            return nullptr;
+        }
+    }
+
     auto y = executor->AllocTensor(out->GetViewShape(), out->GetDataType(), out->GetViewFormat());
     if (y == nullptr) {
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
@@ -51,7 +65,7 @@ const aclTensor* ResizeLinearGrad(const aclTensor* grads, const aclTensor* origi
         return nullptr;
     }
 
-    return ResizeLinearGradAICORE(grads, originalImage, alignCorners, scale, y, executor);
+    return ResizeLinearGradAICORE(grads, originalImage, alignCorners, scale, inputSizeAttr, y, executor);
 }
 
 } // namespace l0op

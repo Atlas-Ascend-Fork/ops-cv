@@ -109,6 +109,13 @@
       <td>-</td>
     </tr>
     <tr>
+      <td>input_size</td>
+      <td>可选属性</td>
+      <td>表示输出y的shape信息。为默认值[-1]或不为4维时，表示input_size输入非法，需要使用original_image输入，根据original_image推导输出shape并校验其合法性；当取值为4维列表时，表示输出y的NCHW或NHWC shape信息（元素顺序与输出的数据格式保持一致），且需满足N大于等于0、C/H/W均大于0，否则算子校验失败，此时不对original_image做合法性校验，可传入shape为0的tensor，使用input_size推导输出shape。</td>
+      <td>LIST_INT</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>y</td>
       <td>输出</td>
       <td>正向resize的输入的梯度Tensor，对应公式中y。shape、数据类型与数据格式均与original_image保持一致。</td>
@@ -121,6 +128,7 @@
 
 - `align_corners`和`half_pixel_centers`不能同时为true。
 - `scales`设置时应提供H、W两个缩放系数；默认值为`[0.0, 0.0]`。
+- `input_size`为默认值`[-1]`或不为4维时，表示input_size输入非法，需要使用original_image输入，从original_image推导输出shape并校验original_image合法性；当`input_size`为4维列表时表示输出y的NCHW或NHWC shape信息（元素顺序与输出的数据格式保持一致），且需满足N大于等于0、C/H/W均大于0，否则算子校验失败，此时不对original_image做合法性校验，可传入shape为0的tensor，使用input_size推导输出shape。
 - 数据格式约束：grads、original_image与y的数据格式必须一致，且只支持NCHW与NHWC；不支持ND等其他格式。
 - 空Tensor约束：不支持空Tensor。grads与y在N、H、W方向的长度必须大于0；非正的N、H、W在tiling阶段被拒绝并上报shape非法错误。
 - 动态shape与动态rank：算子注册声明支持动态shape与动态rank（DynamicShapeSupportFlag、DynamicRankSupportFlag），即编译期允许shape中出现-1（维度未知）、rank为-2（rank未知）的占位标记；但执行期要求真实shape为确定的四维且满足上述约束，占位标记必须在执行前完成推导。

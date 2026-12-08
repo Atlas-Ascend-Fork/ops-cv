@@ -24,8 +24,15 @@ static constexpr size_t IN_ORIGINAL_IMAGE = 1;
 static constexpr size_t OUT_Y = 0;
 static constexpr size_t IN_GRADS_DIMS = 3;
 static constexpr size_t IN_SIZE_NUM = 1;
+static constexpr size_t IDX_N = 0;
+static constexpr size_t IDX_C = 1;
 static constexpr size_t IDX_L = 2;
+static constexpr size_t INDEX_INPUT_SIZE = 2;
 
+// input_size为3维（N、C、L）时表示输出shape信息，此时忽略original_image（不对original_image做合法性校验，
+// aclnn场景original_image传入shape为0的tensor），使用input_size推导输出shape；input_size取值需满足
+// N大于等于0且C、L均大于0；input_size为默认值{-1}或不为3维时，表示input_size输入非法，
+// 需要使用original_image输入，根据original_image推导输出shape并校验original_image合法性。
 ge::graphStatus ResizeLinearGradInferShape(gert::InferShapeContext* context)
 {
     OP_LOGI(context->GetNodeName(), "Begin to do ResizeLinearGradInferShape runtime 2.0");
@@ -37,6 +44,34 @@ ge::graphStatus ResizeLinearGradInferShape(gert::InferShapeContext* context)
         yShape == nullptr,
         error_report::ReportInferShapeStageError(context->GetNodeName(), "y shape is null in the infershape context"),
         return GRAPH_FAILED);
+
+    const gert::ContinuousVector* inputSize = nullptr;
+    auto attrs = context->GetAttrs();
+    if (attrs != nullptr && attrs->GetAttrNum() > INDEX_INPUT_SIZE) {
+        inputSize = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_INPUT_SIZE);
+    }
+    if (inputSize != nullptr && inputSize->GetSize() == IN_GRADS_DIMS) {
+        const int64_t* inputSizeData = reinterpret_cast<const int64_t*>(inputSize->GetData());
+        OP_CHECK_IF(inputSizeData == nullptr,
+                    error_report::ReportInferShapeStageError(
+                        nodeName, "inputSizeData is null in the infershape context; check the operator registration"),
+                    return GRAPH_FAILED);
+        OP_CHECK_IF(inputSizeData[IDX_N] < 0 || inputSizeData[IDX_C] <= 0 || inputSizeData[IDX_L] <= 0,
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        nodeName, "input_size",
+                        ("[" + std::to_string(inputSizeData[IDX_N]) + ", " + std::to_string(inputSizeData[IDX_C]) +
+                         ", " + std::to_string(inputSizeData[IDX_L]) + "]")
+                            .c_str(),
+                        "When input_size is a 3-element list carrying the (N, C, L) shape of the output y, N must "
+                        "be greater than or equal to 0, and C and L must be greater than 0"),
+                    return GRAPH_FAILED);
+        yShape->SetDimNum(IN_GRADS_DIMS);
+        for (size_t i = 0; i < IN_GRADS_DIMS; ++i) {
+            yShape->SetDim(i, inputSizeData[i]);
+        }
+        OP_LOGI(context->GetNodeName(), "End to do ResizeLinearGradInferShape runtime 2.0");
+        return ge::GRAPH_SUCCESS;
+    }
     auto imageShape = context->GetInputShape(IN_ORIGINAL_IMAGE);
     OP_CHECK_IF(imageShape == nullptr,
                 error_report::ReportInferShapeStageError(context->GetNodeName(),

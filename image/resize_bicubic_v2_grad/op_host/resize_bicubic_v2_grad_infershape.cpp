@@ -24,7 +24,13 @@ static constexpr size_t IN_ORIGINAL_IMAGE = 1;
 static constexpr size_t OUT_Y = 0;
 static constexpr size_t IN_GRADS_DIMS = 4;
 static constexpr size_t IN_SIZE_NUM = 2;
+static constexpr size_t INDEX_INPUT_SIZE = 2;
 
+// input_size为4维时表示输出shape信息，此时忽略original_image（不对original_image做合法性校验，
+// aclnn场景original_image传入shape为0的tensor），使用input_size推导输出shape；input_size取值需满足
+// N大于等于0且C、H、W均大于0（元素顺序与输出的数据格式一致，NCHW为{N,C,H,W}，NHWC为{N,H,W,C}）；
+// input_size为默认值{-1}或不为4维时，表示input_size输入非法，需要使用original_image输入，
+// 根据original_image推导输出shape并校验original_image合法性。
 ge::graphStatus ResizeBicubicV2GradInferShape(gert::InferShapeContext* context)
 {
     OP_LOGI(context->GetNodeName(), "Begin to do ResizeBicubicV2GradInferShape runtime 2.0");
@@ -56,6 +62,33 @@ ge::graphStatus ResizeBicubicV2GradInferShape(gert::InferShapeContext* context)
                                                         "grads format only supports NCHW and NHWC"),
                 return GRAPH_FAILED);
     const size_t hIdx = gradsFormat == FORMAT_NCHW ? 2 : 1;
+
+    const gert::ContinuousVector* inputSize = nullptr;
+    auto attrs = context->GetAttrs();
+    if (attrs != nullptr && attrs->GetAttrNum() > INDEX_INPUT_SIZE) {
+        inputSize = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_INPUT_SIZE);
+    }
+    if (inputSize != nullptr && inputSize->GetSize() == IN_GRADS_DIMS) {
+        const int64_t* inputSizeData = reinterpret_cast<const int64_t*>(inputSize->GetData());
+        OP_CHECK_IF(inputSizeData == nullptr,
+                    error_report::ReportInferShapeStageError(
+                        nodeName, "inputSizeData is null in the infershape context; check the operator registration"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputSizeData[0] < 0 || inputSizeData[1] <= 0 || inputSizeData[2] <= 0 || inputSizeData[3] <= 0,
+                    error_report::ReportInvalidArgument(
+                        nodeName, "input_size",
+                        "input_size is [" + std::to_string(inputSizeData[0]) + ", " + std::to_string(inputSizeData[1]) +
+                            ", " + std::to_string(inputSizeData[2]) + ", " + std::to_string(inputSizeData[3]) +
+                            "]; when input_size is a 4-element list carrying the output shape, N must be greater "
+                            "than or equal to 0, and C, H and W must be greater than 0"),
+                    return GRAPH_FAILED);
+        yShape->SetDimNum(IN_GRADS_DIMS);
+        for (size_t i = 0; i < IN_GRADS_DIMS; ++i) {
+            yShape->SetDim(i, inputSizeData[i]);
+        }
+        OP_LOGI(context->GetNodeName(), "End to do ResizeBicubicV2GradInferShape runtime 2.0");
+        return ge::GRAPH_SUCCESS;
+    }
 
     if (Ops::Base::IsUnknownRank(*imageShape)) {
         Ops::Base::SetUnknownShape(IN_GRADS_DIMS, *yShape);

@@ -53,6 +53,57 @@ TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_01)
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
+TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_input_size)
+{
+    // input_size为3维（N、C、L）时忽略original_image（shape为0的tensor），使用input_size推导输出shape，
+    // tiling结果与original_image合法且等于y shape的场景一致
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{0}, {0}};
+    gert::StorageShape outputShape = {{1, 3, 32}, {1, 3, 32}};
+
+    ResizeLinearGradCompileInfo compileInfo = {64, 200704, 32};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0f)),
+         gert::TilingContextPara::OpAttr("input_size",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 3, 32}))},
+        &compileInfo);
+    uint64_t expectTilingKey = 1;
+    string expectTilingData = "1 0 96 1 1 25088 96 96 100352 32 4575657222473777152 ";
+    std::vector<size_t> expectWorkspaces = {0};
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_input_size_invalid_fallback)
+{
+    // input_size不为3维时表示input_size输入非法，需要使用original_image输入，校验original_image与y的shape一致，
+    // tiling结果与合法original_image场景一致
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape outputShape = {{1, 3, 32}, {1, 3, 32}};
+
+    ResizeLinearGradCompileInfo compileInfo = {64, 200704, 32};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0f)),
+         gert::TilingContextPara::OpAttr("input_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1}))},
+        &compileInfo);
+    uint64_t expectTilingKey = 1;
+    string expectTilingData = "1 0 96 1 1 25088 96 96 100352 32 4575657222473777152 ";
+    std::vector<size_t> expectWorkspaces = {0};
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
 TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_02)
 {
     gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
@@ -331,4 +382,47 @@ TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_nc_mismatch)
         &compileInfo);
     TilingInfo tilingInfo;
     EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_input_size_zero_c_rejected)
+{
+    // input_size为3维但C维度为0时, tiling按非法属性值拒绝(C/L均需大于0)
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{0}, {0}};
+    gert::StorageShape outputShape = {{1, 3, 32}, {1, 3, 32}};
+
+    ResizeLinearGradCompileInfo compileInfo = {64, 200704, 32};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0f)),
+         gert::TilingContextPara::OpAttr("input_size",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 0, 32}))},
+        &compileInfo);
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(ResizeLinearGradTilingTest, resize_linear_grad_tiling_input_size_negative_n_rejected)
+{
+    // input_size为3维但N维度小于0时, tiling按非法属性值拒绝(N需大于等于0)
+    gert::StorageShape inputGradsShape = {{1, 3, 32}, {1, 3, 32}};
+    gert::StorageShape inputOriImageShape = {{0}, {0}};
+    gert::StorageShape outputShape = {{1, 3, 32}, {1, 3, 32}};
+
+    ResizeLinearGradCompileInfo compileInfo = {64, 200704, 32};
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeLinearGrad",
+        {{inputGradsShape, ge::DT_FLOAT, ge::FORMAT_ND}, {inputOriImageShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{outputShape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0f)),
+         gert::TilingContextPara::OpAttr("input_size",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({-1, 3, 32}))},
+        &compileInfo);
+
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }

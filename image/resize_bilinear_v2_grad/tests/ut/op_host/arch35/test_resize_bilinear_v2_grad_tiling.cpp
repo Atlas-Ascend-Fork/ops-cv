@@ -55,6 +55,66 @@ TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_regbase_tiling_case01
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
+TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_regbase_tiling_case_input_size)
+{
+    // input_size为4维时忽略original_image（shape为0的tensor），使用input_size推导输出shape，
+    // tiling结果与original_image合法且等于y shape的场景一致
+    optiling::ResizeBilinearV2GradCompileInfo compileInfo = {64, 245760};
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBilinearV2Grad",
+        {
+            {{{2, 200, 2, 3}, {2, 200, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            {{{2, 200, 5, 7}, {2, 200, 5, 7}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("scales",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.87025, 0.06125})),
+            gert::TilingContextPara::OpAttr("input_size",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 200, 5, 7})),
+        },
+        &compileInfo);
+    uint64_t expectTilingKey = 10000;
+    string expectTilingData = "10000 245760 0 1 2 200 5 7 2 3 2 2 3 200 6 2 2 3 200 6 4720507691772089740 0 64 218 48 "
+                              "64 37 32 ";
+    std::vector<size_t> expectWorkspaces = {32};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_regbase_tiling_case_input_size_invalid_fallback)
+{
+    // input_size不为4维时表示input_size输入非法，需要使用original_image输入，校验original_image与y的shape一致，
+    // tiling结果与合法original_image场景一致
+    optiling::ResizeBilinearV2GradCompileInfo compileInfo = {64, 245760};
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBilinearV2Grad",
+        {
+            {{{2, 200, 2, 3}, {2, 200, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+            {{{2, 200, 5, 7}, {2, 200, 5, 7}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            {{{2, 200, 5, 7}, {2, 200, 5, 7}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("scales",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.87025, 0.06125})),
+            gert::TilingContextPara::OpAttr("input_size",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 200})),
+        },
+        &compileInfo);
+    uint64_t expectTilingKey = 10000;
+    string expectTilingData = "10000 245760 0 1 2 200 5 7 2 3 2 2 3 200 6 2 2 3 200 6 4720507691772089740 0 64 218 48 "
+                              "64 37 32 ";
+    std::vector<size_t> expectWorkspaces = {32};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
 TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_regbase_tiling_case02)
 {
     optiling::ResizeBilinearV2GradCompileInfo compileInfo = {64, 245760};
@@ -462,4 +522,54 @@ TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_tiling_c_dim_zero_rej
         &compileInfo);
     TilingInfo tilingInfo;
     ASSERT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_regbase_tiling_case_input_size_zero_c_rejected)
+{
+    // input_size为4维但C维度为0时, tiling按非法属性值拒绝(C/H/W均需大于0)
+    optiling::ResizeBilinearV2GradCompileInfo compileInfo = {64, 245760};
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBilinearV2Grad",
+        {
+            {{{2, 200, 2, 3}, {2, 200, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            {{{2, 200, 5, 7}, {2, 200, 5, 7}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("scales",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.87025, 0.06125})),
+            gert::TilingContextPara::OpAttr("input_size",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 0, 5, 7})),
+        },
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(ResizeBilinearV2GradTiling, resize_bilinear_v2_grad_regbase_tiling_case_input_size_negative_n_rejected)
+{
+    // input_size为4维但N维度小于0时, tiling按非法属性值拒绝(N需大于等于0)
+    optiling::ResizeBilinearV2GradCompileInfo compileInfo = {64, 245760};
+    gert::TilingContextPara tilingContextPara(
+        "ResizeBilinearV2Grad",
+        {
+            {{{2, 200, 2, 3}, {2, 200, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            {{{2, 200, 5, 7}, {2, 200, 5, 7}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+        },
+        {
+            gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("scales",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.87025, 0.06125})),
+            gert::TilingContextPara::OpAttr("input_size",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({-1, 200, 5, 7})),
+        },
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }

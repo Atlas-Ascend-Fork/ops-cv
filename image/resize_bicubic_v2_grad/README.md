@@ -98,14 +98,21 @@
       <td>LIST_FLOAT</td>
       <td>-</td>
     </tr>
+    <tr>
+      <td>input_size</td>
+      <td>属性</td>
+      <td>可选，ListInt类型，默认{-1}。表示输出y的shape信息：为默认值{-1}或不为4维时，表示input_size输入非法，需要使用original_image输入，根据original_image推导输出shape并校验其合法性；当取值为4维列表时，表示输出y的NCHW或NHWC shape信息（元素顺序与输出的数据格式保持一致），且需满足N大于等于0、C/H/W均大于0，否则算子校验失败，此时不对original_image做合法性校验，可传入shape为0的tensor，使用input_size推导输出shape。</td>
+      <td>LIST_INT</td>
+      <td>-</td>
+    </tr>
   </tbody>
 </table>
 
 ## 约束说明
 
-- grads、original_image、y为4维张量；三者的数据类型与N、C维需保持一致；y的shape与original_image一致。
 - 各维度取值需大于0（不支持空Tensor，零长度轴在tiling阶段被拒绝）。
 - scales属性长度须为2。
+- input_size为默认值{-1}或不为4维时，表示input_size输入非法，需要使用original_image输入，根据original_image推导输出shape并校验其合法性，此时grads、original_image、y为4维张量，三者的数据类型与N、C维保持一致，y的shape与original_image一致；当input_size为4维列表时表示输出y的NCHW或NHWC shape信息（元素顺序与输出的数据格式保持一致），且需满足N大于等于0、C/H/W均大于0，否则算子校验失败，此时不对original_image做合法性校验，可传入shape为0的tensor，使用input_size推导输出shape。
 - Kernel直调（GE图模式构图）按连续张量实现与验证，非连续输入的语义未在公开契约中定义（aclnn API通路内部会对非连续输入做连续化处理）。
 
 ## 调用说明

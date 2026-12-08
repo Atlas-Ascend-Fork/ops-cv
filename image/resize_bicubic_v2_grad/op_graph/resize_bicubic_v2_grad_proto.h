@@ -42,6 +42,13 @@ original_image.
      align_corners is false, a value greater than 0 is used for the corresponding axis; otherwise, its scale is
      calculated from the shapes of grads and y. When align_corners is true, scales are calculated from the tensor
      shapes and this attribute does not take effect. Defaults to {0.0f, 0.0f}.
+*@li input_size: An optional listint, defaults to {-1}. When it is a 4-element list, it carries the NCHW or NHWC shape
+     of the output y (element order consistent with the output format), where N must be greater than or equal to 0
+     and C, H, W must be greater than 0, otherwise the operator fails validation; in this case no validity check is
+     performed on original_image (a tensor with shape 0 can be passed in), and the output shape is derived from
+     input_size. When it is the default value {-1} or is not a 4-element list, the input_size input is invalid and
+     the original_image input is required; the output shape is derived from original_image and original_image
+     must be valid.
 
 *@par Third-party framework compatibility
 *Compatible with PyTorch upsample_bicubic2d_backward operator.
@@ -52,6 +59,7 @@ REG_OP(ResizeBicubicV2Grad)
     .OUTPUT(y, TensorType({DT_FLOAT16, DT_FLOAT, DT_BF16}))
     .ATTR(align_corners, Bool, false)
     .ATTR(scales, ListFloat, {0.0f, 0.0f})
+    .ATTR(input_size, ListInt, {-1})
     .OP_END_FACTORY_REG(ResizeBicubicV2Grad)
 } // namespace ge
 

@@ -77,6 +77,13 @@
       <td>FLOAT</td>
       <td>-</td>
     </tr>
+    <tr>
+      <td>input_size</td>
+      <td>属性</td>
+      <td>可选，ListInt类型，默认{-1}。表示输出y的shape信息：为默认值{-1}或不为3维时，表示input_size输入非法，需要使用original_image输入，根据original_image推导输出shape并校验其合法性；当取值为3维列表时，表示输出y的shape信息（N、C、L），且需满足N大于等于0、C/L均大于0，否则算子校验失败，此时不对original_image做合法性校验，可传入shape为0的tensor，使用input_size推导输出shape。</td>
+      <td>LIST_INT</td>
+      <td>-</td>
+    </tr>
   </tbody>
 </table>
 
@@ -85,6 +92,7 @@
 - grads必须为三维Tensor（NCL排布，形状为(N, C, L_out)），original_image必须为三维Tensor（形状为(N, C, L_in)），y与original_image形状相同，各维大小必须大于0。
 - 当grads的L维与y的L维相同时，反向执行纯拷贝（grads原样回传），align_corners与scale属性不参与计算。
 - 属性scale必须为有限值，违反上述约束时算子校验失败并拒绝执行，详细约束说明参见[接口文档](../upsample_bilinear2d_grad/docs/aclnnUpsampleLinear1dBackward.md)。
+- input_size为默认值{-1}或不为3维时，表示input_size输入非法，需要使用original_image输入，从original_image推导输出shape并校验original_image合法性；当input_size为3维列表（N、C、L）时表示输出y的shape信息，且需满足N大于等于0、C/L均大于0，否则算子校验失败，此时不对original_image做合法性校验，可传入shape为0的tensor，使用input_size推导输出shape。
 
 ## 调用说明
 

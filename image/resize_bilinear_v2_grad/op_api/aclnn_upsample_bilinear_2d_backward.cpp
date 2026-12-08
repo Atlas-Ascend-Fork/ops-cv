@@ -249,14 +249,11 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardGetWorkspaceSize(const aclTensor* gra
     const aclTensor* outTransdata = gradOutContiguous;
     if (!CheckIOSizesIsSame(gradOut, inputSize)) {
         bool halfPixelCenters = !alignCorners;
-        op::Shape imageShape;
-        imageShape.SetDimNum(DIM_LIMIT);
-        for (size_t i = 0; i < DIM_LIMIT; ++i) {
-            imageShape.SetDim(i, (*inputSize)[i]);
-        }
 
         if (IsRegBase()) {
-            auto originalImage = uniqueExecutor.get()->AllocTensor(imageShape, out->GetDataType(),
+            // aclnn场景不存在originalImage输入：向L0接口统一传入shape为0的tensor和input_size属性，
+            // 由L0侧使用input_size推导输出shape，避免按input_size构造originalImage导致OOM场景下越界
+            auto originalImage = uniqueExecutor.get()->AllocTensor(op::Shape({0}), out->GetDataType(),
                                                                    out->GetViewFormat());
             CHECK_RET(originalImage != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
@@ -265,9 +262,15 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardGetWorkspaceSize(const aclTensor* gra
             CHECK_RET(scales != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
             outTransdata = l0op::ResizeBilinearV2Grad(gradOutContiguous, originalImage, alignCorners, halfPixelCenters,
-                                                      scales, uniqueExecutor.get());
+                                                      scales, inputSize, uniqueExecutor.get());
             CHECK_RET(outTransdata != nullptr, ACLNN_ERR_INNER_NULLPTR);
         } else {
+            op::Shape imageShape;
+            imageShape.SetDimNum(DIM_LIMIT);
+            for (size_t i = 0; i < DIM_LIMIT; ++i) {
+                imageShape.SetDim(i, (*inputSize)[i]);
+            }
+
             auto gradOutTransdata = l0op::TransDataSpecial(gradOutContiguous, op::Format::FORMAT_NC1HWC0, 0,
                                                            uniqueExecutor.get());
             CHECK_RET(gradOutTransdata != nullptr, ACLNN_ERR_INNER_NULLPTR);
