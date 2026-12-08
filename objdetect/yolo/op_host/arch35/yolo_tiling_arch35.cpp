@@ -282,18 +282,18 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
     constexpr int64_t CHANNEL_PERMUTE_PAD_MAX = 32;
     constexpr int64_t CHANNEL_PERMUTE_UNIT_FLOATS = 25080; // boxes * HW of the frozen geometry
     constexpr int64_t CHANNEL_PERMUTE_ROW_FLOATS = 640;    // kernel ROW_STAGE_FLOATS (coord row stage)
-    bool useChannelPermute = false;
-    if (yoloMode == YOLO_MODE_1 && ubSize >= CHANNEL_PERMUTE_MIN_UB) {
-        fe::PlatFormInfos* channelPermutePlatform = context->GetPlatformInfo();
-        if (channelPermutePlatform != nullptr) {
-            platform_ascendc::PlatformAscendC ascendcPlatform(channelPermutePlatform);
-            useChannelPermute = (ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950);
-        }
-        if (useChannelPermute) {
-            auto xDesc = context->GetInputDesc(0);
-            useChannelPermute = (xDesc != nullptr && xDesc->GetDataType() == ge::DT_FLOAT);
-        }
+    // Dynamic UB budget of the general vector path (queues + 6 float tile buffers at
+    // YOLO_SIMD_BLOCK points, measured ~80 KiB for fp32).
+    constexpr uint64_t GENERAL_SIMD_UB_BYTES = 96 * 1024;
+    bool socIs950 = false;
+    fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
+    if (platformInfo != nullptr) {
+        platform_ascendc::PlatformAscendC ascendcPlatform(platformInfo);
+        socIs950 = (ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950);
     }
+    auto xDesc = context->GetInputDesc(0);
+    const bool isFloat32 = (xDesc != nullptr && xDesc->GetDataType() == ge::DT_FLOAT);
+    bool useChannelPermute = (yoloMode == YOLO_MODE_1 && socIs950 && ubSize >= CHANNEL_PERMUTE_MIN_UB && isFloat32);
 
     // Core splitting: two-step method
     int64_t totalPoints = 0;
@@ -364,7 +364,25 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
                              padCls >= CHANNEL_PERMUTE_PAD_MIN && padCls <= CHANNEL_PERMUTE_PAD_MAX &&
                              padCoord >= CHANNEL_PERMUTE_PAD_MIN && padCoord <= CHANNEL_PERMUTE_PAD_MAX);
     }
-    context->SetBlockDim(static_cast<uint32_t>(useChannelPermute ? coreNum : needCoreNum));
+
+    // General vector path: all modes / dtypes / geometries on Ascend950 when UB allows.
+    bool useSimd = (!useChannelPermute && socIs950 &&
+                    ubSize >= DCACHE_SIZE + STATIC_UB_ESTIMATE + GENERAL_SIMD_UB_BYTES);
+    tiling->useSimd = useSimd ? 1 : 0;
+
+    int64_t simdBlocksPerImg = 0;
+    int64_t simdTotalBlocks = 0;
+    int64_t simdCoreNum = needCoreNum;
+    if (useSimd) {
+        simdBlocksPerImg = CeilDiv(boxes * HW, static_cast<int64_t>(YOLO_SIMD_BLOCK));
+        OP_CHECK_IF(!SafeMul(N, simdBlocksPerImg, simdTotalBlocks),
+                    OP_LOGE(context, "N * ceil(boxes*HW/BLOCK) overflows int64"), return ge::GRAPH_FAILED);
+        simdCoreNum = (simdTotalBlocks < coreNum) ? simdTotalBlocks : coreNum;
+        if (simdCoreNum < 1) {
+            simdCoreNum = 1;
+        }
+    }
+    context->SetBlockDim(static_cast<uint32_t>(useChannelPermute ? coreNum : (useSimd ? simdCoreNum : needCoreNum)));
     context->SetTilingKey(
         GET_TPL_TILING_KEY(static_cast<uint64_t>(useChannelPermute ? YOLO_MODE_1_CHANNEL_PERMUTE : yoloMode)));
 
