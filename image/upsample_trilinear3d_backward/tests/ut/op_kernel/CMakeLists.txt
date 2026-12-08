@@ -27,7 +27,11 @@ set(upsample_trilinear3d_backward_tiling_files
     #      目标编译, 910b 用例也不应注册进 950 runner; 本算子为双 soc 用例, 不满足单 soc 平铺前提。
     #   3. 迁移方向: 待 ut.cmake 演进为支持显式测试目录/用例文件参数(或按 soc 过滤用例文件)后,
     #      本块应随之改写并移除 ASCEND_OP_NAME 伪名与 CMAKE_CURRENT_SOURCE_DIR 覆写。
-    if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950")
+    # 门控: 仅当本算子被选中(ASCEND_OP_NAME 含本算子, 或为空表示全量)时才注册 950 arch35 用例,
+    # 否则伪名 "tests" 会骗过 AddOpTestCase 的算子过滤, 把本算子用例混入其它算子的 UT 构建
+    list(FIND ASCEND_OP_NAME "upsample_trilinear3d_backward" _upsample_selected)
+    if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950"
+       AND ("${ASCEND_OP_NAME}" STREQUAL "" OR NOT _upsample_selected EQUAL -1))
         list(APPEND ASCEND_OP_NAME "tests")  # AddOpTestCase 从 arch35 推导 OP_NAME 为 "tests"
         set(CMAKE_CURRENT_SOURCE_DIR_SAVED ${CMAKE_CURRENT_SOURCE_DIR})
         set(CMAKE_CURRENT_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/arch35)
