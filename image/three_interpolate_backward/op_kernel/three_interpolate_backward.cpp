@@ -259,7 +259,21 @@ __aicore__ inline void KernelThreeInterpolateBackward<dataType, idxType>::CopyIn
     data_copy_params.blockLen = (n0_idx != this->core_loop_times - 1) ? this->copy_in_each_loop_block_size :
                                                                         this->copy_in_last_loop_block_size;
     data_copy_params.dstStride = C0 * N0 * sizeof(dataType) / 32 - data_copy_params.blockLen;
-    DataCopy(grad_x_local, grad_x_gm[gard_x_addr_offset], data_copy_params);
+    // 5HD 布局下相邻 c1 分块在 GM 上相隔 ns * C0 个元素，而非本次循环搬运的 n_cnt * C0 个，
+    uint64_t srcStrideBlock = static_cast<uint64_t>(C0) * tiling_device->ns * sizeof(dataType) / BLOCK_BYTE_SIZE -
+                              data_copy_params.blockLen;
+    if (srcStrideBlock <= UINT16_MAX) {
+        data_copy_params.srcStride = static_cast<uint16_t>(srcStrideBlock);
+        DataCopy(grad_x_local, grad_x_gm[gard_x_addr_offset], data_copy_params);
+    } else {
+        // srcStride 为 uint16，超出表示范围时逐块搬运
+        data_copy_params.blockCount = 1;
+        for (uint32_t block_idx = 0; block_idx < move_c_cnt; block_idx++) {
+            DataCopy(grad_x_local[static_cast<uint64_t>(block_idx) * N0 * C0],
+                     grad_x_gm[gard_x_addr_offset + static_cast<uint64_t>(block_idx) * tiling_device->ns * C0],
+                     data_copy_params);
+        }
+    }
     // idx/weight 非末次循环按 N0 * 3 全量搬运（fp32/int32 192B、fp16 96B、int64 384B，恒 32B 整块，
     // 与原实现指令一致，无性能损失）；仅末次循环按剩余元素夹紧为 last_n_cnt * 3 个（issue #1406）。
     // MTE 最小搬运粒度为 32B，末次长度（如 5 * 3 * 4B = 60B）非 32B 对齐：普通 DataCopy 会向下取整
