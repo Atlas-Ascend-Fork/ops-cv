@@ -16,10 +16,15 @@
 #ifndef YOLO_TILING_DATA_H_
 #define YOLO_TILING_DATA_H_
 
+// Points processed per vector block by the general SIMD path. Must stay identical
+// between host tiling and kernel (both include this header).
+static constexpr int32_t YOLO_SIMD_BLOCK = 2048;
+
 struct YoloTilingData {
     int32_t N = 0;           // batch size
     int32_t boxes = 0;       // number of anchor boxes B
     int32_t classes = 0;     // number of classes K
+    int32_t useSimd = 0;     // 1 -> run the general SIMD path, 0 -> legacy SIMT
     int64_t HW = 0;          // H * W (spatial dimension flattened)
     int64_t ceilHW = 0;      // HW aligned to 32B/2 for output coord stride
     int64_t ceilBoxesHw = 0; // boxes*HW aligned to 32B/2 for output obj/cls stride

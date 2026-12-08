@@ -58,7 +58,7 @@ TEST_F(YoloTiling, yolo_v3_mode1_fp32)
         262144,                   // ubsize
         4096);                    // max tiling data size
     uint64_t expectTilingKey = 0; // YOLO_MODE_1
-    string expectTilingData = "12884901889 80 169 192 528 ";
+    string expectTilingData = "12884901889 4294967376 169 192 528 ";
     std::vector<size_t> expectWorkspaces = {YOLO_EXPECT_WORKSPACE_SIZE};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -123,8 +123,8 @@ TEST_F(YoloTiling, yolo_v3_mode1_fp32_channel_permute_ub_too_small)
         64,                       // number of cores
         253951,                   // ubsize: one byte less than the channel-permute UB budget
         4096);                    // max tiling data size
-    uint64_t expectTilingKey = 0; // YOLO_MODE_1
-    string expectTilingData = "188978561029 995 570 592 25104 ";
+    uint64_t expectTilingKey = 0; // YOLO_MODE_1 (channel permute off; general SIMD on)
+    string expectTilingData = "188978561029 4294968291 570 592 25104 ";
     std::vector<size_t> expectWorkspaces = {YOLO_EXPECT_WORKSPACE_SIZE};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -153,7 +153,7 @@ TEST_F(YoloTiling, yolo_v3_rank5_fp32)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "12884901889 80 169 192 528 ";
+    string expectTilingData = "12884901889 4294967376 169 192 528 ";
     std::vector<size_t> expectWorkspaces = {YOLO_EXPECT_WORKSPACE_SIZE};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -182,7 +182,7 @@ TEST_F(YoloTiling, yolo_v2_mode1_fp16)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 0; // YOLO_MODE_1
-    string expectTilingData = "21474836481 20 169 192 864 ";
+    string expectTilingData = "21474836481 4294967316 169 192 864 ";
     std::vector<size_t> expectWorkspaces = {YOLO_EXPECT_WORKSPACE_SIZE};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -211,7 +211,7 @@ TEST_F(YoloTiling, yolo_v2_mode2_fp32)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 1; // YOLO_MODE_2
-    string expectTilingData = "21474836481 20 169 192 864 ";
+    string expectTilingData = "21474836481 4294967316 169 192 864 ";
     std::vector<size_t> expectWorkspaces = {YOLO_EXPECT_WORKSPACE_SIZE};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -240,7 +240,7 @@ TEST_F(YoloTiling, yolo_v2_mode3_fp16)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 2; // YOLO_MODE_3
-    string expectTilingData = "21474836481 20 169 192 864 ";
+    string expectTilingData = "21474836481 4294967316 169 192 864 ";
     std::vector<size_t> expectWorkspaces = {YOLO_EXPECT_WORKSPACE_SIZE};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -269,7 +269,7 @@ TEST_F(YoloTiling, yolo_v2_mode4_fp32)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 3; // YOLO_MODE_4
-    string expectTilingData = "21474836481 20 169 192 864 ";
+    string expectTilingData = "21474836481 4294967316 169 192 864 ";
     std::vector<size_t> expectWorkspaces = {YOLO_EXPECT_WORKSPACE_SIZE};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
