@@ -150,7 +150,8 @@ __simd_vf__ inline void DeltaDeStdVF(__ubuf__ float* dxOut, __ubuf__ float* dwOu
 // =========================================================================
 template <typename T>
 __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOut, __ubuf__ float* pwIn,
-                                     __ubuf__ float* pcxIn, __ubuf__ float* dxIn, __ubuf__ float* dwIn, uint32_t count,
+                                     __ubuf__ float* pcxIn, __ubuf__ float* dxIn, __ubuf__ float* dwIn,
+                                     float whMaxRatio, float whMaxScale, float whMinScale, uint32_t count,
                                      uint16_t repeatTime)
 {
     uint32_t remaining = count;
@@ -224,6 +225,19 @@ __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOu
         AscendC::Reg::Select(expDw, zeroReg, expDw, udfMask);  // dw <= -88 → 0
         AscendC::Reg::Select(expDw, infReg, expDw, infMask);   // dw == +Inf → +Inf
         AscendC::Reg::Select(expDw, zeroReg, expDw, ninfMask); // dw == -Inf → 0
+        if constexpr (std::is_same_v<T, half>) {
+            // At a clipping boundary, exp(±abs(log(r))) is exactly max/min(r, 1/r).
+            // Use the scales computed directly from r to avoid logf/exp rounding
+            // error being amplified by coordinate cancellation before the fp16 cast.
+            AscendC::Reg::MaskReg maxScaleMask, minScaleMask;
+            AscendC::Reg::RegTensor<float> maxScaleReg, minScaleReg;
+            AscendC::Reg::Duplicate(maxScaleReg, whMaxScale);
+            AscendC::Reg::Duplicate(minScaleReg, whMinScale);
+            AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::EQ>(maxScaleMask, dw, whMaxRatio, mask);
+            AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::EQ>(minScaleMask, dw, -whMaxRatio, mask);
+            AscendC::Reg::Select(expDw, maxScaleReg, expDw, maxScaleMask);
+            AscendC::Reg::Select(expDw, minScaleReg, expDw, minScaleMask);
+        }
         AscendC::Reg::Mul<float>(gw, pw, expDw, mask);
         AscendC::Reg::Mul<float>(tmp, pw, dx, mask);
         AscendC::Reg::Add<float>(gx, pcx, tmp, mask);
@@ -426,7 +440,8 @@ private:
         asc_vf_call<DeltaDeStdVF<T>>(dxOut, dwOut, dChLo, dChHi, stdsLo, stdsHi, meansLo, meansHi, td_->whMaxRatio,
                                      count, rep);
         // S3c/S3h: decode gw, gx (reads pw,pcx,dx,dw; writes gw,gx)
-        asc_vf_call<DecodeGwGxVF<T>>(gwIn, gxIn, pwOut, pcxOut, dxOut, dwOut, count, rep);
+        asc_vf_call<DecodeGwGxVF<T>>(gwIn, gxIn, pwOut, pcxOut, dxOut, dwOut, td_->whMaxRatio, td_->whMaxScale,
+                                     td_->whMinScale, count, rep);
         // S3d: ox1/oy1 = clip(gx - gw*0.5 + 0.5, 0, clipHi) → B_boxes chLo
         asc_vf_call<BoxClipVF<T>>(oBase + static_cast<uint64_t>(chLo) * cap, gwIn, gxIn, -0.5f, 0.5f, 0.0f, clipHi,
                                   count, rep);
