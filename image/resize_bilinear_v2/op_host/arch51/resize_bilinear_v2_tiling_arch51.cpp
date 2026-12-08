@@ -291,7 +291,7 @@ void ResizeBilinearV2Arch51TilingImpl::FillTilingData()
 void ResizeBilinearV2Arch51TilingImpl::PrintTilingData()
 {
     OP_LOGI(context_->GetNodeName(),
-            "arch51 tilingData is tilingKey:%ld, realCoreNum:%ld, ubSize: %ld, lenN:%ld, lenC:%ld, srcH:%ld, "
+            "arch51 tilingData is tilingKey:%ld, realCoreNum:%ld, ubSize(bytes): %ld, lenN:%ld, lenC:%ld, srcH:%ld, "
             "srcW:%ld, desH:%ld, desW:%ld, nFactor:%ld, hwFactor:%ld, cFactor:%ld, ubNFactor:%ld, ubCFactor:%ld, "
             "scaleW: %f, scaleH: %f",
             tilingData_.get_tilingKey(), tilingData_.get_realCoreNum(), tilingData_.get_ubSize(),
@@ -401,7 +401,7 @@ ge::graphStatus ResizeBilinearV2Arch51TilingImpl::Init(const ResizeBilinearV2Com
                         ", ubSize=" + std::to_string(ubSize_) + ", expected both > 0"),
                 return ge::GRAPH_FAILED);
     ubBlockNum_ = Ops::Base::CeilDiv(ubSize_, ONE_BLOCK_SIZE) - RSV_BLOCK_NUM;
-    OP_LOGI(context_->GetNodeName(), "coreNum_ is %ld, ubSize_ is %ld, ubBlockNum_ is %ld", coreNum_, ubSize_,
+    OP_LOGI(context_->GetNodeName(), "coreNum_ is %ld, ubSize_(bytes) is %ld, ubBlockNum_ is %ld", coreNum_, ubSize_,
             ubBlockNum_);
     auto attrs = context_->GetAttrs();
     OP_CHECK_IF(attrs == nullptr,

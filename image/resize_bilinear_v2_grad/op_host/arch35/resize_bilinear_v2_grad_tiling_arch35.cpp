@@ -83,7 +83,7 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetPlatformInfo(const ResizeB
 
     isDetermine_ = context_->GetDeterministic() == 1 ? 1 : 0;
 
-    OP_LOGI(nodeName_, "coreNum is %ld, ubSize is %ld, ubBlockNum is %ld, isDetermine is %ld", coreNum_, ubSize_,
+    OP_LOGI(nodeName_, "coreNum is %ld, ubSize(bytes) is %ld, ubBlockNum is %ld, isDetermine is %ld", coreNum_, ubSize_,
             ubBlockNum_, isDetermine_);
 
     return ge::GRAPH_SUCCESS;
@@ -207,8 +207,10 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::CheckDtypeValid()
     yDtypeSize_ = GetSizeByDataType(yDtype_);
     if (gradsDtypeSize_ <= 0 || yDtypeSize_ <= 0) {
         std::string dtypeMsg = Ops::Base::ToString(gradsDtype_) + " and " + Ops::Base::ToString(yDtype_);
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(nodeName_.c_str(), "grads and y", dtypeMsg.c_str(),
-                                               "The dtype sizes of input grads and output y must be greater than zero");
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            nodeName_.c_str(), "grads and y", dtypeMsg.c_str(),
+            "The dtype sizes of input grads and output y must be greater than zero; grads dtype size is " +
+                std::to_string(gradsDtypeSize_) + ", y dtype size is " + std::to_string(yDtypeSize_));
         return ge::GRAPH_FAILED;
     }
 
@@ -897,7 +899,7 @@ static ge::graphStatus TilingPrepare4ResizeBilinearV2GradAscendC(gert::TilingPar
                     "ub size from platform info is " + std::to_string(compileInfo->ubSize) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
 
-    OP_LOGI(context->GetNodeName(), "coreNum is %d, ubSize is %d", compileInfo->coreNum, compileInfo->ubSize);
+    OP_LOGI(context->GetNodeName(), "coreNum is %d, ubSize(bytes) is %d", compileInfo->coreNum, compileInfo->ubSize);
 
     return ge::GRAPH_SUCCESS;
 }

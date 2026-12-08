@@ -159,7 +159,8 @@ ge::graphStatus UpsampleNearestTiling::ParseInputAttrs()
                     (std::to_string(expectOutputSizeNum) + ", " + std::to_string(static_cast<uint32_t>(dim)) + ", " +
                      std::to_string(outputSizeNum))
                         .c_str(),
-                    "output_size length must be when input dim is"),
+                    "when input dim is " + std::to_string(dim) + ", output_size length must be " +
+                        std::to_string(expectOutputSizeNum) + ", but got " + std::to_string(outputSizeNum)),
                 return ge::GRAPH_FAILED);
     const int64_t* outputSizeArray = reinterpret_cast<const int64_t*>(outputSizeAttr->GetData());
     OP_CHECK_IF(outputSizeArray == nullptr,
