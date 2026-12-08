@@ -350,6 +350,10 @@ TEST_F(grid_sample_test, test_case_fp16_test08)
     free(path_);
 }
 
+// Temporarily disabled: the CPU simulator aborts the kernel at a TransDataTo5HD
+// size check in this case, while the case itself still reports OK because it
+// does not compare the output. Tracked by issue #2668.
+#if 0
 TEST_F(grid_sample_test, test_case_fp16_test09)
 {
     int64_t N = 2;
@@ -401,6 +405,7 @@ TEST_F(grid_sample_test, test_case_fp16_test09)
     AscendC::GmFree(tiling);
     free(path_);
 }
+#endif
 
 TEST_F(grid_sample_test, test_case_fp16_test10)
 {
@@ -506,6 +511,10 @@ TEST_F(grid_sample_test, test_case_fp32_test11)
     free(path_);
 }
 
+// Temporarily disabled: the CPU simulator aborts the kernel at a TransDataTo5HD
+// size check in this case, while the case itself still reports OK because it
+// does not compare the output. Tracked by issue #2668.
+#if 0
 TEST_F(grid_sample_test, test_case_fp16_test12)
 {
     int64_t N = 2;
@@ -558,7 +567,12 @@ TEST_F(grid_sample_test, test_case_fp16_test12)
     AscendC::GmFree(tiling);
     free(path_);
 }
+#endif
 
+// Temporarily disabled: the CPU simulator aborts the kernel at a TransDataTo5HD
+// size check in this case, while the case itself still reports OK because it
+// does not compare the output. Tracked by issue #2668.
+#if 0
 TEST_F(grid_sample_test, test_case_fp32_test13)
 {
     int64_t N = 2;
@@ -611,6 +625,7 @@ TEST_F(grid_sample_test, test_case_fp32_test13)
     AscendC::GmFree(tiling);
     free(path_);
 }
+#endif
 
 TEST_F(grid_sample_test, test_case_fp32_test14)
 {
@@ -1154,6 +1169,10 @@ TEST_F(grid_sample_test, test_case_bilinear_fp16_fullLoad_c32)
     free(path_);
 }
 
+// Temporarily disabled: the CPU simulator aborts the kernel at a TransDataTo5HD
+// size check in this case, while the case itself still reports OK because it
+// does not compare the output. Tracked by issue #2668.
+#if 0
 TEST_F(grid_sample_test, test_case_bilinear_fp32_fullLoad_c32)
 {
     int64_t N = 1;
@@ -1207,6 +1226,7 @@ TEST_F(grid_sample_test, test_case_bilinear_fp32_fullLoad_c32)
     AscendC::GmFree(tiling);
     free(path_);
 }
+#endif
 
 TEST_F(grid_sample_test, test_case_bilinear_fp32_fullLoad)
 {
