@@ -129,7 +129,7 @@ static bool IsSupportResizeDSoc()
     static const std::set<NpuArch> regBaseArchList = {NpuArch::DAV_3510, NpuArch::DAV_5102};
     const NpuArch npuArch = GetNpuArch();
     if (regBaseArchList.count(npuArch) == 0U) {
-        OP_LOGI(kPassName.c_str(), "only regbase arch need fusion pass");
+        OP_LOGI(kPassName.c_str(), "Only the regbase arch needs the fusion pass.");
         return false;
     }
     if (npuArch != NpuArch::DAV_3510) {
@@ -223,7 +223,8 @@ static bool CheckLinearSupport(const GNode& resizeDNode, const TensorDesc& xDesc
             return false;
         }
         if (xDims[kIdxDimC] == 0 || xDims[kIdxDimH] == 0 || xDims[kIdxDimW] == 0) {
-            OP_LOGI(kPassName.c_str(), "The second or third dim of x is 0.");
+            OP_LOGI(kPassName.c_str(), "The C/H/W dim of x must be greater than 0, but got C=%ld, H=%ld, W=%ld.",
+                    xDims[kIdxDimC], xDims[kIdxDimH], xDims[kIdxDimW]);
             return false;
         }
     }
@@ -233,7 +234,7 @@ static bool CheckLinearSupport(const GNode& resizeDNode, const TensorDesc& xDesc
         return false;
     }
     if (sizes[0] <= 0) {
-        OP_LOGI(kPassName.c_str(), "The element of sizes is not greater than 0.");
+        OP_LOGI(kPassName.c_str(), "The element of sizes must be greater than 0, but got %ld.", sizes[0]);
         return false;
     }
     if (yDesc.GetDataType() != xDesc.GetDataType()) {
@@ -281,7 +282,8 @@ static bool CheckCubicSupport(const GNode& resizeDNode, const TensorDesc& xDesc,
         return false;
     }
     if (sizes[0] <= 0 || sizes[1] <= 0) {
-        OP_LOGI(kPassName.c_str(), "The element of sizes is not greater than 0.");
+        OP_LOGI(kPassName.c_str(), "The elements of sizes must be greater than 0, but got [%ld, %ld].", sizes[0],
+                sizes[1]);
         return false;
     }
     if (yDesc.GetDataType() != xDesc.GetDataType()) {
@@ -382,11 +384,11 @@ bool ResizeDFusionPass::MeetRequirements(const std::unique_ptr<MatchResult>& mat
     }
     gAttrDataFormat = dataFormat;
     if (modeName == kModeLinear && dataFormat != kDataFormatNchw) {
-        OP_LOGI(kPassName.c_str(), "Linear mode data_format is only support NCHW.");
+        OP_LOGI(kPassName.c_str(), "Linear mode only supports NCHW data_format.");
         return false;
     }
     if (modeName == kModeCubic && dataFormat != kDataFormatNchw && dataFormat != kDataFormatHwnc) {
-        OP_LOGI(kPassName.c_str(), "Cubic mode data_format is only support NCHW or HWNC.");
+        OP_LOGI(kPassName.c_str(), "Cubic mode only supports NCHW or HWNC data_format.");
         return false;
     }
 
@@ -405,7 +407,7 @@ bool ResizeDFusionPass::MeetRequirements(const std::unique_ptr<MatchResult>& mat
     const bool supportResult = (modeName == kModeLinear) ? CheckLinearSupport(resizeDNode, xDesc, yDesc) :
                                                            CheckCubicSupport(resizeDNode, xDesc, yDesc);
     if (!supportResult) {
-        OP_LOGI(kPassName.c_str(), "Check fusion support not success, not fusion.");
+        OP_LOGI(kPassName.c_str(), "Fusion support check failed; skip fusion.");
         return false;
     }
     return true;
@@ -454,7 +456,7 @@ GraphUniqPtr ResizeDFusionPass::Replacement(const std::unique_ptr<MatchResult>& 
     if (resizeDNode.GetAttr("coordinate_transformation_mode", ctmStr) == GRAPH_SUCCESS) {
         alignCorners = (std::string(ctmStr.GetString()) == kCtmAlignCorners);
     } else {
-        OP_LOGI(kPassName.c_str(), "Get attr coordinate_transformation_mode failed, set to default.");
+        OP_LOGI(kPassName.c_str(), "Attr coordinate_transformation_mode is not set, using the default value.");
     }
     const size_t scalesNum = (modeName == kModeLinear) ? kSizesNumLinear : kSizesNumCubic;
     std::vector<float> scales;

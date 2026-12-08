@@ -98,7 +98,8 @@ static std::shared_ptr<Graph> BuildResizeGraph(const std::string& mode, const st
                                                Format xFormat, const std::vector<int64_t>& xDims,
                                                const std::vector<int64_t>& yDims, const bool hasRoi = true,
                                                const bool hasScales = true, const bool hasSizes = true,
-                                               const bool addControlEdge = false, const bool setModeAttr = true)
+                                               const bool addControlEdge = false, const bool setModeAttr = true,
+                                               const bool setCtmAttr = true)
 {
     auto graphBuilder = es::EsGraphBuilder("test");
     auto x = graphBuilder.CreateInput(0, "x", xDtype, xFormat, xDims);
@@ -167,8 +168,10 @@ static std::shared_ptr<Graph> BuildResizeGraph(const std::string& mode, const st
         AscendString modeAttr(mode.c_str());
         resizeNode.SetAttr(AscendString("mode"), modeAttr);
     }
-    AscendString ctmAttr(ctmMode.c_str());
-    resizeNode.SetAttr(AscendString("coordinate_transformation_mode"), ctmAttr);
+    if (setCtmAttr) {
+        AscendString ctmAttr(ctmMode.c_str());
+        resizeNode.SetAttr(AscendString("coordinate_transformation_mode"), ctmAttr);
+    }
 
     // Optionally add a control edge into the Resize node (from the roi input producer) to verify
     // that the framework keeps the control dependencies on the fused target node.
@@ -750,4 +753,37 @@ TEST_F(ResizeFusionPassTest, modeAttrMissingFail)
 
     printf("modeAttrMissing actual status=%d\n", static_cast<int>(status));
     EXPECT_NE(status, SUCCESS);
+}
+
+TEST_F(ResizeFusionPassTest, invalidModeValueFail)
+{
+    // Legacy-aligned: an invalid mode value is let through MeetRequirements and fails in
+    // Replacement (returning nullptr), exactly as the original MatchModeName PARAM_INVALID.
+    auto graph = BuildResizeGraph("bilinear", "half_pixel", DT_FLOAT, FORMAT_NCHW, {1, 3, 8, 8}, {1, 3, 4, 4});
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    ResizeFusionPass pass;
+    Status status = pass.Run(graph, passContext);
+
+    printf("invalidModeValue actual status=%d\n", static_cast<int>(status));
+    EXPECT_NE(status, SUCCESS);
+    EXPECT_NE(status, GRAPH_NOT_CHANGED);
+}
+
+TEST_F(ResizeFusionPassTest, nearestStaticNoCtmAttrFusionSuccess)
+{
+    // Without the optional coordinate_transformation_mode attr the pass fuses with the default
+    // ctm value (half_pixel_centers=false, align_corners=false).
+    auto graph = BuildResizeGraph("nearest", "half_pixel", DT_FLOAT16, FORMAT_NHWC, {1, 8, 8, 3}, {1, 4, 4, 3}, true,
+                                  true, true, false, true, false);
+    ASSERT_NE(graph, nullptr);
+
+    CustomPassContext passContext;
+    ResizeFusionPass pass;
+    Status status = pass.Run(graph, passContext);
+
+    EXPECT_TRUE(status == SUCCESS || status == GRAPH_NOT_CHANGED);
+    EXPECT_TRUE(HasNodeType(graph, kResizeNearestType));
+    EXPECT_FALSE(HasNodeType(graph, kResizeType));
 }

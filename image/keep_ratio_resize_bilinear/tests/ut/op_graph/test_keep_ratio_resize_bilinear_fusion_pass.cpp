@@ -40,6 +40,54 @@ const std::string kAscend91093Soc = "Ascend910_93";
 const std::string kUnsupportedSoc = "Ascend310P";
 } // namespace
 
+namespace {
+struct PredefinedReport {
+    std::string code;
+    std::vector<std::string> keys;
+    std::vector<std::string> values;
+};
+std::vector<PredefinedReport> g_predefinedReports;
+struct InnerReport {
+    std::string code;
+    std::string file;
+    std::string func;
+};
+std::vector<InnerReport> g_innerReports;
+std::vector<std::string> g_reportOrder;
+} // namespace
+
+namespace error_message {
+int32_t ReportPredefinedErrMsg(const char* error_code, const std::vector<const char*>& key,
+                               const std::vector<const char*>& value)
+{
+    PredefinedReport report;
+    report.code = error_code != nullptr ? error_code : "";
+    for (const char* k : key) {
+        report.keys.emplace_back(k != nullptr ? k : "");
+    }
+    for (const char* v : value) {
+        report.values.emplace_back(v != nullptr ? v : "");
+    }
+    g_predefinedReports.push_back(report);
+    g_reportOrder.push_back("predefined:" + report.code);
+    return 0;
+}
+
+int32_t ReportInnerErrMsg(const char* file_name, const char* func, uint32_t line, const char* error_code,
+                          const char* format, ...)
+{
+    (void)line;
+    (void)format;
+    InnerReport report;
+    report.code = error_code != nullptr ? error_code : "";
+    report.file = file_name != nullptr ? file_name : "";
+    report.func = func != nullptr ? func : "";
+    g_innerReports.push_back(report);
+    g_reportOrder.push_back("inner:" + report.code);
+    return 0;
+}
+} // namespace error_message
+
 /*
  * Inject the platform info into the PlatformInfoManager singleton, same as the ResizeFusionPass UT.
  * The members are injected directly (instead of calling SetOptionalCompilationInfo) to avoid the
@@ -383,11 +431,42 @@ TEST_F(KeepRatioResizeBilinearFusionTest, inputNot4DFail)
 
     CustomPassContext passContext;
     KeepRatioResizeBilinearFusion pass;
+    g_predefinedReports.clear();
+    g_innerReports.clear();
+    g_reportOrder.clear();
     Status status = pass.Run(graph, passContext);
 
     printf("inputNot4D actual status=%d\n", static_cast<int>(status));
     EXPECT_NE(status, SUCCESS);
     EXPECT_NE(status, GRAPH_NOT_CHANGED);
+
+    for (const std::string& event : g_reportOrder) {
+        printf("inputNot4D report order: %s\n", event.c_str());
+    }
+    size_t innerFromPassFile = 0;
+    for (const InnerReport& inner : g_innerReports) {
+        printf("inputNot4D inner report: code=%s file=%s func=%s\n", inner.code.c_str(), inner.file.c_str(),
+               inner.func.c_str());
+        innerFromPassFile += (inner.file.find("keep_ratio_resize_bilinear_fusion_pass.cpp") != std::string::npos) ? 1 :
+                                                                                                                    0;
+    }
+
+    ASSERT_FALSE(g_reportOrder.empty());
+    EXPECT_EQ(g_reportOrder.front(), "predefined:EZ0011");
+    ASSERT_EQ(g_predefinedReports.size(), 1U);
+    const PredefinedReport& report = g_predefinedReports[0];
+    EXPECT_EQ(report.code, "EZ0011");
+    ASSERT_EQ(report.keys.size(), 4U);
+    ASSERT_EQ(report.values.size(), 4U);
+    EXPECT_EQ(report.keys[0], "param_name");
+    EXPECT_EQ(report.values[0], "images");
+    EXPECT_EQ(report.keys[1], "op_name");
+    EXPECT_EQ(report.values[1], "KeepRatioResizeBilinear");
+    EXPECT_EQ(report.keys[2], "incorrect_dim");
+    EXPECT_EQ(report.values[2], "3D");
+    EXPECT_EQ(report.keys[3], "correct_dim");
+    EXPECT_EQ(report.values[3], "4D");
+    EXPECT_EQ(innerFromPassFile, 0U);
 }
 
 TEST_F(KeepRatioResizeBilinearFusionTest, unknownShapeFail)

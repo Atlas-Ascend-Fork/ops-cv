@@ -99,7 +99,8 @@ static std::shared_ptr<Graph> BuildResizeDGraph(const std::string& mode, const s
                                                 const std::string& ctmMode, DataType xDtype, Format xFormat,
                                                 const std::vector<int64_t>& xDims, const std::vector<int64_t>& yDims,
                                                 const std::vector<int64_t>& sizes, const std::vector<float>& scales,
-                                                bool setAttrs = true, bool addControlEdge = false)
+                                                bool setAttrs = true, bool addControlEdge = false,
+                                                bool setCtmAttr = true)
 {
     auto graphBuilder = es::EsGraphBuilder("test");
     auto x = graphBuilder.CreateInput(0, "x", xDtype, xFormat, xDims);
@@ -136,8 +137,10 @@ static std::shared_ptr<Graph> BuildResizeDGraph(const std::string& mode, const s
         resizeDNode.SetAttr(AscendString("mode"), modeAttr);
         AscendString dataFormatAttr(dataFormat.c_str());
         resizeDNode.SetAttr(AscendString("data_format"), dataFormatAttr);
-        AscendString ctmAttr(ctmMode.c_str());
-        resizeDNode.SetAttr(AscendString("coordinate_transformation_mode"), ctmAttr);
+        if (setCtmAttr) {
+            AscendString ctmAttr(ctmMode.c_str());
+            resizeDNode.SetAttr(AscendString("coordinate_transformation_mode"), ctmAttr);
+        }
         std::vector<int64_t> sizesValue = sizes;
         resizeDNode.SetAttr(AscendString("sizes"), sizesValue);
         std::vector<float> scalesValue = scales;
@@ -478,6 +481,33 @@ TEST_F(ResizeDFusionPassTest, sizesNotPositiveFail)
     ResizeDFusionPass pass;
     Status runStatus = pass.Run(graph, passContext);
     EXPECT_EQ(runStatus, GRAPH_NOT_CHANGED);
+}
+
+TEST_F(ResizeDFusionPassTest, cubicSizesNotPositiveFail)
+{
+    auto graph = BuildResizeDGraph("cubic", "NCHW", "half_pixel", DT_FLOAT, FORMAT_NCHW,
+                                   std::vector<int64_t>{1, 1, 2, 2}, std::vector<int64_t>{1, 1, 3, 3},
+                                   std::vector<int64_t>{0, 3}, std::vector<float>{1.5f, 1.5f});
+    CustomPassContext passContext;
+    ResizeDFusionPass pass;
+    Status runStatus = pass.Run(graph, passContext);
+    EXPECT_EQ(runStatus, GRAPH_NOT_CHANGED);
+}
+
+TEST_F(ResizeDFusionPassTest, fusionLinearNoCtmAttrSuccess)
+{
+    // Without the optional coordinate_transformation_mode attr the pass fuses with the default
+    // align_corners=false.
+    auto graph = BuildResizeDGraph("linear", "NCHW", "half_pixel", DT_FLOAT, FORMAT_NCHW,
+                                   std::vector<int64_t>{1, 1, 1, 2}, std::vector<int64_t>{1, 1, 1, 3},
+                                   std::vector<int64_t>{3}, std::vector<float>{1.5f}, true, false, false);
+    Status runStatus;
+    ASSERT_TRUE(RunPass(graph, runStatus));
+
+    ASSERT_TRUE(HasNodeType(graph, kSqueezeType));
+    ASSERT_TRUE(HasNodeType(graph, kResizeLinearType));
+    ASSERT_TRUE(HasNodeType(graph, kUnsqueezeType));
+    EXPECT_FALSE(HasNodeType(graph, kResizeDType));
 }
 
 TEST_F(ResizeDFusionPassTest, yDtypeMismatchFail)
