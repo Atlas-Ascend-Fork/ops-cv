@@ -50,6 +50,7 @@ public:
         this->AICore().AddConfig("ascend950", regbaseConfig);
         this->AICore().AddConfig("ascend350", regbaseConfig);
         this->AICore().AddConfig("ascend960dt", regbaseConfig);
+        this->AICore().AddConfig("ascend960pr", regbaseConfig);
 
         OpAICoreConfig config_kirin = GetKirinCoreConfig();
         this->AICore().AddConfig("kirinx90", config_kirin);
