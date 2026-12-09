@@ -487,8 +487,8 @@ void ResizeLinearGradTiling::LinearGetPlatformData(const ResizeLinearGradCompile
 void ResizeLinearGradTiling::PrintTilingData()
 {
     OP_LOGI(context_->GetNodeName(),
-            "ResizeLinearGrad tilingData realCoreNum is %ld, initCoreNum is %ld, blkProcessNum is %ld,"
-            "ubLoopSizeB is %ld, ubLoopSizeT is %ld, ubFactor is %ld, ubFactorTailB is %ld, ubFactorTailT is %ld,"
+            "ResizeLinearGrad tilingData realCoreNum is %ld, initCoreNum is %ld, blkProcessNum is %ld, "
+            "ubLoopSizeB is %ld, ubLoopSizeT is %ld, ubFactor is %ld, ubFactorTailB is %ld, ubFactorTailT is %ld, "
             "lenSrcLOrUb is %ld, lenDesL is %ld, scaleL is %f, inverseScaleL is %f",
             realCoreNum_, initCoreNum_, blkProcessNum_, ubLoopSizeB_, ubLoopSizeT_, ubFactor_, ubFactorTailB_,
             ubFactorTailT_, tilingData_.get_lenSrcLOrUb(), lenDesL_, scaleL_, inverseScaleL_);

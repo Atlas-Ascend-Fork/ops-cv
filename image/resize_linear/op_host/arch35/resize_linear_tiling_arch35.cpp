@@ -262,7 +262,9 @@ ge::graphStatus ResizeLinearTiling::LinearCompute()
     }
     isInt32_ = DIM_1;
     if (ySize_ > UINT32_MAX || xSize_ > UINT32_MAX) {
-        OP_LOGI(context_->GetNodeName(), "ySize or xSize is too large");
+        OP_LOGI(context_->GetNodeName(),
+                "ySize or xSize is too large, ySize is %ld, xSize is %ld, the upper limit is %lu", ySize_, xSize_,
+                static_cast<uint64_t>(UINT32_MAX));
         isInt32_ = DIM_0;
     }
     if (lenSrcL_ > INT32_MAX || lenDesL_ > INT32_MAX) {
@@ -276,14 +278,14 @@ void ResizeLinearTiling::LinearGetPlatformData(const ResizeLinearCompileInfo* co
 {
     coreNum_ = compileInfo->totalCoreNum;
     ubSize_ = static_cast<int64_t>(compileInfo->totalUbSize);
-    OP_LOGI(context_->GetNodeName(), "LinearGetPlatformData ubSize is %ld, coreNum_ is %d", ubSize_, coreNum_);
+    OP_LOGI(context_->GetNodeName(), "LinearGetPlatformData ubSize is %ld bytes, coreNum_ is %d", ubSize_, coreNum_);
     return;
 }
 
 void ResizeLinearTiling::PrintTilingData()
 {
     OP_LOGI(context_->GetNodeName(),
-            "ResizeLinear tilingData realCoreNum is %ld, blkProcessNum is %ld,"
+            "ResizeLinear tilingData realCoreNum is %ld, blkProcessNum is %ld, "
             "splitBlockTailFactor is %ld, lenSrcL is %ld, lenDesL is %ld, scaleL is %f",
             realCoreNum_, blkProcessNum_, splitBlockTailFactor_, lenSrcL_, lenDesL_, scaleL_);
     return;
@@ -310,7 +312,7 @@ ge::graphStatus ResizeLinearTiling::SetTilingData()
     OP_CHECK_IF(workspaces == nullptr,
                 error_report::ReportTilingStageError(
                     context_->GetNodeName(),
-                    "workspace sizes is null in the tiling context; check the TilingContext construction"),
+                    "workspace sizes are null in the tiling context; check the TilingContext construction"),
                 return ge::GRAPH_FAILED);
     workspaces[0] = 0;
     PrintTilingData();
@@ -370,8 +372,8 @@ static ge::graphStatus TilingPrepare4ResizeLinear(gert::TilingParseContext* cont
     compileInfo->totalUbSize = static_cast<int32_t>(ubSizePlatForm);
     OP_CHECK_IF((compileInfo->totalUbSize <= 0),
                 error_report::ReportTilingStageError(
-                    context->GetNodeName(),
-                    "ub size from platform info is " + std::to_string(compileInfo->totalUbSize) + ", expected > 0"),
+                    context->GetNodeName(), "ub size from platform info is " +
+                                                std::to_string(compileInfo->totalUbSize) + " bytes, expected > 0"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
