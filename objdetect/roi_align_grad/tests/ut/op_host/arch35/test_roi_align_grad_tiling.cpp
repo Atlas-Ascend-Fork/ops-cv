@@ -12,6 +12,7 @@
 
 #include <iostream>
 #include <string>
+#include <vector>
 #include <gtest/gtest.h>
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
@@ -134,4 +135,68 @@ TEST_F(ROIAlignGradTiling, roi_align_grad_ydiff_dtype_invalid)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
+static gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
+{
+    gert::StorageShape shape;
+    for (int64_t dim : dims) {
+        shape.MutableOriginShape().AppendDim(dim);
+        shape.MutableStorageShape().AppendDim(dim);
+    }
+    return shape;
+}
+
+static gert::TilingContextPara MakeTilingPara(uint64_t coreNum, uint64_t ubSize,
+                                              const std::vector<int64_t>& ydiffShape = {1, 1, 7, 7},
+                                              const std::vector<int64_t>& roisShape = {1, 5},
+                                              const std::vector<int64_t>& xdiffShape = {1, 1, 10, 10},
+                                              int64_t pooledSize = 7)
+{
+    static struct ROIAlignGradCompileInfo {
+    } compileInfo;
+    return gert::TilingContextPara("ROIAlignGrad",
+                                   {
+                                       {MakeShape(ydiffShape), ge::DT_FLOAT, ge::FORMAT_ND},
+                                       {MakeShape(roisShape), ge::DT_FLOAT, ge::FORMAT_ND},
+                                   },
+                                   {
+                                       {MakeShape(xdiffShape), ge::DT_FLOAT, ge::FORMAT_ND},
+                                   },
+                                   {
+                                       OpAttr("xdiff_shape", AV::CreateFrom(xdiffShape)),
+                                       OpAttr("pooled_width", AV::CreateFrom(pooledSize)),
+                                       OpAttr("pooled_height", AV::CreateFrom(pooledSize)),
+                                       OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                       OpAttr("sample_num", AV::CreateFrom(int64_t(2))),
+                                       OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+                                   },
+                                   &compileInfo, "Ascend950", coreNum, ubSize, 4096);
+}
+
+TEST_F(ROIAlignGradTiling, roi_align_grad_tiling_invalid_core_num_zero)
+{
+    ExecuteTestCase(MakeTilingPara(0, 262144), ge::GRAPH_FAILED);
+}
+
+TEST_F(ROIAlignGradTiling, roi_align_grad_tiling_invalid_ub_size_zero)
+{
+    ExecuteTestCase(MakeTilingPara(64, 0), ge::GRAPH_FAILED);
+}
+
+TEST_F(ROIAlignGradTiling, roi_align_grad_tiling_invalid_ub_size_not_greater_than_dcache)
+{
+    ExecuteTestCase(MakeTilingPara(64, 128 * 1024), ge::GRAPH_FAILED);
+}
+
+TEST_F(ROIAlignGradTiling, roi_align_grad_tiling_rejects_xdiff_shape_element_count_overflow)
+{
+    ExecuteTestCase(MakeTilingPara(64, 262144, {1, 65536, 1, 1}, {1, 5}, {65536, 65536, 65536, 65536}, 1),
+                    ge::GRAPH_FAILED);
+}
+
+TEST_F(ROIAlignGradTiling, roi_align_grad_tiling_rejects_xdiff_shape_element_count_overflow_empty_ydiff)
+{
+    ExecuteTestCase(MakeTilingPara(64, 262144, {0, 65536, 1, 1}, {0, 5}, {65536, 65536, 65536, 65536}, 1),
+                    ge::GRAPH_FAILED);
 }

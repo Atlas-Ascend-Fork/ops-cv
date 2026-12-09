@@ -20,7 +20,6 @@
 #include <cmath>
 #include <limits>
 #include <string>
-#include <vector>
 #include "log/log.h"
 #include "platform/platform_ascendc.h"
 #include "util/math_util.h"
@@ -102,11 +101,10 @@ static bool RequireNotNull(Context* context, const void* ptr, const char* what)
 template <typename Context>
 static void ReportTilingFailure(Context* context, const std::string& reason)
 {
-    const char* opName = OpNameOf(context);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE(OpNameOf(context),
+            "%s. Check that the CANN package and environment variables are correct; if the problem persists, collect "
+            "the Host log and contact technical support at https://www.hiascend.com/support. operator: %s",
+            reason.c_str(), Ops::Base::GetOpInfo(context).c_str());
 }
 
 struct RoiAlignGradTilingParams {
@@ -120,19 +118,29 @@ struct RoiAlignGradTilingParams {
     uint64_t ubSize;
 };
 
+template <typename Context>
+static void ReportXdiffShapeOverflow(Context* context, const RoiAlignGradTilingParams& params)
+{
+    const std::string actual = "[" + std::to_string(params.B) + ", " + std::to_string(params.attrC) + ", " +
+                               std::to_string(params.H) + ", " + std::to_string(params.W) + "]";
+    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(OpNameOf(context), "xdiff_shape", actual.c_str(),
+                                          "the product of xdiff_shape dimensions must not exceed INT64_MAX "
+                                          "(9223372036854775807)");
+}
+
 static ge::graphStatus InitPlatformAndShapes(gert::TilingContext* context,
                                              platform_ascendc::PlatformAscendC& ascendcPlatform,
                                              RoiAlignGradTilingParams& params)
 {
     params.maxCoreNum = ascendcPlatform.GetCoreNumAiv();
     if (params.maxCoreNum == 0) {
-        ReportTilingFailure(context, "maxCoreNum is 0");
+        ReportTilingFailure(context, "maxCoreNum is 0, must be > 0");
         return ge::GRAPH_FAILED;
     }
 
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, params.ubSize);
     if (params.ubSize == 0) {
-        ReportTilingFailure(context, "ubSize is 0");
+        ReportTilingFailure(context, "ubSize is 0 bytes, must be > 0 bytes");
         return ge::GRAPH_FAILED;
     }
 
@@ -415,7 +423,7 @@ static ge::graphStatus HandleEmptyTiling(gert::TilingContext* context,
                             SafeMultiply(totalXdiffElements, params.H, totalXdiffElements) &&
                             SafeMultiply(totalXdiffElements, params.W, totalXdiffElements);
     if (!multiplyOk) {
-        ReportTilingFailure(context, "xdiff element count overflows int64");
+        ReportXdiffShapeOverflow(context, params);
         return ge::GRAPH_FAILED;
     }
     tiling->needCoreNum = 1;
@@ -504,8 +512,9 @@ static ge::graphStatus ROIAlignGradTilingFunc(gert::TilingContext* context)
     if (!RequireNotNull(context, tiling, "tiling")) {
         return ge::GRAPH_FAILED;
     }
-    if (memset_s(tiling, sizeof(ROIAlignGradTilingData), 0, sizeof(ROIAlignGradTilingData)) != EOK) {
-        ReportTilingFailure(context, "Failed to memset tiling data");
+    const int32_t memsetRet = memset_s(tiling, sizeof(ROIAlignGradTilingData), 0, sizeof(ROIAlignGradTilingData));
+    if (memsetRet != EOK) {
+        ReportTilingFailure(context, "Failed to initialize the tiling data, ret=" + std::to_string(memsetRet));
         return ge::GRAPH_FAILED;
     }
 
@@ -519,7 +528,7 @@ static ge::graphStatus ROIAlignGradTilingFunc(gert::TilingContext* context)
                             SafeMultiply(batchXdiffStride, params.W, batchXdiffStride) &&
                             SafeMultiply(static_cast<int64_t>(params.B), batchXdiffStride, totalXdiffElements);
     if (!multiplyOk) {
-        ReportTilingFailure(context, "xdiff element count overflows int64");
+        ReportXdiffShapeOverflow(context, params);
         return ge::GRAPH_FAILED;
     }
 
@@ -542,7 +551,7 @@ static ge::graphStatus ROIAlignGradTilingFunc(gert::TilingContext* context)
 
     if (params.ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE) {
         ReportTilingFailure(context, "ubSize " + std::to_string(params.ubSize) +
-                                         " bytes <= DCACHE_SIZE + STATIC_UB_ESTIMATE (" +
+                                         " bytes must be greater than DCACHE_SIZE + STATIC_UB_ESTIMATE (" +
                                          std::to_string(DCACHE_SIZE + STATIC_UB_ESTIMATE) + " bytes)");
         return ge::GRAPH_FAILED;
     }
