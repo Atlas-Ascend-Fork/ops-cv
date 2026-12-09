@@ -29,7 +29,9 @@ constexpr int8_t H_INDEX = 1;
 constexpr int8_t W_INDEX = 2;
 
 constexpr uint32_t BYTE_BLOCK = 32;
-constexpr float BEST_PERFORMANCE_SCALE = 100.0f;
+// 需与tiling 的 BEST_PERFORMANCE_SCALE_1保持一致，否则scaleW超tiling截断值后
+// 连续搬移分支单块搬入量超过inQueue按tensorSizeW分配的UB容量，导致越界写
+constexpr float BEST_PERFORMANCE_SCALE = 80.0f;
 constexpr float ZERO_FLOAT = 0.0f;
 constexpr float ONE_FLOAT = 1.0f;
 

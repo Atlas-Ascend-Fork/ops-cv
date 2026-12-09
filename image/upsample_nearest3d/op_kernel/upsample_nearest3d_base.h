@@ -29,7 +29,8 @@ constexpr int8_t W_INDEX = 2;
 constexpr int32_t BUFFER_NUM = 2;
 
 constexpr uint32_t BYTE_BLOCK = 32;
-constexpr float BEST_PERFORMANCE_SCALE = 100.0f;
+// 需与tiling 的 BEST_PERFORMANCE_SCALE_1保持一致
+constexpr float BEST_PERFORMANCE_SCALE = 80.0f;
 constexpr float ZERO_FLOAT = 0.0f;
 constexpr float ONE_FLOAT = 1.0f;
 constexpr float EXACT_VALUE = 0.5f;
