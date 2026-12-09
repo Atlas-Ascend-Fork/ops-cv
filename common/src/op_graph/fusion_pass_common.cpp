@@ -15,8 +15,8 @@
  *        选项门控（默认 OFF），首个消费者接入时置 ON。
  */
 
-// 仅当编译 soc 为 ascend950 时，当前 cpp 中的桩注册内容才编入
-#if defined(OP_GRAPH_CV_ASCEND950)
+// Compile stub registrations only for the legacy SoCs selected by CMake.
+#if defined(OP_GRAPH_CV_LEGACY)
 
 // 包含顺序契约：桩头（内含 log/log.h → log_types.h 的 GE 枚举）必须先于
 // version/ge-compiler_version.h —— 后者的守卫宏 "#define GE-COMPILER_VERSION_H"
@@ -32,4 +32,4 @@
 // REG_PASS/REGISTER_PASS，且须与同名真实实现在相同构建条件下编译。
 
 #endif // GE_COMPILER_VERSION_NUM >= GE_COMPILER_VERSION_900
-#endif // OP_GRAPH_CV_ASCEND950
+#endif // OP_GRAPH_CV_LEGACY
