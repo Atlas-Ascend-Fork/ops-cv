@@ -70,6 +70,7 @@ if(UT_TEST_ALL OR OP_HOST_UT)
       platform
       GTest::gtest
       graph_base
+      ${CMAKE_DL_LIBS}
   )
 
   ## exec ophost ut exe
