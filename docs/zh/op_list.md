@@ -318,6 +318,16 @@
   </tr>
   <tr>
     <td>image</td>
+    <td><a href="../../image/sync_resize_bilinear_v2/README.md">sync_resize_bilinear_v2</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>使用双线性插值调整图像大小（sync分片语义：按全局尺寸计算scale并叠加W窗口偏移，面向多设备图像切分）。</td>
+  </tr>
+  <tr>
+    <td>image</td>
     <td><a href="../../image/resize_grad/README.md">resize_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>

@@ -259,6 +259,7 @@
     {"name":"ResizeBilinearV2Grad", "compute_units": ["ascend950", "ascend350", "ascend960dt"], "auto_sync" : false, "impl_mode" : "" },
     {"name":"SyncResizeBilinearV2Grad", "compute_units": ["ascend350", "ascend950", "ascend960dt", "ascend960pr"], "auto_sync" : false, "impl_mode" : "" },
     {"name":"ResizeBilinearV2", "compute_units": ["ascend950", "ascend350", "mc62", "ascend960dt"], "auto_sync" : false, "compile_options": {"mc62": ["--cce-no-dcache-flush"]}, "impl_mode" : ""},
+    {"name":"SyncResizeBilinearV2", "compute_units": ["ascend950"], "auto_sync" : false, "impl_mode" : ""},
     {"name":"RoiPoolingWithArgMax", "compute_units": ["ascend950", "ascend960dt", "ascend960pr"], "auto_sync" : false, "impl_mode" : ""},
     {"name":"RotaryPositionEmbeddingGrad", "compute_units": ["ascend910_93", "ascend910b", "ascend950"], "auto_sync" : true},
     {"name":"EmbeddingDenseGrad", "compute_units": ["ascend950"], "auto_sync" : false, "impl_mode" : ""},

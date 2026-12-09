@@ -390,6 +390,16 @@ All operator categories and operators provided by the project are as follows:
     </tr>
     <tr>
       <td>image</td>
+      <td><a href="../../image/sync_resize_bilinear_v2/README_en.md">sync_resize_bilinear_v2</a></td>
+      <td>&check;</td>
+      <td>&check;</td>
+      <td>&cross;</td>
+      <td>&check;</td>
+      <td>AI Core</td>
+      <td>Resizes an image using bilinear interpolation (sync sharding semantics: computes the scale from global dimensions and applies a W window offset; intended for multi-device image sharding).</td>
+    </tr>
+    <tr>
+      <td>image</td>
       <td><a href="../../image/sync_resize_bilinear_v2_grad/README_en.md">sync_resize_bilinear_v2_grad</a></td>
       <td>&check;</td>
       <td>&check;</td>
