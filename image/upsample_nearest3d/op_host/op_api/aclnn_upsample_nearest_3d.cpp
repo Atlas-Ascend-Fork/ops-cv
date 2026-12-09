@@ -149,16 +149,23 @@ static bool CheckInputElement(const aclTensor* input, const aclIntArray* outputS
         inputW = selfShape.GetDim(DIM_THREE);
     }
 
-    OP_CHECK(
-        inputD > 0 && inputH > 0 && inputW > 0 && outD > 0 && outH > 0 && outW > 0,
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleNearest3d", "input_d", std::to_string(inputD).c_str(),
-                                                 "all input and output dims must be greater than 0"),
-        return false);
+    OP_CHECK(inputD > 0 && inputH > 0 && inputW > 0 && outD > 0 && outH > 0 && outW > 0,
+             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                 "aclnnUpsampleNearest3d", "self,outputSize",
+                 (std::string("input_d is ") + std::to_string(inputD) + ", input_h is " + std::to_string(inputH) +
+                  ", input_w is " + std::to_string(inputW) + ", output_d is " + std::to_string(outD) +
+                  ", output_h is " + std::to_string(outH) + ", output_w is " + std::to_string(outW))
+                     .c_str(),
+                 "all input and output dims must be greater than 0"),
+             return false);
 
     OP_CHECK(outC > 0,
-             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnUpsampleNearest3d", "self",
-                                                   op::ToString(input->GetViewShape()).GetString(),
-                                                   "a non-empty 5D data tensor is required"),
+             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                 "aclnnUpsampleNearest3d", "self",
+                 (std::string("channels dim is ") + std::to_string(outC) + ", self shape is " +
+                  op::ToString(input->GetViewShape()).GetString())
+                     .c_str(),
+                 "a non-empty 5D data tensor is required, the channels dim must be greater than 0"),
              return false);
     return true;
 }

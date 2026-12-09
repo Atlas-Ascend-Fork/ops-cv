@@ -123,8 +123,11 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* outputSize)
 
     if (selfShape.GetDim(TWO) == ZERO || selfShape.GetDim(THREE) == ZERO || outputSize->GetData()[ZERO] == ZERO ||
         outputSize->GetData()[ONE] == ZERO) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleNearest2dV2", "input_h",
-                                                 std::to_string(selfShape.GetDim(TWO)).c_str(),
+        std::string dimMsg = "input_h is " + std::to_string(selfShape.GetDim(TWO)) + ", input_w is " +
+                             std::to_string(selfShape.GetDim(THREE)) + ", output_h is " +
+                             std::to_string(outputSize->GetData()[ZERO]) + ", output_w is " +
+                             std::to_string(outputSize->GetData()[ONE]);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleNearest2dV2", "self,outputSize", dimMsg.c_str(),
                                                  "all input and output dims must be greater than 0");
         return false;
     }
@@ -144,16 +147,22 @@ static bool CheckOutEqual(const aclTensor* out, const aclIntArray* outputSize)
     if (out->GetStorageFormat() == op::Format::FORMAT_NCHW) {
         if (outputSize->GetData()[ZERO] != outShape.GetDim(TWO) ||
             outputSize->GetData()[ONE] != outShape.GetDim(THREE)) {
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleNearest2dV2", "out_h",
-                                                     std::to_string(outShape.GetDim(TWO)).c_str(),
+            std::string dimMsg = "outputSize H is " + std::to_string(outputSize->GetData()[ZERO]) +
+                                 ", outputSize W is " + std::to_string(outputSize->GetData()[ONE]) + ", out H is " +
+                                 std::to_string(outShape.GetDim(TWO)) + ", out W is " +
+                                 std::to_string(outShape.GetDim(THREE));
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleNearest2dV2", "out", dimMsg.c_str(),
                                                      "output tensor H/W dims must match outputSize");
             return false;
         }
         return true;
     } else if (out->GetStorageFormat() == op::Format::FORMAT_NHWC) {
         if (outputSize->GetData()[ZERO] != outShape.GetDim(ONE) || outputSize->GetData()[ONE] != outShape.GetDim(TWO)) {
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleNearest2dV2", "out_h",
-                                                     std::to_string(outShape.GetDim(TWO)).c_str(),
+            std::string dimMsg = "outputSize H is " + std::to_string(outputSize->GetData()[ZERO]) +
+                                 ", outputSize W is " + std::to_string(outputSize->GetData()[ONE]) + ", out H is " +
+                                 std::to_string(outShape.GetDim(ONE)) + ", out W is " +
+                                 std::to_string(outShape.GetDim(TWO));
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleNearest2dV2", "out", dimMsg.c_str(),
                                                      "output tensor H/W dims must match outputSize");
             return false;
         }

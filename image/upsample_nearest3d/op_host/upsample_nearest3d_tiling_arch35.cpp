@@ -373,7 +373,11 @@ ge::graphStatus UpsampleNearest3dRegbaseTiling::GetAndCheckShapes()
                 error_report::ReportInvalidArgument(
                     context_->GetNodeName(), "x",
                     "the total element count N*C*D*H*W overflows the int64 range; check that the input and output "
-                    "shapes fit in int64"),
+                    "shapes fit in int64, N is " +
+                        std::to_string(baseTiling_.dimN) + ", C is " + std::to_string(baseTiling_.dimC) + ", D is " +
+                        std::to_string(baseTiling_.outD) + ", H is " + std::to_string(baseTiling_.outH) + ", W is " +
+                        std::to_string(baseTiling_.outW) + ", the max is " +
+                        std::to_string(std::numeric_limits<int64_t>::max())),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -589,7 +593,7 @@ ge::graphStatus UpsampleNearest3dRegbaseTiling::Init()
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context_->GetNodeName(), "input", std::to_string(ubSize).c_str(), "ubSize must be greater than 0"),
                 return ge::GRAPH_FAILED);
-    OP_LOGI(context_, "coreNum is %ld, ubSize is %lu", coreNum, ubSize);
+    OP_LOGI(context_, "coreNum is %d, ubSize is %lu bytes", coreNum, ubSize);
     baseTiling_.ubSize = static_cast<int32_t>(ubSize);
     std::string opType(context_->GetNodeType());
     if (opType == EXACT_3D_TYPE || opType == EXACT_2D_TYPE || opType == EXACT_1D_TYPE) {
