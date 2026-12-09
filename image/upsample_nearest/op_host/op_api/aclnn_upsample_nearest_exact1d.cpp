@@ -199,10 +199,12 @@ static bool CheckInputElement(const aclTensor* self, const aclIntArray* outputSi
         double expectDimL = static_cast<double>(inputL) * scales;
         OP_CHECK(outL == static_cast<int64_t>(std::floor(expectDimL)) ||
                      fabs(static_cast<double>(outL) - expectDimL) <= EPSILON,
-                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnUpsampleNearestExact1d", "scales",
-                                                       std::to_string(scales).c_str(),
-                                                       "scale conflicts with outputSize; scale_L * input_L should be "
-                                                       "equal to outputSize_L"),
+                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                     "aclnnUpsampleNearestExact1d", "scales", std::to_string(scales).c_str(),
+                     ("scale conflicts with outputSize; expected outputSize_L = inputSize_L * scale_L = " +
+                      std::to_string(expectDimL) + ", but actual outputSize_L = " + std::to_string(outL) +
+                      " (inputSize_L = " + std::to_string(inputL) + ", scale_L = " + std::to_string(scales) + ")")
+                         .c_str()),
                  return false);
     }
     return true;

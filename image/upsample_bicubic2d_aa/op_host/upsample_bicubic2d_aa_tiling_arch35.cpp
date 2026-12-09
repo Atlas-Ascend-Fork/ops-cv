@@ -382,7 +382,7 @@ ge::graphStatus UpsampleBicubic2dAARegbaseTiling::Init()
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context_->GetNodeName(), "input", std::to_string(ubSize).c_str(), "ubSize must be greater than 0"),
                 return ge::GRAPH_FAILED);
-    OP_LOGI(context_, "coreNum is %ld, ubSize is %lu", coreNum, ubSize);
+    OP_LOGI(context_, "coreNum is %d, ubSize is %lu", coreNum, ubSize);
     baseTiling_.ubSize = static_cast<int32_t>(ubSize);
     if (tilingData_ == nullptr) {
         tilingData_ = context_->GetTilingData<UpsampleBicubic2dAARegBaseTilingData>();

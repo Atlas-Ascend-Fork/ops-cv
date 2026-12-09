@@ -465,10 +465,10 @@ ge::graphStatus ResizeBilinearV2Arch51TilingImpl::DoTiling()
     context_->SetTilingKey(tilingKey_);
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_IF(
-        workspaces == nullptr,
-        error_report::ReportTilingStageError(context_->GetNodeName(), "workspace sizes is null in the tiling context"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(workspaces == nullptr,
+                error_report::ReportTilingStageError(context_->GetNodeName(),
+                                                     "workspace size array is null in the tiling context"),
+                return ge::GRAPH_FAILED);
     workspaces[0] = WORKSPACE_SIZE;
     OP_LOGD(context_->GetNodeName(), "Exit ResizeBilinearV2Arch51TilingImpl DoTiling.");
     return ge::GRAPH_SUCCESS;

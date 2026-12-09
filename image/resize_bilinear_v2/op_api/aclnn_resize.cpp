@@ -180,7 +180,7 @@ static bool CheckModeStr(const char* mode)
     if (strcmp(mode, "nearest") == 0 || strcmp(mode, "bilinear") == 0) {
         return true;
     }
-    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "CheckModeStr failed, mode:%s", mode);
+    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "CheckModeStr failed, mode:%s, allowed values are nearest and bilinear.", mode);
     return false;
 }
 

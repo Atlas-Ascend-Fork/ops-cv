@@ -237,9 +237,11 @@ ge::graphStatus UpsampleNearestTiling::ParseInputAttrs()
                 return ge::GRAPH_FAILED);
     auto outputDtype = outputDesc->GetDataType();
     OP_CHECK_IF(outputDtype != srcDtype,
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(tilingContext->GetNodeName(), "output",
-                                                      std::to_string(outputDtype).c_str(),
-                                                      "input and output dtype must be the same"),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    tilingContext->GetNodeName(), "output", std::to_string(outputDtype).c_str(),
+                    ("input and output dtype must be the same; expected output dtype = " + std::to_string(srcDtype) +
+                     ", but actual output dtype = " + std::to_string(outputDtype))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     if (dataType == ge::DT_UNDEFINED) {
         dataType = srcDtype;

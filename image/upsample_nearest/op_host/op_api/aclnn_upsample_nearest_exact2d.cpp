@@ -239,7 +239,9 @@ static bool CheckInputElement(const aclTensor* self, const aclIntArray* outputSi
                      fabs(static_cast<double>(outputH) - expectDimH) <= EPSILON,
                  OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                      "aclnnUpsampleNearestExact2d", "scalesH", std::to_string(scalesH).c_str(),
-                     "scale conflicts with outputSize; outputSize_H should be equal to inputSize_H * scalesH"),
+                     "scale conflicts with outputSize; expected outputSize_H = inputSize_H * scale_H = " +
+                         std::to_string(expectDimH) + ", but actual outputSize_H = " + std::to_string(outputH) +
+                         " (inputSize_H = " + std::to_string(inputH) + ", scale_H = " + std::to_string(scalesH) + ")"),
                  return false);
     }
     if (scalesW > 0) {
@@ -248,7 +250,9 @@ static bool CheckInputElement(const aclTensor* self, const aclIntArray* outputSi
                      fabs(static_cast<double>(outputW) - expectDimW) <= EPSILON,
                  OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                      "aclnnUpsampleNearestExact2d", "scalesW", std::to_string(scalesW).c_str(),
-                     "scale conflicts with outputSize; outputSize_W should be equal to inputSize_W * scalesW"),
+                     "scale conflicts with outputSize; expected outputSize_W = inputSize_W * scale_W = " +
+                         std::to_string(expectDimW) + ", but actual outputSize_W = " + std::to_string(outputW) +
+                         " (inputSize_W = " + std::to_string(inputW) + ", scale_W = " + std::to_string(scalesW) + ")"),
                  return false);
     }
     return true;
