@@ -344,9 +344,8 @@ void ResizeNearestNeighborV2AscendCTilingImpl::DoTilingGatherWMoreThanUnitProc(i
 {
     int64_t unitWCountPerUB = CalcUnitWCountPerUB(unitDesWBytes);
     bool isExceedWSize = false;
+    OP_LOGI(context_->GetNodeName(), "BEGIN DoTilingGatherWMoreThanUnitProc: unitWCountPerUB: %ld", unitWCountPerUB);
     while ((unitWCountPerUB > lenDesH_) && !isExceedWSize) {
-        OP_LOGI(context_->GetNodeName(), "BEGIN DoTilingGatherWMoreThanUnitProc: unitWCountPerUB: %ld",
-                unitWCountPerUB);
         int64_t unitDesWBytesAdd = unitDesWBytes + UNIT_PROC_BYTES;
         if (unitDesWBytesAdd <= lenDesW_ * dtypeSize_) {
             unitDesWBytes += UNIT_PROC_BYTES;
@@ -474,8 +473,14 @@ void ResizeNearestNeighborV2AscendCTilingImpl::DoTilingGatherNchw()
 
 bool ResizeNearestNeighborV2AscendCTilingImpl::IsMatchTiling_NHWC()
 {
-    OP_CHECK_IF((format_ != ge::FORMAT_NHWC), OP_LOGI(context_->GetNodeName(), "format is not eligible"), return false);
-    OP_CHECK_IF((lenC_ * dtypeSize_ < MIN_C_SIZE), OP_LOGI(context_->GetNodeName(), "c is small"), return false);
+    OP_CHECK_IF((format_ != ge::FORMAT_NHWC),
+                OP_LOGI(context_->GetNodeName(), "format %d is not NHWC(%d)", static_cast<int32_t>(format_),
+                        static_cast<int32_t>(ge::FORMAT_NHWC)),
+                return false);
+    OP_CHECK_IF((lenC_ * dtypeSize_ < MIN_C_SIZE),
+                OP_LOGI(context_->GetNodeName(), "the bytes of C %ld is less than the minimum %ld", lenC_ * dtypeSize_,
+                        MIN_C_SIZE),
+                return false);
 
     maxUbNum_ = (((ubSize_ / NUM_2) / ubBlockSize_) * ubBlockSize_) / dtypeSize_;
     OP_LOGI(context_->GetNodeName(), "maxUbNum_ is %ld", maxUbNum_);
@@ -494,29 +499,48 @@ bool ResizeNearestNeighborV2AscendCTilingImpl::IsMatchTiling_NHWC()
 
 bool ResizeNearestNeighborV2AscendCTilingImpl::IsMatchTiling_NCHW_Gather()
 {
-    OP_CHECK_IF((format_ != ge::FORMAT_NCHW), OP_LOGI(context_->GetNodeName(), "format is not nchw"), return false);
-    OP_CHECK_IF((lenDesW_ <= lenSrcW_) || (lenDesH_ < lenSrcH_),
-                OP_LOGI(context_->GetNodeName(), "It must be an enlarged scene"), return false);
+    OP_CHECK_IF((format_ != ge::FORMAT_NCHW),
+                OP_LOGI(context_->GetNodeName(), "format %d is not NCHW(%d)", static_cast<int32_t>(format_),
+                        static_cast<int32_t>(ge::FORMAT_NCHW)),
+                return false);
+    OP_CHECK_IF(
+        (lenDesW_ <= lenSrcW_) || (lenDesH_ < lenSrcH_),
+        OP_LOGI(context_->GetNodeName(), "It must be an enlarged scene, but got desH %ld, srcH %ld, desW %ld, srcW %ld",
+                lenDesH_, lenSrcH_, lenDesW_, lenSrcW_),
+        return false);
     OP_CHECK_IF((originalScaleH_ != 0.0f) || (originalScaleW_ != 0.0f),
-                OP_LOGI(context_->GetNodeName(), "originalScaleH or originalScaleW is not 0.0f"), return false);
+                OP_LOGI(context_->GetNodeName(), "originalScaleH %f or originalScaleW %f is not 0.0f", originalScaleH_,
+                        originalScaleW_),
+                return false);
     OP_CHECK_IF((scaleH_ < REDUCE_SCALE_THRESHOLD) || (scaleW_ < REDUCE_SCALE_THRESHOLD),
-                OP_LOGI(context_->GetNodeName(), "originalScaleH or originalScaleW less than 0.25"), return false);
+                OP_LOGI(context_->GetNodeName(), "scaleH %f or scaleW %f is less than the threshold %f", scaleH_,
+                        scaleW_, REDUCE_SCALE_THRESHOLD),
+                return false);
     int64_t xSize = xShape_.GetShapeSize();
     int64_t ySize = yShape_.GetShapeSize();
-    OP_CHECK_IF(xSize >= UINT32_MAX || ySize >= UINT32_MAX,
-                OP_LOGI(context_->GetNodeName(), "input or output size is too large"), return false);
+    OP_CHECK_IF(
+        xSize >= UINT32_MAX || ySize >= UINT32_MAX,
+        OP_LOGI(context_->GetNodeName(), "input size %ld or output size %ld is too large, expected less than %ld",
+                xSize, ySize, static_cast<int64_t>(UINT32_MAX)),
+        return false);
     int64_t ncNum = lenN_ * lenC_;
     int64_t factorCore = Ops::Base::CeilDiv(ncNum, coreNum_);
     int64_t needCore = Ops::Base::CeilDiv(ncNum, factorCore);
     float scaleCore = 0.67; // 分核达不到2/3的总核数，不走此分支
     float rate = static_cast<float>(needCore) / static_cast<float>(coreNum_);
-    OP_CHECK_IF(rate < scaleCore, OP_LOGI(context_->GetNodeName(), "nc is small"), return false);
+    OP_CHECK_IF(rate < scaleCore,
+                OP_LOGI(context_->GetNodeName(),
+                        "the ratio of used cores %f is less than the threshold %f, nc is small", rate, scaleCore),
+                return false);
     // 确保W不用切分
     int32_t idsUbSize = lenDesWAlign_ * dtypeSize_ * NUM_2;
     int32_t dstWUb = lenDesWAlign_ * dtypeSize_ * NUM_2;
     int32_t srcWUb = lenSrcWAlign_ * dtypeSize_ * NUM_2;
     int32_t leastUb = idsUbSize + dstWUb + srcWUb + ubBlockSize_ * NUM_2;
-    OP_CHECK_IF(leastUb > ubSize_, OP_LOGI(context_->GetNodeName(), "ub is insufficient"), return false);
+    OP_CHECK_IF(leastUb > ubSize_,
+                OP_LOGI(context_->GetNodeName(), "ub is insufficient: need %ld, available %ld",
+                        static_cast<int64_t>(leastUb), ubSize_),
+                return false);
     return true;
 }
 
@@ -636,29 +660,55 @@ void ResizeNearestNeighborV2AscendCTilingImpl::DoTilingJHC()
 
 bool ResizeNearestNeighborV2AscendCTilingImpl::IsMatchTiling_NHWC_UB2UB()
 {
-    OP_CHECK_IF((format_ != ge::FORMAT_NHWC), OP_LOGI(context_->GetNodeName(), "format is not eligible"), return false);
+    OP_CHECK_IF((format_ != ge::FORMAT_NHWC),
+                OP_LOGI(context_->GetNodeName(), "format %d is not NHWC(%d)", static_cast<int32_t>(format_),
+                        static_cast<int32_t>(ge::FORMAT_NHWC)),
+                return false);
     OP_CHECK_IF((alignCorners_ != 0) || (halfPixelCenters_ != 0),
-                OP_LOGI(context_->GetNodeName(), "alignCorners and halfPixelCenters are not false"), return false);
-    OP_CHECK_IF((lenDesW_ <= lenSrcW_) || (lenDesH_ < lenSrcH_),
-                OP_LOGI(context_->GetNodeName(), "It must be an enlarged scene"), return false);
+                OP_LOGI(context_->GetNodeName(), "alignCorners %ld or halfPixelCenters %ld is not 0", alignCorners_,
+                        halfPixelCenters_),
+                return false);
+    OP_CHECK_IF(
+        (lenDesW_ <= lenSrcW_) || (lenDesH_ < lenSrcH_),
+        OP_LOGI(context_->GetNodeName(), "It must be an enlarged scene, but got desH %ld, srcH %ld, desW %ld, srcW %ld",
+                lenDesH_, lenSrcH_, lenDesW_, lenSrcW_),
+        return false);
     int64_t remainW = lenDesW_ % lenSrcW_;
     int64_t remainH = lenDesH_ % lenSrcH_;
-    OP_CHECK_IF((remainW != 0) || (remainH != 0), OP_LOGI(context_->GetNodeName(), "remainW and remainH must be 0"),
+    OP_CHECK_IF((remainW != 0) || (remainH != 0),
+                OP_LOGI(context_->GetNodeName(), "remainW %ld or remainH %ld is not 0, expected 0", remainW, remainH),
                 return false);
     OP_CHECK_IF((originalScaleH_ != 0.0f) || (originalScaleW_ != 0.0f),
-                OP_LOGI(context_->GetNodeName(), "originalScaleH or originalScaleW is not 0.0f"), return false);
-    OP_CHECK_IF((lenCAlign_ * lenSrcW_ * dtypeSize_ < MIN_C_SIZE * NUM_2) && (lenCAlign_ == lenC_),
-                OP_LOGI(context_->GetNodeName(), "c is align and small"), return false);
+                OP_LOGI(context_->GetNodeName(), "originalScaleH %f or originalScaleW %f is not 0.0f", originalScaleH_,
+                        originalScaleW_),
+                return false);
+    OP_CHECK_IF(
+        (lenCAlign_ * lenSrcW_ * dtypeSize_ < MIN_C_SIZE * NUM_2) && (lenCAlign_ == lenC_),
+        OP_LOGI(context_->GetNodeName(),
+                "c is align and small: the bytes %ld is less than the minimum %ld, lenCAlign %ld equals lenC %ld",
+                lenCAlign_ * lenSrcW_ * dtypeSize_, MIN_C_SIZE * NUM_2, lenCAlign_, lenC_),
+        return false);
     OP_CHECK_IF((lenC_ * dtypeSize_ < MIN_C_SIZE) && (lenCAlign_ != lenC_),
-                OP_LOGI(context_->GetNodeName(), "c is not align and small"), return false);
+                OP_LOGI(context_->GetNodeName(),
+                        "c is not align and small: the bytes %ld is less than the minimum %ld, lenCAlign %ld does not "
+                        "equal lenC %ld",
+                        lenC_ * dtypeSize_, MIN_C_SIZE, lenCAlign_, lenC_),
+                return false);
     int64_t needUb = (lenSrcW_ + lenDesW_) * lenCAlign_ * dtypeSize_ * NUM_2;
-    OP_CHECK_IF(needUb > ubSize_, OP_LOGI(context_->GetNodeName(), "ub is insufficient"), return false);
+    OP_CHECK_IF(needUb > ubSize_,
+                OP_LOGI(context_->GetNodeName(), "ub is insufficient: need %ld, available %ld", needUb, ubSize_),
+                return false);
     int64_t xSize = xShape_.GetShapeSize();
     int64_t ySize = yShape_.GetShapeSize();
-    OP_CHECK_IF(xSize >= UINT32_MAX || ySize >= UINT32_MAX,
-                OP_LOGI(context_->GetNodeName(), "input or output size is too large"), return false);
+    OP_CHECK_IF(
+        xSize >= UINT32_MAX || ySize >= UINT32_MAX,
+        OP_LOGI(context_->GetNodeName(), "input size %ld or output size %ld is too large, expected less than %ld",
+                xSize, ySize, static_cast<int64_t>(UINT32_MAX)),
+        return false);
     OP_CHECK_IF(isAlign_ && (lenDesW_ * lenC_ * dtypeSize_ < MIN_WC_SIZE),
-                OP_LOGI(context_->GetNodeName(), "w is too small"), return false);
+                OP_LOGI(context_->GetNodeName(), "the bytes of desW * C %ld is less than the minimum %ld",
+                        lenDesW_ * lenC_ * dtypeSize_, MIN_WC_SIZE),
+                return false);
     return true;
 }
 

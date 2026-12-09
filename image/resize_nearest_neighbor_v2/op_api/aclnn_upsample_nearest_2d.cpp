@@ -83,13 +83,13 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* outputSize)
 {
     uint64_t size = outputSize->Size();
     if (size != TWO) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected output size equals to %lu, but got size %lu.", TWO, size);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected output size is %lu, but got size %lu.", TWO, size);
         return false;
     }
 
     auto selfShape = self->GetViewShape();
     if (selfShape.GetDimNum() != FOURDIMS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected input size equals to %ld, but got size %zu.", FOURDIMS,
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected input size is %ld, but got size %zu.", FOURDIMS,
                 selfShape.GetDimNum());
         return false;
     }
