@@ -23,6 +23,9 @@
 #include "../../../../op_kernel/arch35/roi_align_rotated_tiling_data.h"
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
+#include <map>
+#include <string>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 using namespace ge;
 using namespace std;
@@ -482,4 +485,72 @@ TEST_F(RoiAlignRotatedArch35TilingTest, roi_align_rotated_tiling_950_format_nd_e
     TilingInfo tilingInfo;
     ASSERT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
     EXPECT_EQ(tilingInfo.blockNum, static_cast<size_t>(expect.needCoreNum));
+}
+
+// ============================== 内部失败错误码用例（EZ1008→OP_LOGE→EZ9999 整改） ==============================
+//
+// 整改前 ReportTilingFailure 手工上报用户错误段码 EZ1008（注册项 Possible Cause=N/A、
+// Solution 指向内部 tiling 排查）；整改后回归正常 OP_LOGE 接口（自动上报内部段码
+// EZ9999），reason 追加用户侧操作步骤。以下用例锁定该契约。
+
+namespace {
+namespace errmsg_test {
+inline void ClearErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+
+// 首个错误为内部段码 EZ9999，且消息中含定位原因与用户侧操作步骤
+inline void ExpectInternalFailure(const std::string& expectPhrase)
+{
+    auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_FALSE(errors.empty());
+    EXPECT_EQ(errors.front().error_id, std::string("EZ9999"));
+    std::string fullText = errors.front().error_id + errors.front().error_title + errors.front().error_message +
+                           errors.front().possible_cause + errors.front().solution;
+    for (const auto& kv : errors.front().args_map) {
+        fullText += kv.first + kv.second;
+    }
+    EXPECT_NE(fullText.find(expectPhrase), std::string::npos);
+    // 用户侧操作步骤（对应扫描：可感知原因 + 支持入口）
+    EXPECT_NE(fullText.find("contact technical support"), std::string::npos);
+}
+} // namespace errmsg_test
+} // namespace
+
+// compile info 的 coreNum 为 0 → 内部失败走正常 OP_LOGE（EZ9999），消息含原因与用户侧操作
+TEST_F(RoiAlignRotatedArch35TilingTest, errmsg_invalid_compile_info_core_num_reports_ez9999)
+{
+    constexpr uint64_t kUbSize950Local = 262144;
+    optiling::RoiAlignRotatedArch35CompileInfo badCompileInfo = {0, kUbSize950Local, kSysWorkspaceSize};
+    gert::TilingContextPara tilingContextPara("RoiAlignRotated",
+                                              {
+                                                  {{{1, 4, 8, 8}, {1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+                                                  {{{32, 6}, {32, 6}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{32, 4, 2, 2}, {32, 4, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+                                              },
+                                              MakeFullAttrs(2, 2, 1.0f, 0, true, false), &badCompileInfo, kSoc950,
+                                              kCoreNum);
+    errmsg_test::ClearErrorMessages();
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+    errmsg_test::ExpectInternalFailure("invalid compile info: coreNum=0");
+}
+
+// UB 容量不足以预留 DCache → 同一正常接口路径（EZ9999）
+TEST_F(RoiAlignRotatedArch35TilingTest, errmsg_ub_size_below_dcache_reports_ez9999)
+{
+    constexpr uint64_t kUbTooSmall = 4096; // < DCACHE_SIZE(32KB)，触发 ubSize not enough 分支
+    optiling::RoiAlignRotatedArch35CompileInfo smallUbCompileInfo = {kCoreNum, kUbTooSmall, kSysWorkspaceSize};
+    gert::TilingContextPara tilingContextPara("RoiAlignRotated",
+                                              {
+                                                  {{{1, 4, 8, 8}, {1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+                                                  {{{32, 6}, {32, 6}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{32, 4, 2, 2}, {32, 4, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+                                              },
+                                              MakeFullAttrs(2, 2, 1.0f, 0, true, false), &smallUbCompileInfo, kSoc950,
+                                              kCoreNum);
+    errmsg_test::ClearErrorMessages();
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+    errmsg_test::ExpectInternalFailure("ubSize is not large enough");
 }

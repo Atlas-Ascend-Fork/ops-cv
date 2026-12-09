@@ -23,6 +23,8 @@
 #include "platform/platform_info.h"
 #include "infershape_context_faker.h"
 #include "infershape_case_executor.h"
+#include <map>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 using namespace std;
 using namespace ge;
@@ -250,4 +252,53 @@ TEST_F(RoiAlignRotatedInfershape, roi_align_rotated_infershape_v7_pooled_w_inval
                                                       },
                                                       MakeFullAttrs(2, -1, 1.0f, 0, true, false)); // pooled_w=-1
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, {});
+}
+
+// ============================== 内部失败错误码用例（EZ1014→OP_LOGE→EZ9999 整改） ==============================
+//
+// 整改前平台信息获取失败手工上报用户错误段码 EZ1014（注册项 Possible Cause=N/A、
+// Solution 指向内部 inferShape 排查）；整改后回归正常 OP_LOGE 接口（自动上报
+// 内部段码 EZ9999），reason 追加用户侧操作步骤。本用例经 Finalize 清空
+// PlatformInfoManager 使获取确定性失败，结束后恢复初始化以免影响后续用例。
+
+namespace {
+namespace errmsg_test {
+inline void ClearErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+} // namespace errmsg_test
+} // namespace
+
+TEST_F(RoiAlignRotatedInfershape, errmsg_platform_info_unavailable_reports_ez9999)
+{
+    // 清空平台信息，使 GetPlatformInfoWithOutSocVersion 确定性失败
+    ASSERT_EQ(fe::PlatformInfoManager::Instance().Finalize(), 0U);
+    gert::InfershapeContextPara infershapeContextPara("RoiAlignRotated",
+                                                      {
+                                                          {{{1, 4, 8, 8}, {1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+                                                          {{{32, 6}, {32, 6}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      },
+                                                      {
+                                                          {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+                                                      },
+                                                      MakeFullAttrs(2, 2, 1.0f, 0, true, false));
+    errmsg_test::ClearErrorMessages();
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, {});
+    {
+        auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+        ASSERT_FALSE(errors.empty());
+        EXPECT_EQ(errors.front().error_id, std::string("EZ9999"));
+        std::string fullText = errors.front().error_id + errors.front().error_title + errors.front().error_message +
+                               errors.front().possible_cause + errors.front().solution;
+        for (const auto& kv : errors.front().args_map) {
+            fullText += kv.first + kv.second;
+        }
+        EXPECT_NE(fullText.find("Cannot get platform info"), std::string::npos);
+        EXPECT_NE(fullText.find("contact technical support"), std::string::npos);
+    }
+    // 恢复平台信息初始化（与 SetUpTestCase 一致），保证后续用例不受影响
+    ASSERT_EQ(fe::PlatformInfoManager::Instance().InitializePlatformInfo(), 0U);
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    fe::PlatformInfoManager::Instance().GetPlatformInfo("Ascend950DT_950x", platformInfo, optionalInfo);
+    optionalInfo.soc_version = "Ascend950DT_950x";
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
 }

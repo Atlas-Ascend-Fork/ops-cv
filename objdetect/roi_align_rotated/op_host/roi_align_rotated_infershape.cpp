@@ -73,11 +73,12 @@ static ge::graphStatus InferShape(gert::InferShapeContext* context)
     if (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) !=
         ge::GRAPH_SUCCESS) {
         const char* opName = context->GetNodeName() == nullptr ? "RoiAlignRotated" : context->GetNodeName();
-        const char* reason = "Cannot get platform info";
-        OP_LOGE_WITHOUT_REPORT(opName, "%s", reason);
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {opName, reason};
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
+        // Report through the regular OP_LOGE interface (internal-segment EZ9999), matching
+        // how sibling operators report platform-info failures; the appended actions keep
+        // the message actionable without pointing into the internal inferShape implementation.
+        OP_LOGE(opName, "Cannot get platform info. Please check that the CANN package and driver are "
+                        "installed correctly for the device; if the issue persists, collect the operator "
+                        "logs and contact technical support.");
         return ge::GRAPH_FAILED;
     }
     if (platformInfo.str_info.short_soc_version == "Ascend950" ||
