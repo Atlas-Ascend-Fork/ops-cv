@@ -178,10 +178,12 @@ static ge::graphStatus GetInputShape(gert::TilingContext* context, size_t idx, s
     auto desc = context->GetInputShape(idx);
     OP_CHECK_NULL_WITH_CONTEXT(context, desc);
     outShape = &(desc->GetStorageShape());
-    OP_CHECK_IF(
-        outShape->GetDimNum() != expectRank,
-        OP_LOGE(opName, "input %zu (%s) dim = %zu, should be %zu", idx, roleName, outShape->GetDimNum(), expectRank),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outShape->GetDimNum() != expectRank,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    opName, roleName, std::to_string(outShape->GetDimNum()).c_str(),
+                    ("input " + std::to_string(idx) + " (" + roleName + ") rank must be " + std::to_string(expectRank))
+                        .c_str()),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -194,7 +196,7 @@ static ge::graphStatus YoloV5DetectionOutputTilingFunc(gert::TilingContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     int64_t coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0, expected coreNum > 0"), return ge::GRAPH_FAILED);
 
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
@@ -204,7 +206,7 @@ static ge::graphStatus YoloV5DetectionOutputTilingFunc(gert::TilingContext* cont
                  A_SCORE_THR = 7, A_IOU_THR = 8, A_PRE_TOPN = 9, A_N = 10, A_RESIZE = 11, A_OUT_DIM = 12, A_ALPHA = 13;
     // biases 为必填, GetListFloat 返回 TypedContinuousVector<float>*。
     const gert::TypedContinuousVector<float>* biasesVec = attrs->GetListFloat(A_BIASES);
-    OP_CHECK_IF(biasesVec == nullptr || biasesVec->GetSize() == 0, OP_LOGE(opName, "biases is required"),
+    OP_CHECK_IF(biasesVec == nullptr || biasesVec->GetSize() == 0, OP_LOGE_WITH_INVALID_INPUT(opName, "biases"),
                 return ge::GRAPH_FAILED);
     const int64_t biasesLen = static_cast<int64_t>(biasesVec->GetSize());
     const float* biasesPtr = biasesVec->GetData();
@@ -237,38 +239,75 @@ static ge::graphStatus YoloV5DetectionOutputTilingFunc(gert::TilingContext* cont
     const float alpha = (alphaPtr != nullptr) ? *alphaPtr : 2.0f;
 
     // ---- 校验属性域(对齐 spec boundary 错误路径) ----
-    OP_CHECK_IF(coords != 4, OP_LOGE(opName, "coords = %ld, must be 4", coords), return ge::GRAPH_FAILED);
-    OP_CHECK_IF((n - 1) % 3 != 0, OP_LOGE(opName, "N = %ld, (N-1) must be divisible by 3 (N=3K+1)", n),
+    OP_CHECK_IF(coords != 4,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "coords", std::to_string(coords).c_str(),
+                                                      "coords must be 4 (x1,y1,x2,y2)"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((n - 1) % 3 != 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "N", std::to_string(n).c_str(),
+                                                      "(n - 1) must be divisible by 3 (n = 3K + 1)"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(n != N_INPUT,
-                OP_LOGE(opName, "N = %ld unsupported: kernel implements the default K=3 instance (N=10)", n),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    opName, "N", std::to_string(n).c_str(),
+                    "kernel implements the default K=3 instance (n = 10); other n values are unsupported"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(boxes < 1 || boxes > ANCHOR_CAP,
-                OP_LOGE(opName, "boxes = %ld, should be in [1, %ld]", boxes, ANCHOR_CAP), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(classes < 1 || classes > 80, OP_LOGE(opName, "classes = %ld, should be in [1, 80]", classes),
+    OP_CHECK_IF(
+        boxes < 1 || boxes > ANCHOR_CAP,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "boxes", std::to_string(boxes).c_str(),
+                                              ("boxes must be in [1, " + std::to_string(ANCHOR_CAP) + "]").c_str()),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(classes < 1 || classes > 80,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "classes", std::to_string(classes).c_str(),
+                                                      "classes must be in [1, 80]"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(biasesLen != 2 * boxes * NSCALE,
-                OP_LOGE(opName, "biases len = %ld, should equal 2*boxes*K = %ld", biasesLen, 2 * boxes * NSCALE),
+                OP_LOGE_FOR_INVALID_LISTSIZE_WITH_REASON(
+                    opName, "biases", std::to_string(biasesLen).c_str(),
+                    ("biases length must equal 2 * boxes * 3 = " + std::to_string(2 * boxes * NSCALE)).c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(2 * boxes * NSCALE > BIAS_CAP,
-                OP_LOGE(opName, "biases len = %ld exceeds tiling slot cap %ld", biasesLen, BIAS_CAP),
+                OP_LOGE_FOR_INVALID_LISTSIZE_WITH_REASON(
+                    opName, "biases", std::to_string(2 * boxes * NSCALE).c_str(),
+                    ("2 * boxes * 3 exceeds the tiling slot cap " + std::to_string(BIAS_CAP)).c_str()),
                 return ge::GRAPH_FAILED);
     for (int64_t i = 0; i < biasesLen; i++) {
-        OP_CHECK_IF(biasesPtr[i] <= 0.0f, OP_LOGE(opName, "biases[%ld] = %f, must be > 0", i, biasesPtr[i]),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            biasesPtr[i] <= 0.0f,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                opName, "biases", ("biases[" + std::to_string(i) + "] = " + std::to_string(biasesPtr[i])).c_str(),
+                "each bias must be greater than 0"),
+            return ge::GRAPH_FAILED);
     }
-    OP_CHECK_IF(preTopn < 1 || preTopn > CAP,
-                OP_LOGE(opName, "pre_nms_topn = %ld, should be in [1, %ld]", preTopn, CAP), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(postTopn < 1 || postTopn > CAP,
-                OP_LOGE(opName, "post_nms_topn = %ld, should be in [1, %ld]", postTopn, CAP), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(objThr < 0.0f || objThr > 1.0f, OP_LOGE(opName, "obj_threshold = %f, should be in [0, 1]", objThr),
+    OP_CHECK_IF(
+        preTopn < 1 || preTopn > CAP,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "pre_nms_topn", std::to_string(preTopn).c_str(),
+                                              ("pre_nms_topn must be in [1, " + std::to_string(CAP) + "]").c_str()),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        postTopn < 1 || postTopn > CAP,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "post_nms_topn", std::to_string(postTopn).c_str(),
+                                              ("post_nms_topn must be in [1, " + std::to_string(CAP) + "]").c_str()),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(objThr < 0.0f || objThr > 1.0f,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "obj_threshold", std::to_string(objThr).c_str(),
+                                                      "obj_threshold must be in [0, 1]"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(scoreThr < 0.0f || scoreThr > 1.0f,
-                OP_LOGE(opName, "score_threshold = %f, should be in [0, 1]", scoreThr), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(iouThr < 0.0f || iouThr > 1.0f, OP_LOGE(opName, "iou_threshold = %f, should be in [0, 1]", iouThr),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "score_threshold", std::to_string(scoreThr).c_str(),
+                                                      "score_threshold must be in [0, 1]"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(alpha <= 0.0f, OP_LOGE(opName, "alpha = %f, must be > 0", alpha), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(outDim != 2 && outDim != 3, OP_LOGE(opName, "out_box_dim = %ld, should be 2 or 3", outDim),
+    OP_CHECK_IF(iouThr < 0.0f || iouThr > 1.0f,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "iou_threshold", std::to_string(iouThr).c_str(),
+                                                      "iou_threshold must be in [0, 1]"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(alpha <= 0.0f,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "alpha", std::to_string(alpha).c_str(),
+                                                      "alpha must be greater than 0"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outDim != 2 && outDim != 3,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "out_box_dim", std::to_string(outDim).c_str(),
+                                                      "out_box_dim must be 2 or 3"),
                 return ge::GRAPH_FAILED);
 
     // ---- 校验输入 shape / dtype ----
@@ -280,51 +319,79 @@ static ge::graphStatus YoloV5DetectionOutputTilingFunc(gert::TilingContext* cont
     int64_t s[NSCALE] = {0, 0, 0};
     for (int64_t i = 0; i < NSCALE; i++) {
         auto st = GetInputShape(context, static_cast<size_t>(i), 3, "coord_data", coordShape[i]);
-        OP_CHECK_IF(st != ge::GRAPH_SUCCESS, OP_LOGE(opName, "get coord_data[%ld] shape failed", i),
+        OP_CHECK_IF(st != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "get coord_data[%ld] shape failed", i),
                     return ge::GRAPH_FAILED);
         st = GetInputShape(context, static_cast<size_t>(NSCALE + i), 4, "obj_prob", objShape[i]);
-        OP_CHECK_IF(st != ge::GRAPH_SUCCESS, OP_LOGE(opName, "get obj_prob[%ld] shape failed", i),
+        OP_CHECK_IF(st != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "get obj_prob[%ld] shape failed", i),
                     return ge::GRAPH_FAILED);
         st = GetInputShape(context, static_cast<size_t>(2 * NSCALE + i), 4, "classes_prob", clsShape[i]);
-        OP_CHECK_IF(st != ge::GRAPH_SUCCESS, OP_LOGE(opName, "get classes_prob[%ld] shape failed", i),
+        OP_CHECK_IF(st != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "get classes_prob[%ld] shape failed", i),
                     return ge::GRAPH_FAILED);
     }
     const gert::Shape* imgInfoShape = nullptr;
     OP_CHECK_IF(GetInputShape(context, 9, 2, "img_info", imgInfoShape) != ge::GRAPH_SUCCESS,
-                OP_LOGE(opName, "get img_info shape failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(opName, "get img_info shape failed"), return ge::GRAPH_FAILED);
     const int64_t batch = imgInfoShape->GetDim(0);
     OP_CHECK_IF(imgInfoShape->GetDim(1) != 4,
-                OP_LOGE(opName, "img_info dim1 = %ld, should be 4", imgInfoShape->GetDim(1)), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(batch < 0, OP_LOGE(opName, "batch = %ld, should be >= 0", batch), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "img_info", Ops::Base::ToString(*imgInfoShape).c_str(),
+                                                      "img_info shape must be [batch, 4] (x1, y1, x2, y2)"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(batch < 0,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "img_info", Ops::Base::ToString(*imgInfoShape).c_str(),
+                                                      "the batch dim of img_info must be non-negative"),
+                return ge::GRAPH_FAILED);
 
     for (int64_t i = 0; i < NSCALE; i++) {
         h[i] = objShape[i]->GetDim(2);
         w[i] = objShape[i]->GetDim(3);
+        const std::string scaleTag = " scale " + std::to_string(i);
         OP_CHECK_IF(h[i] <= 0 || w[i] <= 0,
-                    OP_LOGE(opName, "scale %ld: h = %ld, w = %ld, should be > 0", i, h[i], w[i]),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        opName, ("obj_prob" + scaleTag).c_str(),
+                        ("h = " + std::to_string(h[i]) + ", w = " + std::to_string(w[i])).c_str(),
+                        "h and w must be greater than 0"),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(h[i] > SEGW || w[i] > SEGW,
-                    OP_LOGE(opName, "scale %ld: h = %ld, w = %ld, should not exceed %ld", i, h[i], w[i], SEGW),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        opName, ("obj_prob" + scaleTag).c_str(),
+                        ("h = " + std::to_string(h[i]) + ", w = " + std::to_string(w[i])).c_str(),
+                        ("h and w must not exceed " + std::to_string(SEGW)).c_str()),
                     return ge::GRAPH_FAILED);
         s[i] = h[i] * w[i];
-        OP_CHECK_IF(s[i] < 16, OP_LOGE(opName, "scale %ld: h*w = %ld < 16 (32B align)", i, s[i]),
+        OP_CHECK_IF(s[i] < 16,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, ("obj_prob" + scaleTag).c_str(),
+                                                          ("h * w = " + std::to_string(s[i])).c_str(),
+                                                          "h * w must be at least 16 for 32B alignment"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(s[i] > SEGW, OP_LOGE(opName, "scale %ld: h*w = %ld exceeds kernel plane width %ld", i, s[i], SEGW),
+        OP_CHECK_IF(s[i] > SEGW,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        opName, ("obj_prob" + scaleTag).c_str(), ("h * w = " + std::to_string(s[i])).c_str(),
+                        ("h * w must not exceed the kernel plane width " + std::to_string(SEGW)).c_str()),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(coordShape[i]->GetDim(1) != boxes * coords,
-                    OP_LOGE(opName, "scale %ld: coord ch = %ld, should equal boxes*4 = %ld", i,
-                            coordShape[i]->GetDim(1), boxes * coords),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        opName, ("coord_data" + scaleTag).c_str(), Ops::Base::ToString(*coordShape[i]).c_str(),
+                        ("the channel dim must equal boxes * 4 = " + std::to_string(boxes * coords)).c_str()),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(coordShape[i]->GetDim(2) != s[i],
-                    OP_LOGE(opName, "scale %ld: coord spatial = %ld, should equal h*w = %ld", i,
-                            coordShape[i]->GetDim(2), s[i]),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        opName, ("coord_data" + scaleTag).c_str(), Ops::Base::ToString(*coordShape[i]).c_str(),
+                        ("the spatial dim must equal h * w = " + std::to_string(s[i])).c_str()),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(
-            clsShape[i]->GetDim(1) != classes,
-            OP_LOGE(opName, "scale %ld: cls ch = %ld, should equal classes = %ld", i, clsShape[i]->GetDim(1), classes),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(clsShape[i]->GetDim(1) != classes,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        opName, ("classes_prob" + scaleTag).c_str(), Ops::Base::ToString(*clsShape[i]).c_str(),
+                        ("the channel dim must equal classes = " + std::to_string(classes)).c_str()),
+                    return ge::GRAPH_FAILED);
         OP_CHECK_IF(clsShape[i]->GetDim(2) != h[i] || clsShape[i]->GetDim(3) != w[i],
-                    OP_LOGE(opName, "scale %ld: cls spatial mismatch with obj", i), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        opName, ("classes_prob" + scaleTag + ", obj_prob" + scaleTag).c_str(),
+                        ("classes_prob spatial = [" + std::to_string(clsShape[i]->GetDim(2)) + ", " +
+                         std::to_string(clsShape[i]->GetDim(3)) + "], obj_prob spatial = [" + std::to_string(h[i]) +
+                         ", " + std::to_string(w[i]) + "]")
+                            .c_str(),
+                        "the spatial dims of classes_prob and obj_prob must be identical"),
+                    return ge::GRAPH_FAILED);
     }
     // 组间 batch 一致
     for (int64_t i = 0; i < 3 * NSCALE; i++) {
@@ -333,7 +400,11 @@ static ge::graphStatus YoloV5DetectionOutputTilingFunc(gert::TilingContext* cont
                                                     clsShape[i - 2 * NSCALE];
         OP_CHECK_IF(
             shp->GetDim(0) != batch,
-            OP_LOGE(opName, "input %ld batch = %ld, img_info batch = %ld (must match)", i, shp->GetDim(0), batch),
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                opName, ("input " + std::to_string(i) + ", img_info").c_str(),
+                ("input batch = " + std::to_string(shp->GetDim(0)) + ", img_info batch = " + std::to_string(batch))
+                    .c_str(),
+                "the batch dim of all inputs must match the img_info batch"),
             return ge::GRAPH_FAILED);
     }
     // dtype: 全部输入须同 dtype, 且为原型声明的 float16 / float32;
@@ -344,19 +415,25 @@ static ge::graphStatus YoloV5DetectionOutputTilingFunc(gert::TilingContext* cont
         OP_CHECK_NULL_WITH_CONTEXT(context, desc);
         const ge::DataType dt = desc->GetDataType();
         OP_CHECK_IF(dt != ge::DT_FLOAT16 && dt != ge::DT_FLOAT,
-                    OP_LOGE(opName, "input %zu dtype = %d, must be float16 or float32", i, static_cast<int32_t>(dt)),
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                        opName, "x", Ops::Base::ToString(dt).c_str(),
+                        ("input " + std::to_string(i) + " must be DT_FLOAT16 or DT_FLOAT").c_str()),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(i > 0 && dt != ioDtype,
-                    OP_LOGE(opName, "input %zu dtype = %d differs from input 0 dtype = %d (must be uniform)", i,
-                            static_cast<int32_t>(dt), static_cast<int32_t>(ioDtype)),
+                    OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                        opName, ("x input " + std::to_string(i) + ", x input 0").c_str(),
+                        (Ops::Base::ToString(dt) + " and " + Ops::Base::ToString(ioDtype)).c_str(),
+                        "all input tensors must have the same dtype"),
                     return ge::GRAPH_FAILED);
         ioDtype = dt;
     }
     auto outDesc = context->GetOutputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, outDesc);
     OP_CHECK_IF(outDesc->GetDataType() != ioDtype,
-                OP_LOGE(opName, "box_out dtype = %d differs from input dtype = %d",
-                        static_cast<int32_t>(outDesc->GetDataType()), static_cast<int32_t>(ioDtype)),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    opName, "box_out, x",
+                    (Ops::Base::ToString(outDesc->GetDataType()) + " and " + Ops::Base::ToString(ioDtype)).c_str(),
+                    "the box_out dtype must match the input dtype"),
                 return ge::GRAPH_FAILED);
     const int64_t elemBytes = (ioDtype == ge::DT_FLOAT) ? 4 : 2;
 

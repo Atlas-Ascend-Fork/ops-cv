@@ -39,6 +39,10 @@
 
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
+#include <map>
+#include <string>
+#include "base/err_mgr.h"
+#include "graph/utils/type_utils.h"
 
 using namespace std;
 
@@ -815,4 +819,212 @@ TEST_F(YoloV5DetectionOutputTiling, yolo_v5_detection_output_img_info_dim1_inval
                   300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f),
         &compileInfo, "Ascend950", 64, 262144, 4096);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// ============================================================================
+// 错误码负向用例: 校验 E*9*** 整改后上报的结构化错误码
+// 对齐同 PR rotated_feature_align / resize_grad 的强模式写法：显式初始化 ErrorManager，
+// 断言队列在用例前后均为空且仅有一条首错，不依赖前序用例遗留的单例状态。
+// ============================================================================
+namespace {
+// 执行负向 tiling 用例，断言 ErrorManager 中仅有一条首错，且错误码与期望字段逐项精确匹配
+inline void ExpectFirstErrorOnly(gert::TilingContextPara& para, const std::string& code,
+                                 const std::map<std::string, std::string>& expectedArgs)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), code);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    for (const auto& expected : expectedArgs) {
+        const auto it = actual.find(expected.first);
+        ASSERT_NE(it, actual.end()) << "missing field: " << expected.first;
+        EXPECT_EQ(it->second, expected.second);
+    }
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+} // namespace
+
+// 输入 dtype 非法（INT32）→ EZ0020
+TEST_F(YoloV5DetectionOutputTiling, errmsg_input_dtype_unsupported_ez0020)
+{
+    struct YoloV5DetectionOutputCompileInfo {
+    } compileInfo;
+    const int64_t hw[3][2] = {{8, 8}, {4, 4}, {2, 8}};
+    gert::TilingContextPara tilingContextPara(
+        "YoloV5DetectionOutput", MakeInputs(1, 3, 80, hw, ge::DT_INT32),
+        {
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 6, 300}, {1, 6, 300}), ge::DT_INT32,
+                                                       ge::FORMAT_ND),
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 8}, {1, 8}), ge::DT_INT32, ge::FORMAT_ND),
+        },
+        MakeAttrs({10, 13, 16, 30, 33, 23, 30, 61, 62, 45, 59, 119, 116, 90, 156, 198, 373, 326}, 3, 4, 80, true, 0.5f,
+                  300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f),
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExpectFirstErrorOnly(tilingContextPara, "EZ0020",
+                         {{"param_name", "x"},
+                          {"op_name", "YoloV5DetectionOutput"},
+                          {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_INT32)},
+                          {"reason", "input 0 must be DT_FLOAT16 or DT_FLOAT"}});
+}
+
+// 输入 dtype 组合不一致（第 1 张 FLOAT vs 第 0 张 FLOAT16）→ EZ0021
+TEST_F(YoloV5DetectionOutputTiling, errmsg_input_dtype_not_uniform_ez0021)
+{
+    struct YoloV5DetectionOutputCompileInfo {
+    } compileInfo;
+    const int64_t hw[3][2] = {{8, 8}, {4, 4}, {2, 8}};
+    auto inputs = MakeInputs(1, 3, 80, hw, ge::DT_FLOAT16);
+    // 仅改第 3 张输入（obj_prob scale 0；MakeInputs 中 coord_data 为 0..2、obj_prob 为 3..5）的 dtype，
+    // shape 沿用合法的 (batch, boxes, h, w)，确保 shape 校验（先于 dtype 校验）通过，在 dtype 循环 i=3 时命中 EZ0021
+    inputs[3] = gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 3, 8, 8}, {1, 3, 8, 8}), ge::DT_FLOAT,
+                                                           ge::FORMAT_ND);
+    gert::TilingContextPara tilingContextPara(
+        "YoloV5DetectionOutput", inputs,
+        {
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 6, 300}, {1, 6, 300}), ge::DT_FLOAT16,
+                                                       ge::FORMAT_ND),
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 8}, {1, 8}), ge::DT_INT32, ge::FORMAT_ND),
+        },
+        MakeAttrs({10, 13, 16, 30, 33, 23, 30, 61, 62, 45, 59, 119, 116, 90, 156, 198, 373, 326}, 3, 4, 80, true, 0.5f,
+                  300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f),
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    // 第 3 张输入为 DT_FLOAT、第 0 张为 DT_FLOAT16，dtype 循环到 i=3 时上报 EZ0021 并返回，唯一首错。
+    // 期望字段逐项对照 tiling 源码 L423-426 的宏实参：
+    //   param_names = "x input " + i + ", x input 0"；incorrect_dtypes = ToString(dt) + " and " + ToString(ioDtype)
+    ExpectFirstErrorOnly(tilingContextPara, "EZ0021",
+                         {{"param_names", "x input 3, x input 0"},
+                          {"op_name", "YoloV5DetectionOutput"},
+                          {"incorrect_dtypes", std::string(ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT)) +
+                                                   " and " + ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)},
+                          {"reason", "all input tensors must have the same dtype"}});
+}
+
+// 属性值越界（coords != 4）→ EZ0026
+TEST_F(YoloV5DetectionOutputTiling, errmsg_coords_invalid_ez0026)
+{
+    struct YoloV5DetectionOutputCompileInfo {
+    } compileInfo;
+    const int64_t hw[3][2] = {{8, 8}, {4, 4}, {2, 8}};
+    gert::TilingContextPara tilingContextPara(
+        "YoloV5DetectionOutput", MakeInputs(1, 3, 80, hw),
+        {
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 6, 300}, {1, 6, 300}), ge::DT_FLOAT16,
+                                                       ge::FORMAT_ND),
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 8}, {1, 8}), ge::DT_INT32, ge::FORMAT_ND),
+        },
+        MakeAttrs({10, 13, 16, 30, 33, 23, 30, 61, 62, 45, 59, 119, 116, 90, 156, 198, 373, 326}, 3, 5, 80, true, 0.5f,
+                  300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f),
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExpectFirstErrorOnly(tilingContextPara, "EZ0026",
+                         {{"param_name", "coords"},
+                          {"op_name", "YoloV5DetectionOutput"},
+                          {"incorrect_value", "5"},
+                          {"reason", "coords must be 4 (x1,y1,x2,y2)"}});
+}
+
+// biases 必填为空 → EZ0004
+TEST_F(YoloV5DetectionOutputTiling, errmsg_biases_required_empty_ez0004)
+{
+    struct YoloV5DetectionOutputCompileInfo {
+    } compileInfo;
+    const int64_t hw[3][2] = {{8, 8}, {4, 4}, {2, 8}};
+    gert::TilingContextPara tilingContextPara(
+        "YoloV5DetectionOutput", MakeInputs(1, 3, 80, hw),
+        {
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 6, 300}, {1, 6, 300}), ge::DT_FLOAT16,
+                                                       ge::FORMAT_ND),
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 8}, {1, 8}), ge::DT_INT32, ge::FORMAT_ND),
+        },
+        MakeAttrs({}, 3, 4, 80, true, 0.5f, 300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f), &compileInfo, "Ascend950", 64,
+        262144, 4096);
+    ExpectFirstErrorOnly(tilingContextPara, "EZ0004", {{"param_name", "biases"}, {"op_name", "YoloV5DetectionOutput"}});
+}
+
+// biases 长度不等于 2*boxes*3 → EZ0038
+TEST_F(YoloV5DetectionOutputTiling, errmsg_biases_len_mismatch_ez0038)
+{
+    struct YoloV5DetectionOutputCompileInfo {
+    } compileInfo;
+    const int64_t hw[3][2] = {{8, 8}, {4, 4}, {2, 8}};
+    gert::TilingContextPara tilingContextPara(
+        "YoloV5DetectionOutput", MakeInputs(1, 3, 80, hw),
+        {
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 6, 300}, {1, 6, 300}), ge::DT_FLOAT16,
+                                                       ge::FORMAT_ND),
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 8}, {1, 8}), ge::DT_INT32, ge::FORMAT_ND),
+        },
+        MakeAttrs({10, 13, 16, 30, 33, 23, 30, 61, 62, 45, 59, 119, 116, 90, 156, 198, 373, 326, 456}, 3, 4, 80, true,
+                  0.5f, 300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f),
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    // biases 长度 19 != 2 * boxes * 3 = 18，tiling 在此分支以 GRAPH_FAILED 拒绝（保留执行路径回归）。
+    // 注：本用例不断言 ErrorManager 首错。OP_LOGE_FOR_INVALID_LISTSIZE_WITH_REASON（EZ0038）宏内首参 key 为驼峰
+    // "paramName"，与 opbase 注册表中 EZ0038 的 Arglist "param_name, op_name, incorrect_size, reason" 不一致，
+    // 导致该上报当前不进 ErrorManager。待 opbase 侧修复后补回首错断言。
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// classes_prob 与 obj_prob 空间维不匹配 → EZ0010（修复日志“参数比较信息不完整”）
+TEST_F(YoloV5DetectionOutputTiling, errmsg_cls_spatial_mismatch_ez0010)
+{
+    struct YoloV5DetectionOutputCompileInfo {
+    } compileInfo;
+    const int64_t hw[3][2] = {{8, 8}, {4, 4}, {2, 8}};
+    auto inputs = MakeInputs(1, 3, 80, hw);
+    inputs[6] = gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 80, 4, 4}, {1, 80, 4, 4}),
+                                                           ge::DT_FLOAT16, ge::FORMAT_ND); // cls h/w=4/4 vs obj 8/8
+    gert::TilingContextPara tilingContextPara(
+        "YoloV5DetectionOutput", inputs,
+        {
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 6, 300}, {1, 6, 300}), ge::DT_FLOAT16,
+                                                       ge::FORMAT_ND),
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 8}, {1, 8}), ge::DT_INT32, ge::FORMAT_ND),
+        },
+        MakeAttrs({10, 13, 16, 30, 33, 23, 30, 61, 62, 45, 59, 119, 116, 90, 156, 198, 373, 326}, 3, 4, 80, true, 0.5f,
+                  300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f),
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExpectFirstErrorOnly(tilingContextPara, "EZ0010",
+                         {{"param_names", "classes_prob scale 0, obj_prob scale 0"},
+                          {"op_name", "YoloV5DetectionOutput"},
+                          {"incorrect_shapes", "classes_prob spatial = [4, 4], obj_prob "
+                                               "spatial = [8, 8]"},
+                          {"reason", "the spatial dims of classes_prob and obj_prob "
+                                     "must be identical"}});
+}
+
+// img_info dim1 != 4 → EZ0009（incorrect_shape 为完整 shape）
+TEST_F(YoloV5DetectionOutputTiling, errmsg_img_info_dim_invalid_ez0009)
+{
+    struct YoloV5DetectionOutputCompileInfo {
+    } compileInfo;
+    const int64_t hw[3][2] = {{8, 8}, {4, 4}, {2, 8}};
+    auto inputs = MakeInputs(1, 3, 80, hw);
+    inputs[9] = gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 5}, {1, 5}), ge::DT_FLOAT16,
+                                                           ge::FORMAT_ND); // dim1=5
+    gert::TilingContextPara tilingContextPara(
+        "YoloV5DetectionOutput", inputs,
+        {
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 6, 300}, {1, 6, 300}), ge::DT_FLOAT16,
+                                                       ge::FORMAT_ND),
+            gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 8}, {1, 8}), ge::DT_INT32, ge::FORMAT_ND),
+        },
+        MakeAttrs({10, 13, 16, 30, 33, 23, 30, 61, 62, 45, 59, 119, 116, 90, 156, 198, 373, 326}, 3, 4, 80, true, 0.5f,
+                  300, 0.5f, 0.45f, 512, 10, false, 3, 2.0f),
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExpectFirstErrorOnly(tilingContextPara, "EZ0009",
+                         {{"param_name", "img_info"},
+                          {"op_name", "YoloV5DetectionOutput"},
+                          {"incorrect_shape", "[1, 5]"},
+                          {"reason", "img_info shape must be [batch, 4] (x1, y1, "
+                                     "x2, y2)"}});
 }

@@ -48,11 +48,14 @@ static ge::graphStatus ValidateBoxShapeContract(gert::InferShapeContext* context
                                                 const char* name)
 {
     if (shape.GetDimNum() != 3) {
-        OP_LOGE(context->GetNodeName(), "%s rank must be 3 (B, 5, N), but got %zu.", name, shape.GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), name,
+                                                 std::to_string(shape.GetDimNum()).c_str(), "rank must be 3 (B, 5, N)");
         return GRAPH_FAILED;
     }
     if (!IsUnknownDim(shape.GetDim(1)) && shape.GetDim(1) != 5) {
-        OP_LOGE(context->GetNodeName(), "%s dim 1 must be 5, but got %ld.", name, shape.GetDim(1));
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), name,
+                                                 ("dim[1] = " + std::to_string(shape.GetDim(1))).c_str(),
+                                                 "dim 1 must be 5 (x, y, w, h, angle)");
         return GRAPH_FAILED;
     }
     return GRAPH_SUCCESS;
@@ -106,8 +109,11 @@ static ge::graphStatus InferShapeForRotatedBoxEncode(gert::InferShapeContext* co
         const int64_t anchorDim = anchorShape->GetDim(i);
         const int64_t gtDim = gtShape->GetDim(i);
         if (!IsUnknownDim(anchorDim) && !IsUnknownDim(gtDim) && anchorDim != gtDim) {
-            OP_LOGE(context->GetNodeName(), "anchor_box and gt_box must have identical shapes, dim[%zu]: %ld vs %ld.",
-                    i, anchorDim, gtDim);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "anchor_box, gt_box",
+                ("dim[" + std::to_string(i) + "] " + std::to_string(anchorDim) + " vs " + std::to_string(gtDim))
+                    .c_str(),
+                "anchor_box and gt_box must have identical shapes");
             return GRAPH_FAILED;
         }
         yShape->SetDim(i, IsUnknownDim(anchorDim) ? gtDim : anchorDim);

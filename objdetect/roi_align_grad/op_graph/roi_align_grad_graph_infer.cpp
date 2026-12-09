@@ -30,7 +30,8 @@ static ge::graphStatus InferDataTypeROIAlignGrad(gert::InferDataTypeContext* con
     // Output dtype = ydiff dtype (first input); the operator only supports float32.
     ge::DataType outDtype = context->GetInputDataType(IDX_0);
     if (outDtype != ge::DT_FLOAT) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ydiff dtype must be DT_FLOAT");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ydiff dtype [%s] is invalid, expected DT_FLOAT",
+                               Ops::Base::ToString(outDtype).c_str());
         return GRAPH_FAILED;
     }
     context->SetOutputDataType(IDX_0, outDtype);

@@ -49,14 +49,14 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     const ge::DataType xDtype = xDesc->GetDataType();
     OP_CHECK_IF(xDtype != ge::DT_FLOAT,
-                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", Ops::Base::ToString(xDtype).c_str(), "float32"),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", Ops::Base::ToString(xDtype).c_str(), "DT_FLOAT"),
                 return ge::GRAPH_FAILED);
     auto bboxesDesc = context->GetInputDesc(kBboxesIdx);
     OP_CHECK_NULL_WITH_CONTEXT(context, bboxesDesc);
     const ge::DataType bboxesDtype = bboxesDesc->GetDataType();
     OP_CHECK_IF(bboxesDtype != ge::DT_FLOAT,
                 OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "bboxes", Ops::Base::ToString(bboxesDtype).c_str(),
-                                          "float32"),
+                                          "DT_FLOAT"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -142,9 +142,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0, expected coreNum > 0"), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0 bytes, expected ubSize > 0 bytes"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -211,25 +211,29 @@ static ge::graphStatus RotatedFeatureAlignTilingFunc(gert::TilingContext* contex
     uint64_t ubSize = 0;
     int64_t coreNum = 0;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo failed"), return ge::GRAPH_FAILED);
 
     RotatedFeatureAlignTilingData* tiling = context->GetTilingData<RotatedFeatureAlignTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(
-        memset_s(tiling, sizeof(RotatedFeatureAlignTilingData), 0, sizeof(RotatedFeatureAlignTilingData)) != EOK,
-        OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+    const int memsetRet = memset_s(tiling, sizeof(RotatedFeatureAlignTilingData), 0,
+                                   sizeof(RotatedFeatureAlignTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "memset_s failed to clear tiling data, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(FillTilingData(context, tiling, *spatialScalePtr, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "FillTilingData failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "FillTilingData failed"), return ge::GRAPH_FAILED);
     DumpTilingData(context, tiling);
 
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "GetWorkspaceSize failed"), return ge::GRAPH_FAILED);
 
     context->SetBlockDim(tiling->needCoreNum);
-    OP_CHECK_IF(ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE,
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE,
+        OP_LOGE(context, "ubSize %lu bytes <= DCACHE_SIZE + STATIC_UB_ESTIMATE (%u bytes), required ubSize > %u bytes",
+                ubSize, DCACHE_SIZE + STATIC_UB_ESTIMATE, DCACHE_SIZE + STATIC_UB_ESTIMATE),
+        return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF(res != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu", ubSize),
+    OP_CHECK_IF(res != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu bytes", ubSize),
                 return ge::GRAPH_FAILED);
 
     const uint32_t pointsMode = (points == POINTS_CENTER_AND_CORNERS) ? RFA_POINTS_MODE_5 : RFA_POINTS_MODE_1;

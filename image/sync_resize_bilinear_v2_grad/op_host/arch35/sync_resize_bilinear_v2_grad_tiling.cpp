@@ -222,14 +222,14 @@ static ge::graphStatus SyncResizeBilinearV2GradTilingFunc(gert::TilingContext* c
 
     OP_CHECK_IF(
         gradsDtype != ge::DT_FLOAT,
-        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "grads", Ops::Base::ToString(gradsDtype).c_str(), "FLOAT"),
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "grads", Ops::Base::ToString(gradsDtype).c_str(), "DT_FLOAT"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(imageDtype != ge::DT_FLOAT,
                 OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "original_image",
-                                          Ops::Base::ToString(imageDtype).c_str(), "FLOAT"),
+                                          Ops::Base::ToString(imageDtype).c_str(), "DT_FLOAT"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(yDtype != ge::DT_FLOAT,
-                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "y", Ops::Base::ToString(yDtype).c_str(), "FLOAT"),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "y", Ops::Base::ToString(yDtype).c_str(), "DT_FLOAT"),
                 return ge::GRAPH_FAILED);
 
     // format约束：三者一致，且仅支持NCHW/NHWC
@@ -666,7 +666,8 @@ static ge::graphStatus SyncResizeBilinearV2GradTilingFunc(gert::TilingContext* c
     } else {
         realCoreNum = std::min(yTotal, coreNum);
     }
-    OP_CHECK_IF(realCoreNum <= 0, OP_LOGE(context, "realCoreNum is %ld", realCoreNum), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(realCoreNum <= 0, OP_LOGE(context, "realCoreNum %ld is invalid, must be greater than 0", realCoreNum),
+                return ge::GRAPH_FAILED);
     context->SetBlockDim(realCoreNum);
     // spPath=7 reuses gather; the generated macro encodes the semantic field value.
     const uint64_t deterministic = ((useSep || spPath > 0) && spPath != 7) ? DETERMINISTIC_SEPARABLE :
@@ -698,7 +699,10 @@ static ge::graphStatus TilingParseForSyncResizeBilinearV2Grad(gert::TilingParseC
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(compileInfo->coreNum <= 0, OP_LOGE(context, "get aiv core num failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo->coreNum <= 0,
+                OP_LOGE(context, "get aiv core num failed, coreNum %d is invalid, must be greater than 0",
+                        compileInfo->coreNum),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

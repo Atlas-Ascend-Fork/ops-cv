@@ -234,7 +234,7 @@ TEST_F(RotatedFeatureAlignTiling, rotated_feature_align_dtype_invalid_fail)
     CheckParameterFirstError(tilingContextPara, "EZ0019",
                              {{"param_name", "x"},
                               {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)},
-                              {"correct_dtype", "float32"}});
+                              {"correct_dtype", "DT_FLOAT"}});
 }
 
 TEST_F(RotatedFeatureAlignTiling, rotated_feature_align_points_invalid_fail)
@@ -280,4 +280,50 @@ TEST_F(RotatedFeatureAlignTiling, rotated_feature_align_x_not_4d_fail)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// ============================================================================
+// 错误码负向用例: 校验 ValidateInputs 下层正式宏唯一首错（外层聚合已 WITHOUT_REPORT 化）
+// ============================================================================
+static void CheckFirstErrorOnly(const std::string& code, const std::map<std::string, std::string>& expected)
+{
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), code);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        EXPECT_TRUE(actual.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    for (const auto& kv : expected) {
+        EXPECT_EQ(actual.count(kv.first) > 0 ? actual.at(kv.first) : std::string(), kv.second);
+    }
+}
+
+// x dtype 非法（FLOAT16）→ 下层 EZ0019 唯一首错，无 EZ9999 重复上报
+TEST_F(RotatedFeatureAlignTiling, errmsg_x_dtype_reports_single_formal_error)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    struct RotatedFeatureAlignCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RotatedFeatureAlign",
+        {
+            {{{2, 3, 4, 5}, {2, 3, 4, 5}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+            {{{2, 4, 4, 5}, {2, 4, 4, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{2, 3, 4, 5}, {2, 3, 4, 5}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.25f)),
+            gert::TilingContextPara::OpAttr("points", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+    CheckFirstErrorOnly("EZ0019", {{"param_name", "x"},
+                                   {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)},
+                                   {"correct_dtype", "DT_FLOAT"}});
 }

@@ -32,7 +32,9 @@ static ge::graphStatus InferShapeYoloV5DetectionOutput(gert::InferShapeContext* 
     const gert::Shape* imgInfoShape = context->GetInputShape(IDX_IMG_INFO);
     OP_CHECK_NULL_WITH_CONTEXT(context, imgInfoShape);
     OP_CHECK_IF(imgInfoShape->GetDimNum() != 2,
-                OP_LOGE(context->GetNodeName(), "img_info dim = %zu, should be 2", imgInfoShape->GetDimNum()),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "img_info",
+                                                         std::to_string(imgInfoShape->GetDimNum()).c_str(),
+                                                         "img_info rank must be 2 ([batch, 4])"),
                 return ge::GRAPH_FAILED);
     const int64_t batch = imgInfoShape->GetDim(0);
 
@@ -42,10 +44,14 @@ static ge::graphStatus InferShapeYoloV5DetectionOutput(gert::InferShapeContext* 
     const int64_t* outBoxDim = attrs->GetInt(ATTR_OUT_BOX_DIM_IDX);
     const int64_t postCap = (postNmsTopn != nullptr) ? *postNmsTopn : 512;
     const int64_t dimMode = (outBoxDim != nullptr) ? *outBoxDim : 3;
-    OP_CHECK_IF(postCap <= 0, OP_LOGE(context->GetNodeName(), "post_nms_topn = %ld, should be > 0", postCap),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        postCap <= 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "post_nms_topn", std::to_string(postCap).c_str(),
+                                              "post_nms_topn must be greater than 0"),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(dimMode != 2 && dimMode != 3,
-                OP_LOGE(context->GetNodeName(), "out_box_dim = %ld, should be 2 or 3", dimMode),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "out_box_dim",
+                                                      std::to_string(dimMode).c_str(), "out_box_dim must be 2 or 3"),
                 return ge::GRAPH_FAILED);
 
     gert::Shape* boxOutShape = context->GetOutputShape(IDX_BOX_OUT);

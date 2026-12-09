@@ -15,6 +15,10 @@
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
 #include "any_value.h"
+#include <map>
+#include <string>
+#include "base/err_mgr.h"
+#include "graph/utils/type_utils.h"
 #include "../../../../op_kernel/arch35/d_io_u_grad_tiling_data.h"
 #include "../../../../op_kernel/arch35/d_io_u_grad_tiling_key.h"
 
@@ -354,4 +358,117 @@ TEST_F(DIoUGradTiling, d_io_u_grad_float16_small)
     string expectTilingData = "34359738369 1 ";
     std::vector<size_t> expectWorkspaces = {16777216};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+// ============================================================================
+// 错误码负向用例: 校验 E*9*** 整改后上报的结构化错误码
+// 对齐同 PR rotated_feature_align / resize_grad 的强模式写法：显式初始化 ErrorManager，
+// 断言队列在用例前后均为空且仅有一条首错，不依赖前序用例遗留的单例状态。
+// ============================================================================
+namespace {
+// 执行负向 tiling 用例，断言 ErrorManager 中仅有一条首错，且错误码与期望字段逐项精确匹配
+inline void ExpectFirstErrorOnly(gert::TilingContextPara& para, const std::string& code,
+                                 const std::map<std::string, std::string>& expectedArgs)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), code);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    for (const auto& expected : expectedArgs) {
+        const auto it = actual.find(expected.first);
+        ASSERT_NE(it, actual.end()) << "missing field: " << expected.first;
+        EXPECT_EQ(it->second, expected.second);
+    }
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+} // namespace
+
+static void ExecuteDtypeTestCase(ge::DataType dyDtype, ge::DataType bboxesDtype, ge::DataType gtboxesDtype,
+                                 const std::string& code, const std::map<std::string, std::string>& expectedArgs)
+{
+    struct DIoUGradCompileInfo {
+    } compileInfo;
+    constexpr int64_t N = 8;
+    gert::TilingContextPara tilingContextPara(
+        "DIoUGrad",
+        {
+            {{{N}, {N}}, dyDtype, ge::FORMAT_ND},
+            {{{4, N}, {4, N}}, bboxesDtype, ge::FORMAT_ND},
+            {{{4, N}, {4, N}}, gtboxesDtype, ge::FORMAT_ND},
+        },
+        {
+            {{{4, N}, {4, N}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{4, N}, {4, N}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("trans", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("is_cross", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("mode", Ops::Cv::AnyValue::CreateFrom<std::string>("iou")),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExpectFirstErrorOnly(tilingContextPara, code, expectedArgs);
+}
+
+// 单输入 dtype 非法 → EZ0019
+TEST_F(DIoUGradTiling, errmsg_dy_dtype_unsupported_ez0019)
+{
+    ExecuteDtypeTestCase(ge::DT_INT32, ge::DT_FLOAT, ge::DT_FLOAT, "EZ0019",
+                         {{"param_name", "dy"},
+                          {"op_name", "DIoUGrad"},
+                          {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_INT32)},
+                          {"correct_dtype", "DT_FLOAT16 or DT_FLOAT"}});
+}
+
+// 输入 dtype 组合不一致 → EZ0021
+TEST_F(DIoUGradTiling, errmsg_dtype_combination_mismatch_ez0021)
+{
+    ExecuteDtypeTestCase(ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT16, "EZ0021",
+                         {{"param_names", "dy, bboxes, gtboxes"},
+                          {"op_name", "DIoUGrad"},
+                          {"incorrect_dtypes", std::string(ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)) +
+                                                   ", " + ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT) + ", " +
+                                                   ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)},
+                          {"reason", "dtypes of dy, bboxes and gtboxes must be identical and all "
+                                     "DT_FLOAT16 or all DT_FLOAT"}});
+}
+
+// dy 的 dim(0) 与 bboxes/gtboxes 的 dim(1) 不一致 → EZ0016
+TEST_F(DIoUGradTiling, errmsg_num_mismatch_ez0016)
+{
+    struct DIoUGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "DIoUGrad",
+        {
+            {{{8}, {8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{4, 16}, {4, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{4, 8}, {4, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{4, 8}, {4, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{4, 8}, {4, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("trans", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("is_cross", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("mode", Ops::Cv::AnyValue::CreateFrom<std::string>("iou")),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExpectFirstErrorOnly(tilingContextPara, "EZ0016",
+                         {{"param_names", "dy, bboxes, gtboxes"},
+                          {"op_name", "DIoUGrad"},
+                          {"incorrect_sizes", "dy = 8, bboxes = 16, gtboxes = 8"},
+                          {"reason", "the N sizes of dy (dim(0)), bboxes (dim(1)) and gtboxes (dim(1)) "
+                                     "must be equal"}});
 }

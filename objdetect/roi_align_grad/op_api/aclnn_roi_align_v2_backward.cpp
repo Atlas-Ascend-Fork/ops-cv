@@ -67,7 +67,11 @@ static bool CheckFormatValid(const aclTensor* gradOutput, const aclTensor* boxes
                        gradInput->GetStorageFormat() == op::Format::FORMAT_NCHW;
     if (formatValid == false) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "gradOutput's format should be NCHW, boxes's format should be ND, gradInput's format should be NCHW");
+                "Invalid format: gradOutput format [%s] should be NCHW, boxes format [%s] should be ND, gradInput "
+                "format [%s] should be NCHW",
+                op::ToString(gradOutput->GetStorageFormat()).GetString(),
+                op::ToString(boxes->GetStorageFormat()).GetString(),
+                op::ToString(gradInput->GetStorageFormat()).GetString());
     }
     return formatValid;
 }
