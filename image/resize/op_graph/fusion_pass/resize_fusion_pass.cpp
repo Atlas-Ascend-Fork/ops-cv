@@ -133,7 +133,8 @@ static bool GetModeName(const GNode& resizeNode, std::string& modeName)
     }
     modeName = std::string(modeStr.GetString());
     if (modeName != kModeNearest && modeName != kModeLinear && modeName != kModeCubic) {
-        OP_LOGE(kPassName.c_str(), "Mode name is not nearest, linear or cubic.");
+        OP_LOGE(kPassName.c_str(), "Mode name '%s' is invalid; expected one of nearest, linear or cubic.",
+                modeName.c_str());
         return false;
     }
     return true;
@@ -168,7 +169,7 @@ static void CalcOutputSize(const Format& inputFormat, const std::vector<int64_t>
         outputSize.push_back(yDims[kIdxDim3]);
         outputSize.push_back(yDims[kIdxDim4]);
     } else {
-        OP_LOGW(kPassName.c_str(), "Not supported this format %d, output tensor will be wrong.",
+        OP_LOGW(kPassName.c_str(), "This format %d is not supported; the output tensor will be wrong.",
                 static_cast<int32_t>(inputFormat));
     }
 }
@@ -373,7 +374,7 @@ GraphUniqPtr ResizeFusionPass::Replacement(const std::unique_ptr<MatchResult>& m
             alignCorners = true;
         }
     } else {
-        OP_LOGI(kPassName.c_str(), "Get attr coordinate_transformation_mode failed, set to default.");
+        OP_LOGI(kPassName.c_str(), "Attr coordinate_transformation_mode is not set, using the default value.");
     }
 
     // 3. Decide which branch to take: with Slice (dynamic size from onnx / linear 5-dim) or with const size.

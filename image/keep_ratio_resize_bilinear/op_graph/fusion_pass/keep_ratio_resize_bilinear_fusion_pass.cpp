@@ -247,7 +247,8 @@ bool KeepRatioResizeBilinearFusion::MeetRequirements(const std::unique_ptr<Match
         return true;
     }
     if (imagesDims.size() != kDimNum4D) {
-        OP_LOGD(kPassName.c_str(), "Input shape is not equal 4, let through to fail as the original pass.");
+        OP_LOGD(kPassName.c_str(), "Input shape rank %zu is not equal to 4, let through to fail as the original pass.",
+                imagesDims.size());
         return true;
     }
 
@@ -278,7 +279,8 @@ bool KeepRatioResizeBilinearFusion::MeetRequirements(const std::unique_ptr<Match
     (void)keepRatioNode.GetAttr(kAttrMinDimension, minDimension);
     (void)keepRatioNode.GetAttr(kAttrMaxDimension, maxDimension);
     if (minDimension == 0 || maxDimension == 0) {
-        OP_LOGI(kPassName.c_str(), "Min dimension or max dimension can not be zero.");
+        OP_LOGI(kPassName.c_str(), "Min dimension %ld or max dimension %ld can not be zero.", minDimension,
+                maxDimension);
         return false;
     }
     return true;
@@ -364,7 +366,7 @@ GraphUniqPtr KeepRatioResizeBilinearFusion::Replacement(const std::unique_ptr<Ma
     // build during the pass (those forms are let through MeetRequirements for exactly this).
     const std::vector<int64_t> imagesDims = imagesDesc.GetShape().GetDims();
     if (imagesDims.empty() || imagesDims.size() != kDimNum4D) {
-        OP_LOGE(kPassName.c_str(), "Node input shape is empty or not equal 4, fusion failed.");
+        OP_LOGE_FOR_INVALID_SHAPEDIM(kKeepRatioType, "images", (std::to_string(imagesDims.size()) + "D").c_str(), "4D");
         return nullptr;
     }
     TensorDesc yDesc;
