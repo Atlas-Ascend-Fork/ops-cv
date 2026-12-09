@@ -11,6 +11,8 @@
 #
 # Operator code generation functions.
 
+dotted_line="----------------------------------------------------------------"
+
 gen_op() {
   if [[ -z "$GENOP_NAME" ]] || [[ -z "$GENOP_TYPE" ]]; then
     echo "Error: op_class or op_name is not set."

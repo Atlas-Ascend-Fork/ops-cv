@@ -11,6 +11,8 @@
 #
 # Example build and run functions.
 
+dotted_line="----------------------------------------------------------------"
+
 build_example() {
   echo $dotted_line
   echo "Start to run examples,name:${EXAMPLE_NAME} mode:${EXAMPLE_MODE}"
