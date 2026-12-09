@@ -117,7 +117,7 @@
     <tr>
       <td>sample_num</td>
       <td>属性（可选）</td>
-      <td>每个bin的采样次数，取值为非负整数（上限INT32_MAX）。默认值为2，0表示自动计算（取ceil(roi_size / pooled_size)）。</td>
+      <td>每个bin的采样次数，取值为非负整数（上限INT32_MAX）。默认值为2，0表示自动计算（取max(ceil(roi_size / pooled_size), 1)）。</td>
       <td>Int</td>
       <td>-</td>
     </tr>
@@ -154,7 +154,7 @@
 - spatial_scale必须为有限值且大于0。
 - ydiff的H/W应等于pooled_height/pooled_width，ydiff的C应等于xdiff_shape的C。
 - rois的image_id取值范围为[0,B)，坐标维必须为5。
-- sample_num取非负整数，上限INT32_MAX；取0表示自适应采样。
+- sample_num取非负整数，上限INT32_MAX；取0表示自适应采样（取max(ceil(roi_size / pooled_size), 1)），当ROI宽或高为0或负值时对应方向的网格数按1处理，该ROI仍会产生梯度贡献。
 - roi_end_mode取值范围为[0,3]。
 - 输入/输出为ND连续排布。
 - 支持动态shape（-1/-2）。

@@ -142,7 +142,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <td class="tg-0pky">samplingRatio(int64_t)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">In RoiAlign, the sampling frequency used to compute each output element in the H and W directions.</td>
-      <td class="tg-0pky">Non-negative integer (upper bound INT32_MAX); 0 means adaptive sampling (ceil(roi_size / pooled_size)); out-of-range values are treated as invalid parameters.</td>
+      <td class="tg-0pky">Non-negative integer (upper bound INT32_MAX); 0 means adaptive sampling (max(ceil(roi_size / pooled_size), 1)); out-of-range values are treated as invalid parameters.</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -287,7 +287,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
   - <term>Ascend 950PR&950DT products</term>: reversed boxes (`x1 > x2` or `y1 > y2`) use an ROI width/height lower bound of 1.0 when aligned=false, and sample with negative width/height when aligned=true; a zero contribution is not guaranteed; do not rely on it.
   <!-- end id9 -->
 - spatialScale: must be finite and greater than 0.
-- sample_num/samplingRatio must be non-negative, capped at INT32_MAX; values above are treated as invalid parameters. A value of 0 means adaptive sampling (ceil(roi_size / pooled_size)).
+- sample_num/samplingRatio must be non-negative, capped at INT32_MAX; values above are treated as invalid parameters. A value of 0 means adaptive sampling (max(ceil(roi_size / pooled_size), 1)). When the ROI width or height is 0 or negative, the grid size in that direction is set to 1, and the ROI still contributes to the gradient.
 - Empty tensor: when the number of rois is 0 the operator returns all zeros; pooledHeight/pooledWidth equal to 0 is invalid input.
 
 ## Example

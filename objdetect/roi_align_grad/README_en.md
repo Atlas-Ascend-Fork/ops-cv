@@ -119,7 +119,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>sample_num</td>
       <td>Attr (Optional)</td>
-      <td>Number of sampling times for each bin. Non-negative integer (upper bound INT32_MAX). Default value: 2. 0 indicates automatic computation (ceil(roi_size / pooled_size)).</td>
+      <td>Number of sampling times for each bin. Non-negative integer (upper bound INT32_MAX). Default value: 2. 0 indicates automatic computation (max(ceil(roi_size / pooled_size), 1)).</td>
       <td>Int</td>
       <td>-</td>
     </tr>
@@ -156,7 +156,7 @@ English | [简体中文](./README.md)
 - spatial_scale must be finite and greater than 0.
 - ydiff H/W should equal pooled_height/pooled_width, and ydiff C should equal xdiff_shape C.
 - rois image_id must be in [0, B); the coordinate dimension must be 5.
-- sample_num must be a non-negative integer up to INT32_MAX; 0 means adaptive sampling.
+- sample_num must be a non-negative integer up to INT32_MAX; 0 means adaptive sampling (max(ceil(roi_size / pooled_size), 1)). When the ROI width or height is 0 or negative, the grid size in that direction is set to 1, and the ROI still contributes to the gradient.
 - roi_end_mode must be in [0, 3].
 - Inputs/outputs use contiguous ND layout.
 - Dynamic shapes (-1/-2) are supported.

@@ -142,7 +142,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <td class="tg-0pky">samplingRatio（int64_t）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">RoiAlign中用于计算每个输出元素在H和W方向上的采样频率。</td>
-      <td class="tg-0pky">取值非负整数（上限INT32_MAX）；0表示自适应采样（取ceil(roi_size / pooled_size)）；超出范围按参数非法处理。</td>
+      <td class="tg-0pky">取值非负整数（上限INT32_MAX）；0表示自适应采样（取max(ceil(roi_size / pooled_size), 1)）；超出范围按参数非法处理。</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -286,7 +286,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
   - <term>Ascend 950PR&950DT系列产品</term>：反转框（`x1 > x2`或`y1 > y2`）在aligned=false时ROI宽或高按不小于1.0计算，aligned=true时按负的宽或高参与采样；不保证贡献为0，请勿依赖。
   <!-- end id9 -->
 - spatialScale：需为有限值且大于0。
-- sample_num/samplingRatio取非负整数，上限INT32_MAX，超出上限按非法参数处理；取0表示自适应采样（ceil(roi_size / pooled_size)）。
+- sample_num/samplingRatio取非负整数，上限INT32_MAX，超出上限按非法参数处理；取0表示自适应采样（max(ceil(roi_size / pooled_size), 1)），当ROI宽或高为0或负值时对应方向的网格数按1处理，该ROI仍会产生梯度贡献。
 - 空tensor：rois数量为0时返回全0；pooledHeight/pooledWidth为0属非法输入。
 
 ## 调用示例
