@@ -132,19 +132,17 @@ static ge::graphStatus InferShape4Resize2DWithConstSize(gert::InferShapeContext*
 {
     OP_LOGD(context->GetNodeName(), "begin to do InferShape4Resize2DWithConstSize");
     const gert::Shape* x_shape = context->GetInputShape(IN_X);
-    OP_CHECK_IF(x_shape == nullptr,
-                error_report::ReportInferShapeStageError(context->GetNodeName(),
-                                                         "grads shape is null in the InferShapeContext"),
+    OP_CHECK_IF(x_shape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "grads"),
                 return ge::GRAPH_FAILED);
     gert::Shape* y_shape = context->GetOutputShape(OUT_Y);
-    OP_CHECK_IF(
-        y_shape == nullptr,
-        error_report::ReportInferShapeStageError(context->GetNodeName(), "y shape is null in the InferShapeContext"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(y_shape == nullptr,
+                error_report::ReportInferShapeStageError(
+                    context->GetNodeName(), "Cannot infer output shape of operator: the shape of output y is missing"),
+                return ge::GRAPH_FAILED);
     const gert::Tensor* size_tensor = context->GetInputTensor(IN_SIZE);
     OP_CHECK_IF(size_tensor == nullptr,
-                error_report::ReportInferShapeStageError(context->GetNodeName(),
-                                                         "size tensor is null in the InferShapeContext"),
+                error_report::ReportInferShapeStageError(
+                    context->GetNodeName(), "Cannot infer output shape of operator: the size input tensor is missing"),
                 return ge::GRAPH_FAILED);
 
     OutInfo out_size;
@@ -156,10 +154,11 @@ static ge::graphStatus InferShape4Resize2DWithConstSize(gert::InferShapeContext*
                 return ge::GRAPH_FAILED);
 
     auto x_runtime_desc = context->GetInputDesc(IN_X);
-    OP_CHECK_IF(
-        x_runtime_desc == nullptr,
-        error_report::ReportInferShapeStageError(context->GetNodeName(), "grads desc is null in the InferShapeContext"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(x_runtime_desc == nullptr,
+                error_report::ReportInferShapeStageError(
+                    context->GetNodeName(),
+                    "Cannot infer output shape of operator: the dtype or format of grads input is missing"),
+                return ge::GRAPH_FAILED);
     ge::Format input_format = x_runtime_desc->GetOriginFormat();
     OP_CHECK_IF(!ResizeInfershapeFor2D(context, x_shape, input_format, out_size, y_shape),
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Do ResizeInfershape failed, input format=%s.",

@@ -32,8 +32,10 @@ inline void ReportInvalidArgument(const char* opName, const char* paramName, con
 {
     const std::string safeOpName = opName != nullptr ? opName : "nil";
     const std::string safeParamName = paramName != nullptr ? paramName : "nil";
-    OP_LOGE_LIBOPAPI_REPORT(safeOpName.c_str(), "Parameter %s of %s is invalid. Reason: %s.", safeParamName.c_str(),
-                            safeOpName.c_str(), reason.c_str());
+    OP_LOGE_LIBOPAPI_REPORT(safeOpName.c_str(),
+                            "Parameter %s of %s is invalid. Reason: %s. "
+                            "The parameter is missing or does not meet the operator constraint.",
+                            safeParamName.c_str(), safeOpName.c_str(), reason.c_str());
     const std::vector<const char*> msgKey = {"param_name", "op_name", "reason"};
     const std::vector<const char*> msgValue = {safeParamName.c_str(), safeOpName.c_str(), reason.c_str()};
     REPORT_PREDEFINED_ERR_MSG("EZ0037", msgKey, msgValue);
@@ -43,7 +45,11 @@ inline void ReportInvalidArgument(const char* opName, const char* paramName, con
 inline void ReportTilingStageError(const char* opName, const std::string& reason)
 {
     const std::string safeOpName = opName != nullptr ? opName : "nil";
-    OP_LOGE_LIBOPAPI_REPORT(safeOpName.c_str(), "Tiling stage contract failure. Reason: %s.", reason.c_str());
+    OP_LOGE_LIBOPAPI_REPORT(safeOpName.c_str(),
+                            "Tiling stage contract failure. Reason: %s. "
+                            "Check the operator inputs (shape/dtype/attributes) and the platform configuration; "
+                            "if the problem persists, contact Huawei technical support.",
+                            reason.c_str());
     const std::vector<const char*> msgKey = {"opName", "reason"};
     const std::vector<const char*> msgValue = {safeOpName.c_str(), reason.c_str()};
     REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
@@ -53,7 +59,12 @@ inline void ReportTilingStageError(const char* opName, const std::string& reason
 inline void ReportInferShapeStageError(const char* opName, const std::string& reason)
 {
     const std::string safeOpName = opName != nullptr ? opName : "nil";
-    OP_LOGE_LIBOPAPI_REPORT(safeOpName.c_str(), "Infer-shape stage contract failure. Reason: %s.", reason.c_str());
+    OP_LOGE_LIBOPAPI_REPORT(safeOpName.c_str(),
+                            "Infer-shape stage contract failure. Reason: %s. "
+                            "Check whether the input shapes and dtypes meet the operator constraints and whether "
+                            "the operator is registered and called correctly; if the problem persists, contact "
+                            "Huawei technical support.",
+                            reason.c_str());
     const std::vector<const char*> msgKey = {"opName", "reason"};
     const std::vector<const char*> msgValue = {safeOpName.c_str(), reason.c_str()};
     REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);

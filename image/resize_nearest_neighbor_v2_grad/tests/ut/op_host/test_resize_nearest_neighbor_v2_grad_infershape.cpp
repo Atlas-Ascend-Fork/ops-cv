@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include "infershape_context_faker.h"
 #include "infershape_case_executor.h"
+#include "base/context_builder/op_infer_shape_context_builder.h"
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "base/err_msg.h"
 #include <cstring>
@@ -258,5 +259,72 @@ TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_missing_size_
     const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, "EZ1014");
-    EXPECT_NE(errors[0].args_map.at("reason").find("size tensor is null"), std::string::npos);
+    EXPECT_NE(errors[0].args_map.at("reason").find("the size input tensor is missing"), std::string::npos);
 }
+
+// ---- InferShapeContext 输入/输出槽位缺失：输入槽位置空按必选输入为空上报 EZ0004，输出槽位置空属于框架契约失败上报
+// EZ1014，且均仅一次 ----
+
+// 构造合法的 2 输入 1 输出 InferShapeContext；grads/size 需在 context 使用期间存活
+static gert::ContextHolder<gert::InferShapeContext> BuildInfershapeContext(gert::Tensor* grads, gert::Tensor* size)
+{
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("ResizeNearestNeighborV2Grad").OpName("ResizeNearestNeighborV2Grad").IONum(2, 1);
+    builder.InputTensors({grads, size}).OutputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW);
+    return builder.Build();
+}
+
+static ge::graphStatus RunInfershape(gert::InferShapeContext* context)
+{
+    auto spaceRegistry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+    return spaceRegistry->GetOpImpl("ResizeNearestNeighborV2Grad")->infer_shape(context);
+}
+
+// grads 输入槽位置空（shape 为空）：必选输入为空，应上报 EZ0004（OP_LOGE_WITH_INVALID_INPUT）
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_missing_grads_input_reports_ez0004_once)
+{
+    gert::StorageShape gradsShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape sizeShape = {{2}, {2}};
+    int size_value[2] = {6, 64};
+    gert::Tensor grads(gradsShape, gert::StorageFormat(ge::FORMAT_NCHW, ge::FORMAT_NCHW, gert::ExpandDimsType()),
+                       gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor size(sizeShape, gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                      gert::TensorPlacement::kOnHost, ge::DT_INT32, size_value);
+    auto contextHolder = BuildInfershapeContext(&grads, &size);
+    auto* context = contextHolder.GetContext();
+    ASSERT_NE(context, nullptr);
+    const_cast<gert::Chain*>(reinterpret_cast<gert::KernelContext*>(context)->GetInput(0))->Set(nullptr, nullptr);
+    PrepareErrorManager();
+    EXPECT_EQ(RunInfershape(context), ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0004");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "grads");
+    EXPECT_NE(errors[0].args_map.at("op_name").find("ResizeNearestNeighborV2Grad"), std::string::npos);
+}
+
+// 输出 y 槽位置空（shape 为空）：首报位于 InferShape4Resize2DWithConstSize 的 y_shape 判空
+TEST_F(ResizeNearestNeighborV2GradInfershapeTest, infershape_error_missing_output_y_reports_ez1014_once)
+{
+    gert::StorageShape gradsShape = {{1, 2, 3, 32}, {1, 2, 3, 32}};
+    gert::StorageShape sizeShape = {{2}, {2}};
+    int size_value[2] = {6, 64};
+    gert::Tensor grads(gradsShape, gert::StorageFormat(ge::FORMAT_NCHW, ge::FORMAT_NCHW, gert::ExpandDimsType()),
+                       gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor size(sizeShape, gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                      gert::TensorPlacement::kOnHost, ge::DT_INT32, size_value);
+    auto contextHolder = BuildInfershapeContext(&grads, &size);
+    auto* context = contextHolder.GetContext();
+    ASSERT_NE(context, nullptr);
+    reinterpret_cast<gert::KernelContext*>(context)->GetOutput(0)->Set(nullptr, nullptr);
+    PrepareErrorManager();
+    EXPECT_EQ(RunInfershape(context), ge::GRAPH_FAILED);
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1014");
+    EXPECT_NE(errors[0].args_map.at("reason").find("the shape of output y is missing"), std::string::npos);
+}
+
+// 注：grads 输入 desc 缺失（shape 存在而 desc 为空）场景 UT faker 无法构造：
+//     经 InputTensors 构造的输入 shape 与 desc 同时存在，置空输入槽位则 shape 先为空、命中上面的首报；
+//     NodeIoNum(0, n) 时 Build() 失败（GetContext() 为空）。
