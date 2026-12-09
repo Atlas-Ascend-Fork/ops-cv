@@ -739,43 +739,6 @@ void ResizeBilinearV2GradTilingAscendC::DoTilingStrategy()
     }
 }
 
-void ResizeBilinearV2GradTilingAscendC::FillTilingData()
-{
-    tilingData_.set_tilingKey(tilingKey_);
-    tilingData_.set_ubSize(ubSize_);
-    tilingData_.set_alignCorners(alignCorners_);
-    tilingData_.set_halfPixelCenters(halfPixelCenters_);
-    tilingData_.set_lenN(lenN_);
-    tilingData_.set_lenC(lenC_);
-    tilingData_.set_lenSrcH(lenSrcH_);
-    tilingData_.set_lenSrcW(lenSrcW_);
-    tilingData_.set_lenDesH(lenDesH_);
-    tilingData_.set_lenDesW(lenDesW_);
-    tilingData_.set_nFactor(nFactor_);
-    tilingData_.set_hFactor(hFactor_);
-    tilingData_.set_wFactor(wFactor_);
-    tilingData_.set_cFactor(cFactor_);
-    tilingData_.set_hwFactor(hwFactor_);
-    tilingData_.set_ubNFactor(ubNFactor_);
-    tilingData_.set_ubHFactor(ubHFactor_);
-    tilingData_.set_ubWFactor(ubWFactor_);
-    tilingData_.set_ubCFactor(ubCFactor_);
-    tilingData_.set_ubHWFactor(ubHWFactor_);
-    tilingData_.set_scaleH(scaleH_);
-    tilingData_.set_scaleW(scaleW_);
-    tilingData_.set_inverseScaleH(inverseScaleH_);
-    tilingData_.set_inverseScaleW(inverseScaleW_);
-    tilingData_.set_initYRealCoreNum(initYRealCoreNum_);
-    tilingData_.set_initYSplitBlockFactor(initYSplitBlockFactor_);
-    tilingData_.set_initYSplitBlockTailFactor(initYSplitBlockTailFactor_);
-    tilingData_.set_realCoreNum(realCoreNum_);
-    tilingData_.set_splitBlockFactor(splitBlockFactor_);
-    tilingData_.set_splitBlockTailFactor(splitBlockTailFactor_);
-
-    tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
-}
-
 void ResizeBilinearV2GradTilingAscendC::PrintTilingData()
 {
     OP_LOGI(nodeName_,
@@ -850,6 +813,43 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::DoTiling()
     workspaces[0] = WORKSPACE_SIZE;
     OP_LOGD(nodeName_, "Exit ResizeBilinearV2GradTilingAscendC DoTiling.");
     return ge::GRAPH_SUCCESS;
+}
+
+void ResizeBilinearV2GradTilingAscendC::FillTilingData()
+{
+    tilingData_.set_tilingKey(tilingKey_);
+    tilingData_.set_ubSize(ubSize_);
+    tilingData_.set_alignCorners(alignCorners_);
+    tilingData_.set_halfPixelCenters(halfPixelCenters_);
+    tilingData_.set_lenN(lenN_);
+    tilingData_.set_lenC(lenC_);
+    tilingData_.set_lenSrcH(lenSrcH_);
+    tilingData_.set_lenSrcW(lenSrcW_);
+    tilingData_.set_lenDesH(lenDesH_);
+    tilingData_.set_lenDesW(lenDesW_);
+    tilingData_.set_nFactor(nFactor_);
+    tilingData_.set_hFactor(hFactor_);
+    tilingData_.set_wFactor(wFactor_);
+    tilingData_.set_cFactor(cFactor_);
+    tilingData_.set_hwFactor(hwFactor_);
+    tilingData_.set_ubNFactor(ubNFactor_);
+    tilingData_.set_ubHFactor(ubHFactor_);
+    tilingData_.set_ubWFactor(ubWFactor_);
+    tilingData_.set_ubCFactor(ubCFactor_);
+    tilingData_.set_ubHWFactor(ubHWFactor_);
+    tilingData_.set_scaleH(scaleH_);
+    tilingData_.set_scaleW(scaleW_);
+    tilingData_.set_inverseScaleH(inverseScaleH_);
+    tilingData_.set_inverseScaleW(inverseScaleW_);
+    tilingData_.set_initYRealCoreNum(initYRealCoreNum_);
+    tilingData_.set_initYSplitBlockFactor(initYSplitBlockFactor_);
+    tilingData_.set_initYSplitBlockTailFactor(initYSplitBlockTailFactor_);
+    tilingData_.set_realCoreNum(realCoreNum_);
+    tilingData_.set_splitBlockFactor(splitBlockFactor_);
+    tilingData_.set_splitBlockTailFactor(splitBlockTailFactor_);
+
+    tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
+    context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
 }
 
 ge::graphStatus Tiling4ResizeBilinearV2GradAscendC(gert::TilingContext* context)

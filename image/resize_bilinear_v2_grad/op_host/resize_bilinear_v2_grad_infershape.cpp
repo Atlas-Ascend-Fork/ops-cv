@@ -56,7 +56,11 @@ static ge::graphStatus InferShape4ResizeBilinearV2Grad(gert::InferShapeContext* 
     }
     if (input_size != nullptr && input_size->GetSize() == INPUT_SIZE_DIM_NUM) {
         const int64_t* inputSizeData = reinterpret_cast<const int64_t*>(input_size->GetData());
-        OP_CHECK_NULL_WITH_CONTEXT(context, inputSizeData);
+        if (inputSizeData == nullptr) {
+            error_report::ReportInferShapeStageError(context->GetNodeName(),
+                                                     "input_size data is null in the infershape context");
+            return ge::GRAPH_FAILED;
+        }
         std::string inputSizeMsg = "[" + std::to_string(inputSizeData[0]) + ", " + std::to_string(inputSizeData[1]) +
                                    ", " + std::to_string(inputSizeData[2]) + ", " + std::to_string(inputSizeData[3]) +
                                    "]";
