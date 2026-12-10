@@ -335,6 +335,7 @@ aclnnStatus aclnnUpsampleBicubic2dBackward(
     其中：
       - N代表输入和输出的N轴。
       - C代表输入和输出的C轴。
+  - 当`outputSize_H`等于`inputSize_H`且`outputSize_W`等于`inputSize_W`时，输出`gradInput`为`gradOut`的恒等拷贝（此时传入的`scalesH`、`scalesW`与`alignCorners`不参与计算）。
 
 <!-- end id9 -->
 - 参数inputSize、outputSize、scalesH、scalesW需要满足如下约束：
