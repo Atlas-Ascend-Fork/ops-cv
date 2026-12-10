@@ -2,6 +2,48 @@
 
 > This document records the important changes of each version. Versions are listed in reverse chronological order.
 
+## v9.3.0-beta.1
+
+- Source tag: [v9.3.0-beta.1](https://gitcode.com/cann/ops-cv/tags/v9.3.0-beta.1).
+- For downloads and component compatibility, see the [CANN 9.3.0-beta.1 release notes (in Chinese)](https://gitcode.com/cann/release-management/blob/master/9.3.0-beta.1/release-notes.md).
+
+### Highlights
+
+- Added Ascend 950PR and 950DT support for RoiAlignRotated, RotatedFeatureAlign, and RotatedFeatureAlignGrad.
+- ImageProjectiveTransform supports broadcasting one transform matrix across a batch of images, multiple fill modes, and dynamic shapes.
+- Fixed an FP32 precision issue in ThreeInterpolate on Ascend 950PR and 950DT products.
+
+## v9.2.0
+
+The source tag is [v9.2.0](https://gitcode.com/cann/ops-cv/tags/v9.2.0). For downloads and component compatibility, see the [CANN 9.2.0 release notes](https://gitcode.com/cann/release-management/blob/master/9.2.0/release-notes_en.md).
+
+- Added BatchMultiClassNonMaxSuppression, CombinedNonMaxSuppression, NonMaxSuppressionV7, SortedNMS, and RotatedOverlaps for Ascend 950PR and 950DT products.
+- CombinedNonMaxSuppression adds FP16 support, relaxes the `iouThreshold` range and candidate box count limits, and improves reduction, data movement, and workspace usage.
+- RoiPooling moved from ops-cv to ops-nn. Upgrade ops-nn to the matching version when using this operator to avoid conflicting operator prototype definitions.
+
+## v9.1.0
+
+[Source tag](https://gitcode.com/cann/ops-cv/tags/v9.1.0) · [CANN 9.1.0 release notes](https://gitcode.com/cann/release-management/blob/master/9.1.0/release-notes_en.md)
+
+- Added Ascend 950PR and 950DT support for operators including GridSampler2DGrad, UpsampleTrilinear3d, and NMSWithMask.
+- AIPP adds color space conversion between multiple formats and support for the dynamic AIPP path. GridSample2D adds BF16 support.
+- Improved performance for ResizeNearestNeighborV2 in NCHW format and for GridSamplerGrad.
+
+## v9.0.0
+
+[Source tag](https://gitcode.com/cann/ops-cv/tags/v9.0.0) · [CANN 9.0.0 release notes](https://gitcode.com/cann/release-management/blob/master/9.0.0/release-notes_en.md)
+
+- Added Ascend 950PR support for image operators including ResizeNearestNeighborV2 and its backward operator, UpsampleNearest, and UpsampleNearest3d.
+- Added RoiPoolingWithArgMax, RoiPoolingGradWithArgMax, and Col2im for Ascend 950PR, along with ACLNN support for CIoU.
+- Operator examples can be built and run in a simulator to verify Ascend 950PR support without physical hardware.
+
+## v8.5.0
+
+[Source tag](https://gitcode.com/cann/ops-cv/tags/v8.5.0) · [CANN 8.5.0 release notes (in Chinese)](https://gitcode.com/cann/release-management/blob/master/8.5.0/release-notes.md)
+
+- Enhanced the ops-cv build system and reorganized the repository source layout.
+- Fixed a missing `ops_cv` directory level in the installed AI Core operator path.
+
 ## v8.5.0-beta.1
 
 Release date: 2025-12-30

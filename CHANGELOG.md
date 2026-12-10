@@ -2,6 +2,48 @@
 
 > 本文档记录各版本的重要变更，版本按时间倒序排列。
 
+## v9.3.0-beta.1
+
+- 源码标签：[v9.3.0-beta.1](https://gitcode.com/cann/ops-cv/tags/v9.3.0-beta.1)。
+- 安装下载和组件配套关系见 [CANN 9.3.0-beta.1 版本说明](https://gitcode.com/cann/release-management/blob/master/9.3.0-beta.1/release-notes.md)。
+
+### 主要变更
+
+- RoiAlignRotated、RotatedFeatureAlign 和 RotatedFeatureAlignGrad 新增 Ascend 950PR 和 950DT 系列产品支持。
+- ImageProjectiveTransform 支持将同一个变换矩阵广播到一批图像，并支持多种填充模式和动态 Shape。
+- 修复 ThreeInterpolate 在 Ascend 950PR 和 950DT 系列产品上的 FP32 计算精度问题。
+
+## v9.2.0
+
+源码标签为 [v9.2.0](https://gitcode.com/cann/ops-cv/tags/v9.2.0)。安装下载和组件配套关系见 [CANN 9.2.0 版本说明](https://gitcode.com/cann/release-management/blob/master/9.2.0/release-notes.md)。
+
+- Ascend 950PR 和 950DT 系列产品新增 BatchMultiClassNonMaxSuppression、CombinedNonMaxSuppression、NonMaxSuppressionV7、SortedNMS 和 RotatedOverlaps 算子。
+- CombinedNonMaxSuppression 新增 FP16 支持，放宽 `iouThreshold` 取值范围及候选框数量限制，并优化归约、数据搬运和 Workspace 使用。
+- RoiPooling 从 ops-cv 迁移至 ops-nn。使用该算子时需配套升级 ops-nn，避免算子原型定义冲突。
+
+## v9.1.0
+
+[源码标签](https://gitcode.com/cann/ops-cv/tags/v9.1.0) · [CANN 9.1.0 版本说明](https://gitcode.com/cann/release-management/blob/master/9.1.0/release-notes.md)
+
+- GridSampler2DGrad、UpsampleTrilinear3d 和 NMSWithMask 等算子新增 Ascend 950PR 和 950DT 支持。
+- AIPP 新增多种格式之间的色域转换和动态 AIPP 通路支持。GridSample2D 新增 BF16 支持。
+- 优化 ResizeNearestNeighborV2 在 NCHW 格式下的性能和 GridSamplerGrad 的性能。
+
+## v9.0.0
+
+[源码标签](https://gitcode.com/cann/ops-cv/tags/v9.0.0) · [CANN 9.0.0 版本说明](https://gitcode.com/cann/release-management/blob/master/9.0.0/release-notes.md)
+
+- ResizeNearestNeighborV2 及其反向算子、UpsampleNearest 和 UpsampleNearest3d 等图像算子新增 Ascend 950PR 支持。
+- 新增面向 Ascend 950PR 的 RoiPoolingWithArgMax、RoiPoolingGradWithArgMax 和 Col2im，并支持通过 ACLNN 调用 CIoU。
+- 算子样例支持在仿真环境中编译和运行，便于在没有真机时验证 Ascend 950PR 适配。
+
+## v8.5.0
+
+[源码标签](https://gitcode.com/cann/ops-cv/tags/v8.5.0) · [CANN 8.5.0 版本说明](https://gitcode.com/cann/release-management/blob/master/8.5.0/release-notes.md)
+
+- 增强 ops-cv 编译构建能力，优化仓库代码结构。
+- 修复算子包安装后 AI Core 算子目录缺少 `ops_cv` 层级的问题。
+
 ## v8.5.0-beta.1
 
 发布日期：2025-12-30
