@@ -18,6 +18,13 @@ if(UT_TEST_ALL OR OP_HOST_UT)
         add_modules_ut_sources(UT_NAME ${OP_TILING_MODULE_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
     add_modules_ut_sources(UT_NAME ${OP_INFERSHAPE_MODULE_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR})
+    # errmsg UT cases read raw messages from liberror_manager.so; both cases targets are
+    # created unconditionally above (tiling dir always resolves, infershape dir is flat),
+    # so only the ASCEND_OP_NAME guard is needed (rgb2_yuv422 precedent, see 7adc110e).
+    if("${ASCEND_OP_NAME}" STREQUAL "" OR "roi_align_rotated" IN_LIST ASCEND_OP_NAME)
+        target_link_libraries(${OP_TILING_MODULE_NAME}_cases_obj PUBLIC error_manager)
+        target_link_libraries(${OP_INFERSHAPE_MODULE_NAME}_cases_obj PUBLIC error_manager)
+    endif()
 endif()
 
 if(NOT (UT_TEST_ALL OR OP_API_UT))

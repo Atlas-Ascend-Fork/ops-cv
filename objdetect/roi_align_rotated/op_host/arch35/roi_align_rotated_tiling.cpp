@@ -77,11 +77,14 @@ static bool RequireNotNull(Context* context, const void* ptr, const char* what)
 template <typename Context>
 static void ReportTilingFailure(Context* context, const std::string& reason)
 {
-    const char* opName = OpNameOf(context);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    // Internal failures (compile info / memset / UB capacity) go through the regular
+    // OP_LOGE interface, which reports the internal-segment code EZ9999 automatically,
+    // matching how sibling operators report the same failure class. The appended
+    // actions keep the message actionable for support escalation.
+    OP_LOGE(OpNameOf(context),
+            "%s. Please check that the CANN package, driver and operator binary match the "
+            "device; if the issue persists, collect the operator logs and contact technical support.",
+            reason.c_str());
 }
 
 namespace {
