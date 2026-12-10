@@ -255,3 +255,37 @@ TEST_F(DeformableRoiPoolInfershape, rejects_non_finite_gamma)
         ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
     }
 }
+
+// Concrete width (W) above INT32_MAX on x is rejected by the N/C/H/W range check.
+TEST_F(DeformableRoiPoolInfershape, rejects_out_of_range_x_width)
+{
+    auto attrs = MakeAttrs({7, 7});
+    gert::InfershapeContextPara infershapeContextPara(
+        "DeformableRoiPool",
+        {
+            {{{1, 3, 32, 2147483648LL}, {1, 3, 32, 2147483648LL}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+            {{{4, 5}, {4, 5}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        attrs);
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
+
+// Concrete negative channel (C) on x is rejected by the N/C/H/W range check.
+TEST_F(DeformableRoiPoolInfershape, rejects_negative_x_channel)
+{
+    auto attrs = MakeAttrs({7, 7});
+    gert::InfershapeContextPara infershapeContextPara(
+        "DeformableRoiPool",
+        {
+            {{{1, -2, 32, 32}, {1, -2, 32, 32}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+            {{{4, 5}, {4, 5}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        attrs);
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}

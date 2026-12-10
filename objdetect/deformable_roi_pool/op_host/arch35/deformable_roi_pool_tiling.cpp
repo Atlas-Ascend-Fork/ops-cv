@@ -305,15 +305,21 @@ static ge::graphStatus DeformableRoiPoolTilingFunc(gert::TilingContext* context)
     // Limit tensor sizes to avoid address overflow and excessive memory use.
     int64_t totalFeatureElements = 0;
     if (!IsElementCountWithinLimit({N, C, H, W}, MAX_TOTAL_FEATURE_ELEMENTS, totalFeatureElements)) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", "N, C, H, W",
-                                              "x element count exceeds 500000000");
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "x",
+            (std::to_string(N) + ", " + std::to_string(C) + ", " + std::to_string(H) + ", " + std::to_string(W))
+                .c_str(),
+            "x element count exceeds the limit 500000000");
         return ge::GRAPH_FAILED;
     }
 
     int64_t totalOutputElements = 0;
     if (!IsElementCountWithinLimit({numRois, C, pooledH, pooledW}, MAX_TOTAL_OUTPUT_ELEMENTS, totalOutputElements)) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "y", "num_rois, C, pooled_h, pooled_w",
-                                              "y element count exceeds 200000000");
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "y",
+                                              (std::to_string(numRois) + ", " + std::to_string(C) + ", " +
+                                               std::to_string(pooledH) + ", " + std::to_string(pooledW))
+                                                  .c_str(),
+                                              "y element count exceeds the limit 200000000");
         return ge::GRAPH_FAILED;
     }
 
