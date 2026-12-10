@@ -17,6 +17,9 @@
 
 #include <gtest/gtest.h>
 #include <iostream>
+#include <map>
+#include <string>
+#include "base/err_mgr.h"
 #include "infershape_context_faker.h"
 #include "infershape_case_executor.h"
 
@@ -111,4 +114,93 @@ TEST_F(RotatedBoxEncodeInfershape, infershape_test5_single)
         {1, 5, 1},
     };
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+// ============================================================================
+// 错误码负向用例: 校验 E*9*** 整改后上报的结构化错误码
+// 对齐同 PR resize_grad infershape 的强模式写法：显式初始化 ErrorManager，
+// 断言队列在用例前后均为空且仅有一条首错，不依赖前序用例遗留的单例状态。
+// ============================================================================
+namespace {
+// 执行负向 infershape 用例，断言 ErrorManager 中仅有一条首错，且错误码与期望字段逐项精确匹配
+inline void ExpectFirstErrorOnly(gert::InfershapeContextPara& para, const std::string& code,
+                                 const std::map<std::string, std::string>& expectedArgs)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    ExecuteTestCase(para, ge::GRAPH_FAILED, {});
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), code);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    for (const auto& expected : expectedArgs) {
+        const auto it = actual.find(expected.first);
+        ASSERT_NE(it, actual.end()) << "missing field: " << expected.first;
+        EXPECT_EQ(it->second, expected.second);
+    }
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+} // namespace
+
+// anchor_box rank != 3 → EZ0012
+TEST_F(RotatedBoxEncodeInfershape, errmsg_anchor_rank_invalid_ez0012)
+{
+    gert::InfershapeContextPara infershapeContextPara("RotatedBoxEncode",
+                                                      {
+                                                          {{{2, 8}, {2, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                          {{{2, 5, 8}, {2, 5, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      },
+                                                      {
+                                                          {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      });
+    ExpectFirstErrorOnly(infershapeContextPara, "EZ0012",
+                         {{"param_name", "anchor_box"},
+                          {"op_name", "RotatedBoxEncode"},
+                          {"incorrect_dim", "2"},
+                          {"reason", "rank must be 3 (B, 5, N)"}});
+}
+
+// gt_box dim 1 != 5 → EZ0012（校验对象是 shape 的某一维，与 rank 校验同用 SHAPEDIM 宏）
+TEST_F(RotatedBoxEncodeInfershape, errmsg_gt_dim1_invalid_ez0012)
+{
+    gert::InfershapeContextPara infershapeContextPara("RotatedBoxEncode",
+                                                      {
+                                                          {{{2, 5, 8}, {2, 5, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                          {{{2, 4, 8}, {2, 4, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      },
+                                                      {
+                                                          {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      });
+    ExpectFirstErrorOnly(infershapeContextPara, "EZ0012",
+                         {{"param_name", "gt_box"},
+                          {"op_name", "RotatedBoxEncode"},
+                          {"incorrect_dim", "dim[1] = 4"},
+                          {"reason", "dim 1 must be 5 (x, y, w, h, angle)"}});
+}
+
+// anchor_box 与 gt_box shape 不一致 → EZ0010
+TEST_F(RotatedBoxEncodeInfershape, errmsg_shapes_mismatch_ez0010)
+{
+    gert::InfershapeContextPara infershapeContextPara("RotatedBoxEncode",
+                                                      {
+                                                          {{{2, 5, 8}, {2, 5, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                          {{{2, 5, 4}, {2, 5, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      },
+                                                      {
+                                                          {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      });
+    ExpectFirstErrorOnly(infershapeContextPara, "EZ0010",
+                         {{"param_names", "anchor_box, gt_box"},
+                          {"op_name", "RotatedBoxEncode"},
+                          {"incorrect_shapes", "dim[2] 8 vs 4"},
+                          {"reason", "anchor_box and gt_box must have identical "
+                                     "shapes"}});
 }

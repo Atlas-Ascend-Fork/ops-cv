@@ -161,7 +161,7 @@ static ge::graphStatus InferShape4ResizeGrad(gert::InferShapeContext* context)
     bool isLinear = false;
     bool isHwnc = false;
     OP_CHECK_IF(ValidateAttrForInfer(context, isLinear, isHwnc) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "ValidateAttrForInfer failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ValidateAttrForInfer failed"), return ge::GRAPH_FAILED);
 
     const gert::Shape* gradsShape = context->GetRequiredInputShape(kGradsIdx);
     OP_CHECK_NULL_WITH_CONTEXT(context, gradsShape);
@@ -206,14 +206,18 @@ static ge::graphStatus InferShape4ResizeGrad(gert::InferShapeContext* context)
     // N/C consistency still needs known grads dims; skip unknown ones for dynamic graphs.
     int64_t gradsN = isHwnc ? gradsShape->GetDim(2) : gradsShape->GetDim(0);
     int64_t gradsC = isHwnc ? gradsShape->GetDim(3) : gradsShape->GetDim(1);
-    OP_CHECK_IF(gradsN >= 0 && ori[0] != gradsN,
-                OP_LOGE(context->GetNodeName(), "original_size[0] = %s must equal grads N (%s) for layout %s",
-                        std::to_string(ori[0]).c_str(), std::to_string(gradsN).c_str(), isHwnc ? "HWNC" : "NCHW"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(gradsC >= 0 && ori[1] != gradsC,
-                OP_LOGE(context->GetNodeName(), "original_size[1] = %s must equal grads C (%s) for layout %s",
-                        std::to_string(ori[1]).c_str(), std::to_string(gradsC).c_str(), isHwnc ? "HWNC" : "NCHW"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        gradsN >= 0 && ori[0] != gradsN,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "original_size", ("original_size[0] = " + std::to_string(ori[0])).c_str(),
+            ("must equal grads N (" + std::to_string(gradsN) + ") for layout " + (isHwnc ? "HWNC" : "NCHW")).c_str()),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        gradsC >= 0 && ori[1] != gradsC,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "original_size", ("original_size[1] = " + std::to_string(ori[1])).c_str(),
+            ("must equal grads C (" + std::to_string(gradsC) + ") for layout " + (isHwnc ? "HWNC" : "NCHW")).c_str()),
+        return ge::GRAPH_FAILED);
 
     if (isLinear) {
         // In linear mode a dynamic (unknown) dim(2) is legal; only a known value != 1 is

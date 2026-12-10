@@ -108,7 +108,7 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
     ge::DataType gradsDtype = gradsDesc->GetDataType();
     OP_CHECK_IF(gradsDtype != ge::DT_FLOAT16 && gradsDtype != ge::DT_FLOAT,
                 OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "grads", Ops::Base::ToString(gradsDtype).c_str(),
-                                          "FLOAT16 and FLOAT"),
+                                          "DT_FLOAT16 or DT_FLOAT"),
                 return ge::GRAPH_FAILED);
 
     auto yDesc = context->GetOutputDesc(kOutputYIdx);
@@ -124,14 +124,14 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
     ge::DataType oriDtype = oriDesc->GetDataType();
     OP_CHECK_IF(oriDtype != ge::DT_INT32 && oriDtype != ge::DT_INT64,
                 OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "original_size",
-                                          Ops::Base::ToString(oriDtype).c_str(), "INT32 and INT64"),
+                                          Ops::Base::ToString(oriDtype).c_str(), "DT_INT32 or DT_INT64"),
                 return ge::GRAPH_FAILED);
 
     auto scalesDesc = context->GetOptionalInputDesc(kScalesIdx);
     if (scalesDesc != nullptr) {
         OP_CHECK_IF(scalesDesc->GetDataType() != ge::DT_FLOAT,
                     OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "scales",
-                                              Ops::Base::ToString(scalesDesc->GetDataType()).c_str(), "FLOAT"),
+                                              Ops::Base::ToString(scalesDesc->GetDataType()).c_str(), "DT_FLOAT"),
                     return ge::GRAPH_FAILED);
     }
 
@@ -140,7 +140,7 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
         ge::DataType roiDtype = roiDesc->GetDataType();
         OP_CHECK_IF(roiDtype != ge::DT_FLOAT16 && roiDtype != ge::DT_FLOAT && roiDtype != ge::DT_DOUBLE,
                     OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "roi", Ops::Base::ToString(roiDtype).c_str(),
-                                              "FLOAT16 and FLOAT and DOUBLE"),
+                                              "DT_FLOAT16 or DT_FLOAT or DT_DOUBLE"),
                     return ge::GRAPH_FAILED);
     }
 
@@ -197,10 +197,10 @@ static ge::graphStatus ValidateShape(gert::TilingContext* context, bool isLinear
 
 static ge::graphStatus ValidateInputs(gert::TilingContext* context, bool isLinear)
 {
-    OP_CHECK_IF(ValidateDtype(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateDtype failed"),
+    OP_CHECK_IF(ValidateDtype(context) != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context, "ValidateDtype failed"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateShape(context, isLinear) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateShape failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateShape(context, isLinear) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateShape failed"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -282,9 +282,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0, expected coreNum > 0"), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0 bytes, expected ubSize > 0 bytes"), return ge::GRAPH_FAILED);
     sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     return ge::GRAPH_SUCCESS;
 }
@@ -306,17 +306,17 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
     bool isHwnc = false;
     bool alignCorners = false;
     OP_CHECK_IF(ValidateAttr(context, isLinear, isHwnc, alignCorners) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ValidateAttr failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateAttr failed"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(ValidateInputs(context, isLinear) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateInputs failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateInputs(context, isLinear) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateInputs failed"), return ge::GRAPH_FAILED);
 
     auto gradsStorageShape = context->GetRequiredInputShape(kGradsIdx)->GetStorageShape();
 
     int64_t ori[4] = {0, 0, 0, 0};
     int64_t oriNum = isLinear ? 3 : 4;
-    OP_CHECK_IF(GetOriginalSize(context, ori, oriNum) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetOriginalSize failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetOriginalSize(context, ori, oriNum) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "GetOriginalSize failed"), return ge::GRAPH_FAILED);
     for (int64_t i = 0; i < oriNum; i++) {
         OP_CHECK_IF(
             ori[i] <= 0,
@@ -341,7 +341,7 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
         scalesNum = scalesShape->GetStorageShape().GetShapeSize();
     }
     OP_CHECK_IF(GetScales(context, scales, scalesNum, hasScales) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetScales failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetScales failed"), return ge::GRAPH_FAILED);
     if (hasScales) {
         for (int64_t i = 0; i < scalesNum; ++i) {
             // Non-finite values (NaN/±Inf) do not take effect and fall back to the size
@@ -352,8 +352,10 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
             if (std::isfinite(scales[i]) && scales[i] > 0.0f) {
                 float reciprocal = 1.0f / scales[i];
                 OP_CHECK_IF(!std::isfinite(reciprocal) || !(reciprocal > 0.0f),
-                            OP_LOGE(context->GetNodeName(), "scales[%s] = %s has a non-representable reciprocal",
-                                    std::to_string(i).c_str(), std::to_string(scales[i]).c_str()),
+                            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                                context->GetNodeName(), ("scales[" + std::to_string(i) + "]").c_str(),
+                                std::to_string(scales[i]).c_str(),
+                                "the reciprocal of scales is not representable as a finite positive float"),
                             return ge::GRAPH_FAILED);
             }
         }
@@ -373,13 +375,15 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
     // Only the linear dim(2) unknown-dim exemption is allowed. Every dimension used in
     // total-element math below must be concrete, otherwise a -1 would silently produce a
     // negative total.
-    OP_CHECK_IF(
-        lenN < 0 || lenC < 0 || lenDstH < 0 || lenDstW < 0 || lenSrcH < 0 || lenSrcW < 0,
-        OP_LOGE(context->GetNodeName(),
-                "dims must be concrete before tiling: N=%s C=%s dstH=%s dstW=%s srcH=%s srcW=%s",
-                std::to_string(lenN).c_str(), std::to_string(lenC).c_str(), std::to_string(lenDstH).c_str(),
-                std::to_string(lenDstW).c_str(), std::to_string(lenSrcH).c_str(), std::to_string(lenSrcW).c_str()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(lenN < 0 || lenC < 0 || lenDstH < 0 || lenDstW < 0 || lenSrcH < 0 || lenSrcW < 0,
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "grads, original_size",
+                    ("N = " + std::to_string(lenN) + ", C = " + std::to_string(lenC) +
+                     ", dstH = " + std::to_string(lenDstH) + ", dstW = " + std::to_string(lenDstW) +
+                     ", srcH = " + std::to_string(lenSrcH) + ", srcW = " + std::to_string(lenSrcW))
+                        .c_str(),
+                    "dims must be concrete (not unknown) before tiling"),
+                return ge::GRAPH_FAILED);
 
     if (isLinear && hasScales && std::isfinite(scales[0]) && scales[0] > 0.0f) {
         float expected = static_cast<float>(lenDstW) / static_cast<float>(lenSrcW);
@@ -396,22 +400,28 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
     // Guard the derived parameters too. A finite positive scales value can still yield a
     // non-finite inverse (e.g. scales=FLT_MAX -> 1/scales is subnormal -> 1/(1/scales)=+inf),
     // and a non-finite inverseScale would later be converted to an integer scan origin.
-    OP_CHECK_IF(
-        !std::isfinite(scaleH) || !std::isfinite(scaleW) || !std::isfinite(inverseScaleH) ||
-            !std::isfinite(inverseScaleW),
-        OP_LOGE(context->GetNodeName(), "derived scale parameters are not finite: scaleH=%s scaleW=%s invH=%s invW=%s",
-                std::to_string(scaleH).c_str(), std::to_string(scaleW).c_str(), std::to_string(inverseScaleH).c_str(),
-                std::to_string(inverseScaleW).c_str()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!std::isfinite(scaleH) || !std::isfinite(scaleW) || !std::isfinite(inverseScaleH) ||
+                    !std::isfinite(inverseScaleW),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "scales",
+                    ("scaleH = " + std::to_string(scaleH) + ", scaleW = " + std::to_string(scaleW) +
+                     ", inverseScaleH = " + std::to_string(inverseScaleH) +
+                     ", inverseScaleW = " + std::to_string(inverseScaleW))
+                        .c_str(),
+                    "derived scale parameters are not finite; adjust the scales values or the size ratio"),
+                return ge::GRAPH_FAILED);
     double scaleH64 = isLinear ? 0.0 : AreaScaleF64(lenSrcH, lenDstH, alignCorners, scaleValueH);
     double scaleW64 = AreaScaleF64(lenSrcW, lenDstW, alignCorners, scaleValueW);
 
     int64_t yTotal = 0;
     OP_CHECK_IF(__builtin_mul_overflow(lenN, lenC, &yTotal) || __builtin_mul_overflow(yTotal, lenSrcH, &yTotal) ||
                     __builtin_mul_overflow(yTotal, lenSrcW, &yTotal) || yTotal < 0,
-                OP_LOGE(context->GetNodeName(), "yTotal overflows int64: N=%s C=%s srcH=%s srcW=%s",
-                        std::to_string(lenN).c_str(), std::to_string(lenC).c_str(), std::to_string(lenSrcH).c_str(),
-                        std::to_string(lenSrcW).c_str()),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "y",
+                    ("N = " + std::to_string(lenN) + ", C = " + std::to_string(lenC) +
+                     ", srcH = " + std::to_string(lenSrcH) + ", srcW = " + std::to_string(lenSrcW))
+                        .c_str(),
+                    "the total element count of y (N * C * srcH * srcW) overflows int64"),
                 return ge::GRAPH_FAILED);
 
     // The copy fast path is only correct when the source->destination mapping is the
@@ -438,7 +448,7 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
     int64_t coreNum = 0;
     uint64_t sysWorkspaceSize = 0;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum, sysWorkspaceSize) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo failed"), return ge::GRAPH_FAILED);
 
     int64_t useCoreNum = (yTotal < coreNum) ? yTotal : coreNum;
     if (useCoreNum <= 0) {
@@ -452,9 +462,12 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(__builtin_mul_overflow(lenN, lenC, &gradsTotal) ||
                     __builtin_mul_overflow(gradsTotal, lenDstH, &gradsTotal) ||
                     __builtin_mul_overflow(gradsTotal, lenDstW, &gradsTotal) || gradsTotal < 0,
-                OP_LOGE(context->GetNodeName(), "gradsTotal overflows int64: N=%s C=%s dstH=%s dstW=%s",
-                        std::to_string(lenN).c_str(), std::to_string(lenC).c_str(), std::to_string(lenDstH).c_str(),
-                        std::to_string(lenDstW).c_str()),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "grads",
+                    ("N = " + std::to_string(lenN) + ", C = " + std::to_string(lenC) +
+                     ", dstH = " + std::to_string(lenDstH) + ", dstW = " + std::to_string(lenDstW))
+                        .c_str(),
+                    "the total element count of grads (N * C * dstH * dstW) overflows int64"),
                 return ge::GRAPH_FAILED);
     bool useIdx32 = (gradsTotal < static_cast<int64_t>(INT32_MAX)) && (yTotal < static_cast<int64_t>(INT32_MAX));
     uint64_t tilingKey = 0;
@@ -468,8 +481,9 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
 
     ResizeGradTilingData* tiling = context->GetTilingData<ResizeGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(ResizeGradTilingData), 0, sizeof(ResizeGradTilingData)) != EOK,
-                OP_LOGE(context, "memset tiling data error"), return ge::GRAPH_FAILED);
+    const int memsetRet = memset_s(tiling, sizeof(ResizeGradTilingData), 0, sizeof(ResizeGradTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "memset_s failed to clear tiling data, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     tiling->lenN = lenN;
     tiling->lenC = lenC;
@@ -499,11 +513,14 @@ static ge::graphStatus ResizeGradTilingFunc(gert::TilingContext* context)
 
     OP_CHECK_IF(
         ubSize <= kDcacheSize + kUbReservedSize,
-        OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE(%u) + UB_RESERVED_SIZE(%u)", ubSize, kDcacheSize, kUbReservedSize),
+        OP_LOGE(context, "ubSize %lu bytes <= DCACHE_SIZE + UB_RESERVED_SIZE (%u bytes), required ubSize > %u bytes",
+                ubSize, kDcacheSize + kUbReservedSize, kDcacheSize + kUbReservedSize),
         return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - kDcacheSize - kUbReservedSize));
-    OP_CHECK_IF(res != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu", ubSize),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        res != ge::GRAPH_SUCCESS,
+        OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu bytes, ret=%d", ubSize, static_cast<int32_t>(res)),
+        return ge::GRAPH_FAILED);
 
     context->SetTilingKey(tilingKey);
     return ge::GRAPH_SUCCESS;

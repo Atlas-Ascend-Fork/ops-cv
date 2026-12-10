@@ -362,3 +362,26 @@ TEST_F(ResizeGradInfershape, original_size_float_dtype_reports_single_formal_err
                                  {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT)},
                                  {"reason", "original_size dtype must be DT_INT32 or DT_INT64"}});
 }
+
+// original_size 与 grads 的 C 维不匹配 → EZ0026（错误码正式化负向用例）
+TEST_F(ResizeGradInfershape, resize_grad_infershape_original_size_c_mismatch_reports_ez0026)
+{
+    int64_t oriData[4] = {1, 9, 32, 32};
+    gert::InfershapeContextPara infershapeContextPara(
+        "ResizeGrad",
+        {
+            {{{1, 3, 64, 64}, {1, 3, 64, 64}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{4}, {4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{2}, {2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{4}, {4}}, ge::DT_INT64, ge::FORMAT_ND, true, oriData},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        MakeAttrs("cubic", "NCHW"));
+    CheckOriginalSizeFirstError(infershapeContextPara, "EZ0026",
+                                {{"param_name", "original_size"},
+                                 {"op_name", "ResizeGrad"},
+                                 {"incorrect_value", "original_size[1] = 9"},
+                                 {"reason", "must equal grads C (3) for layout NCHW"}});
+}

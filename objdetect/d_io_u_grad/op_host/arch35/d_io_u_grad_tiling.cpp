@@ -45,24 +45,25 @@ static ge::graphStatus ValidateInputDtypes(gert::TilingContext* context)
     const ge::DataType bboxesDtype = bboxesDesc->GetDataType();
     const ge::DataType gtboxesDtype = gtboxesDesc->GetDataType();
     OP_CHECK_IF(dyDtype != ge::DT_FLOAT16 && dyDtype != ge::DT_FLOAT,
-                OP_LOGE(context, "Input dy has dtype %d; allowed dtypes are {DT_FLOAT16, DT_FLOAT}",
-                        static_cast<int32_t>(dyDtype)),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "dy", Ops::Base::ToString(dyDtype).c_str(),
+                                          "DT_FLOAT16 or DT_FLOAT"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(bboxesDtype != ge::DT_FLOAT16 && bboxesDtype != ge::DT_FLOAT,
-                OP_LOGE(context, "Input bboxes has dtype %d; allowed dtypes are {DT_FLOAT16, DT_FLOAT}",
-                        static_cast<int32_t>(bboxesDtype)),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "bboxes", Ops::Base::ToString(bboxesDtype).c_str(),
+                                          "DT_FLOAT16 or DT_FLOAT"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(gtboxesDtype != ge::DT_FLOAT16 && gtboxesDtype != ge::DT_FLOAT,
-                OP_LOGE(context, "Input gtboxes has dtype %d; allowed dtypes are {DT_FLOAT16, DT_FLOAT}",
-                        static_cast<int32_t>(gtboxesDtype)),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "gtboxes", Ops::Base::ToString(gtboxesDtype).c_str(),
+                                          "DT_FLOAT16 or DT_FLOAT"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        dyDtype != bboxesDtype || dyDtype != gtboxesDtype,
-        OP_LOGE(context,
-                "Input dtype combination is invalid: dy=%d, bboxes=%d, gtboxes=%d; allowed combinations are "
-                "{DT_FLOAT16, DT_FLOAT16, DT_FLOAT16} or {DT_FLOAT, DT_FLOAT, DT_FLOAT}",
-                static_cast<int32_t>(dyDtype), static_cast<int32_t>(bboxesDtype), static_cast<int32_t>(gtboxesDtype)),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dyDtype != bboxesDtype || dyDtype != gtboxesDtype,
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context->GetNodeName(), "dy, bboxes, gtboxes",
+                    (Ops::Base::ToString(dyDtype) + ", " + Ops::Base::ToString(bboxesDtype) + ", " +
+                     Ops::Base::ToString(gtboxesDtype))
+                        .c_str(),
+                    "dtypes of dy, bboxes and gtboxes must be identical and all DT_FLOAT16 or all DT_FLOAT"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -70,18 +71,20 @@ static ge::graphStatus DIoUGradTilingFunc(gert::TilingContext* context)
 {
     OP_LOGD(context, "Enter TilingDIoUGrad");
     OP_CHECK_IF(ValidateInputDtypes(context) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "DIoUGrad: input dtype validation failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "DIoUGrad: input dtype validation failed"), return ge::GRAPH_FAILED);
 
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
 
     int64_t physicalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(physicalCoreNum == 0, OP_LOGE(context, "DIoUGrad: physicalCoreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(physicalCoreNum == 0, OP_LOGE(context, "DIoUGrad: physicalCoreNum is 0, expected physicalCoreNum > 0"),
+                return ge::GRAPH_FAILED);
 
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "DIoUGrad: ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "DIoUGrad: ubSize is 0 bytes, expected ubSize > 0 bytes"),
+                return ge::GRAPH_FAILED);
 
     auto dyShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, dyShape);
@@ -140,8 +143,12 @@ static ge::graphStatus DIoUGradTilingFunc(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
     if (totalNum != bboxesNum || totalNum != gtboxesNum) {
-        OP_LOGE(context, "DIoUGrad: dy.N (%ld), bboxes.N (%ld), and gtboxes.N (%ld) must be equal", totalNum, bboxesNum,
-                gtboxesNum);
+        OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+            context->GetNodeName(), "dy, bboxes, gtboxes",
+            ("dy = " + std::to_string(totalNum) + ", bboxes = " + std::to_string(bboxesNum) +
+             ", gtboxes = " + std::to_string(gtboxesNum))
+                .c_str(),
+            "the N sizes of dy (dim(0)), bboxes (dim(1)) and gtboxes (dim(1)) must be equal");
         return ge::GRAPH_FAILED;
     }
 
@@ -166,8 +173,9 @@ static ge::graphStatus DIoUGradTilingFunc(gert::TilingContext* context)
 
     DIoUGradTilingData* tiling = context->GetTilingData<DIoUGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(DIoUGradTilingData), 0, sizeof(DIoUGradTilingData)) != EOK,
-                OP_LOGE(context, "DIoUGrad: Failed to memset tiling data"), return ge::GRAPH_FAILED);
+    const int memsetRet = memset_s(tiling, sizeof(DIoUGradTilingData), 0, sizeof(DIoUGradTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "DIoUGrad: memset_s failed to clear tiling data, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
     tiling->totalNum = static_cast<int32_t>(totalNum);
@@ -183,10 +191,14 @@ static ge::graphStatus DIoUGradTilingFunc(gert::TilingContext* context)
     currentWorkspace[0] = static_cast<size_t>(sysWorkspaceSize);
 
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "DIoUGrad: ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize),
+                OP_LOGE(context,
+                        "DIoUGrad: ubSize %lu bytes <= DCACHE_SIZE (%u bytes) + STATIC_UB_ESTIMATE (%u "
+                        "bytes), required > %u bytes",
+                        ubSize, DCACHE_SIZE, STATIC_UB_ESTIMATE, DCACHE_SIZE + STATIC_UB_ESTIMATE),
                 return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "DIoUGrad: SetLocalMemorySize failed"),
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                OP_LOGE(context, "DIoUGrad: SetLocalMemorySize failed, ubSize=%lu bytes", ubSize),
                 return ge::GRAPH_FAILED);
 
     uint64_t tilingKey = GET_TPL_TILING_KEY(trans ? DIOU_GRAD_TPL_KEY_TRANS_XYWH : DIOU_GRAD_TPL_KEY_TRANS_XYXY,

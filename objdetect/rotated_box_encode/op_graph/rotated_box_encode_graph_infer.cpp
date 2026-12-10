@@ -32,14 +32,18 @@ static ge::graphStatus InferDataTypeForRotatedBoxEncode(gert::InferDataTypeConte
     const ge::DataType anchorDtype = context->GetInputDataType(0);
     const ge::DataType gtDtype = context->GetInputDataType(1);
     if (anchorDtype != gtDtype) {
-        OP_LOGE(context->GetNodeName(), "anchor_box and gt_box dtypes must be identical.");
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            context->GetNodeName(), "anchor_box, gt_box",
+            (Ops::Base::ToString(anchorDtype) + " and " + Ops::Base::ToString(gtDtype)).c_str(),
+            "anchor_box and gt_box must have identical dtypes");
         return ge::GRAPH_FAILED;
     }
     const auto* attrs = context->GetAttrs();
     if (attrs != nullptr) {
         const auto* weight = attrs->GetAttrPointer<gert::TypedContinuousVector<float>>(0);
         if (weight != nullptr && weight->GetSize() != static_cast<size_t>(5)) {
-            OP_LOGE(context->GetNodeName(), "weight length must be 5, but got %zu.", weight->GetSize());
+            OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "weight", std::to_string(weight->GetSize()).c_str(),
+                                         "5");
             return ge::GRAPH_FAILED;
         }
     }

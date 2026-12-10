@@ -149,7 +149,7 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
     if (inputDtype != ge::DT_FLOAT && inputDtype != ge::DT_FLOAT16) {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "gt_bboxes",
                                                Ops::Base::ToString(inputDtype).c_str(),
-                                               "The dtype of gt_bboxes must be float32 or float16");
+                                               "The dtype of gt_bboxes must be DT_FLOAT or DT_FLOAT16");
         return ge::GRAPH_FAILED;
     }
 
@@ -159,7 +159,7 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
     if (outputDtype != ge::DT_UINT8) {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "flags",
                                                Ops::Base::ToString(outputDtype).c_str(),
-                                               "The dtype of flags must be uint8");
+                                               "The dtype of flags must be DT_UINT8");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -192,9 +192,10 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, int64_t need
 {
     AnchorResponseFlagsTilingData* tiling = context->GetTilingData<AnchorResponseFlagsTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(
-        memset_s(tiling, sizeof(AnchorResponseFlagsTilingData), 0, sizeof(AnchorResponseFlagsTilingData)) != EOK,
-        OP_LOGE(context, "Failed to memset tiling data"), return ge::GRAPH_FAILED);
+    const int memsetRet = memset_s(tiling, sizeof(AnchorResponseFlagsTilingData), 0,
+                                   sizeof(AnchorResponseFlagsTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "memset_s failed to clear tiling data, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
     tiling->n = static_cast<int32_t>(n);
@@ -214,10 +215,14 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, int64_t need
 static ge::graphStatus SetupMemAndWorkspace(gert::TilingContext* context,
                                             platform_ascendc::PlatformAscendC& ascendcPlatform, uint64_t ubSize)
 {
-    OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
+        OP_LOGE(context, "ubSize %lu bytes <= DCACHE_SIZE + STATIC_UB_ESTIMATE (%u bytes), required ubSize > %u bytes",
+                ubSize, DCACHE_SIZE + STATIC_UB_ESTIMATE, DCACHE_SIZE + STATIC_UB_ESTIMATE),
+        return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu bytes", ubSize),
+                return ge::GRAPH_FAILED);
 
     uint64_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t* ws = context->GetWorkspaceSizes(1);
@@ -242,7 +247,7 @@ static ge::graphStatus SetupTilingKey(gert::TilingContext* context, int64_t tota
     } else {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "gt_bboxes",
                                                Ops::Base::ToString(dataType).c_str(),
-                                               "The dtype of gt_bboxes must be float32 or float16");
+                                               "The dtype of gt_bboxes must be DT_FLOAT or DT_FLOAT16");
         return ge::GRAPH_FAILED;
     }
 
@@ -264,11 +269,11 @@ static ge::graphStatus AnchorResponseFlagsTilingFunc(gert::TilingContext* contex
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     int64_t coreNum = static_cast<int64_t>(ascendcPlatform.GetCoreNumAiv());
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0, expected coreNum > 0"), return ge::GRAPH_FAILED);
 
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0 bytes, expected ubSize > 0 bytes"), return ge::GRAPH_FAILED);
 
     int32_t featH = 0;
     int32_t featW = 0;

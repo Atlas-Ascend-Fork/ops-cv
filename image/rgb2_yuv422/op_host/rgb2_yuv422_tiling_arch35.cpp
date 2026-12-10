@@ -43,9 +43,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0, expected coreNum > 0"), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0 bytes, expected ubSize > 0 bytes"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -88,7 +88,7 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& H, in
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
     auto inputDtype = inputDesc->GetDataType();
     if (inputDtype != ge::DT_UINT8) {
-        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "rgb", Ops::Base::ToString(inputDtype).c_str(), "UINT8");
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "rgb", Ops::Base::ToString(inputDtype).c_str(), "DT_UINT8");
         return ge::GRAPH_FAILED;
     }
     H = storageShape.GetDim(rank - 3);
@@ -111,11 +111,17 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 static ge::graphStatus SetLocalMemory(gert::TilingContext* context, uint64_t ubSize)
 {
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+                OP_LOGE(context,
+                        "ubSize %lu bytes <= DCACHE_SIZE + STATIC_UB_ESTIMATE (%u bytes), required > %u "
+                        "bytes",
+                        ubSize, DCACHE_SIZE + STATIC_UB_ESTIMATE, DCACHE_SIZE + STATIC_UB_ESTIMATE),
+                return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu, DCACHE_SIZE=%u, STATIC_UB_ESTIMATE=%u", ubSize,
-                        DCACHE_SIZE, STATIC_UB_ESTIMATE),
+                OP_LOGE(context,
+                        "SetLocalMemorySize failed, ubSize=%lu bytes, DCACHE_SIZE=%u bytes, "
+                        "STATIC_UB_ESTIMATE=%u bytes",
+                        ubSize, DCACHE_SIZE, STATIC_UB_ESTIMATE),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -126,8 +132,9 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, int32_t need
 {
     Rgb2yuv422TilingData* tiling = context->GetTilingData<Rgb2yuv422TilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(Rgb2yuv422TilingData), 0, sizeof(Rgb2yuv422TilingData)) != EOK,
-                OP_LOGE(context, "Failed to set tiling data"), return ge::GRAPH_FAILED);
+    const int memsetRet = memset_s(tiling, sizeof(Rgb2yuv422TilingData), 0, sizeof(Rgb2yuv422TilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "memset_s failed to clear tiling data, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     tiling->needCoreNum = needCoreNum;
     tiling->totalRows = totalRows;
@@ -148,7 +155,7 @@ static ge::graphStatus Rgb2yuv422TilingFunc(gert::TilingContext* context)
     uint64_t ubSize;
     int64_t maxCoreNum;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, maxCoreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     int64_t H, W, outerDims;
     const auto shapeRet = GetShapeInfo(context, H, W, outerDims);
@@ -156,8 +163,8 @@ static ge::graphStatus Rgb2yuv422TilingFunc(gert::TilingContext* context)
                 OP_LOGE_WITHOUT_REPORT(context, "Rgb2yuv422TilingFunc: GetShapeInfo failed, rc=%u", shapeRet),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
     int64_t totalRows = outerDims * H;
     int64_t pairsPerRow = (W + 1) / 2;

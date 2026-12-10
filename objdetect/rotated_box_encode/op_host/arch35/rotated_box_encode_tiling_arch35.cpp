@@ -128,8 +128,12 @@ ge::graphStatus ComputeBranch0Tiling(const RotatedBoxEncodeBranch0Inputs& in, Ro
     // 512-aligned split (large-N shapes already run one batch per tile).
     if (slotElems > 0 && in.N > 1) {
         if (!CheckedCeilAlign(blockFormer, in.N, blockFormer)) {
-            OP_LOGE(opName, "blockFormer align to N overflow, dim0=%ld, N=%ld, blockFormer=%ld.", in.dim0, in.N,
-                    blockFormer);
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                opName, "anchor_box",
+                ("dim0 = " + std::to_string(in.dim0) + ", N = " + std::to_string(in.N) +
+                 ", blockFormer = " + std::to_string(blockFormer))
+                    .c_str(),
+                "aligning blockFormer up to a multiple of N overflows int64; the input shape is too large");
             return ge::GRAPH_FAILED;
         }
     }
@@ -206,8 +210,12 @@ ge::graphStatus ComputeBranch1Tiling(const RotatedBoxEncodeBranch1Inputs& in, Ro
     // Align UP to a multiple of N: see ComputeBranch0Tiling.
     if (slotElems > 0 && in.N > 1) {
         if (!CheckedCeilAlign(blockFormer, in.N, blockFormer)) {
-            OP_LOGE(opName, "blockFormer align to N overflow, dim0=%ld, N=%ld, blockFormer=%ld.", in.dim0, in.N,
-                    blockFormer);
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                opName, "anchor_box",
+                ("dim0 = " + std::to_string(in.dim0) + ", N = " + std::to_string(in.N) +
+                 ", blockFormer = " + std::to_string(blockFormer))
+                    .c_str(),
+                "aligning blockFormer up to a multiple of N overflows int64; the input shape is too large");
             return ge::GRAPH_FAILED;
         }
     }
@@ -330,8 +338,12 @@ ge::graphStatus TilingRotatedBoxEncode(gert::TilingContext* ctx)
     // max value is one channel short of BOX_CHANNELS * dim0; keep that whole
     // product inside int64 so the offsets cannot overflow.
     if (dim0 > std::numeric_limits<int64_t>::max() / BOX_CHANNELS) {
-        OP_LOGE(ctx->GetNodeName(), "total channel elements overflow int64, dim0=%ld, boxChannels=%ld.", dim0,
-                BOX_CHANNELS);
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            ctx->GetNodeName(), "anchor_box",
+            ("dim0 = " + std::to_string(dim0) + ", boxChannels = " + std::to_string(BOX_CHANNELS)).c_str(),
+            ("the total channel elements (dim0 * " + std::to_string(BOX_CHANNELS) +
+             ") overflow int64; the input shape is too large")
+                .c_str());
         return ge::GRAPH_FAILED;
     }
 

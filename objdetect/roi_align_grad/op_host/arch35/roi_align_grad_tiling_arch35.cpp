@@ -278,7 +278,7 @@ static ge::graphStatus ValidateParams(gert::TilingContext* context, const RoiAli
     ge::DataType ydiffDtype = ydiffDesc->GetDataType();
     if (ydiffDtype != ge::DT_FLOAT) {
         const std::string actual = Ops::Base::ToString(ydiffDtype);
-        OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "ydiff", actual.c_str(), "FLOAT");
+        OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "ydiff", actual.c_str(), "DT_FLOAT");
         return ge::GRAPH_FAILED;
     }
 
@@ -289,7 +289,7 @@ static ge::graphStatus ValidateParams(gert::TilingContext* context, const RoiAli
     ge::DataType roisDtype = roisDesc->GetDataType();
     if (roisDtype != ge::DT_FLOAT) {
         const std::string actual = Ops::Base::ToString(roisDtype);
-        OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "rois", actual.c_str(), "FLOAT");
+        OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "rois", actual.c_str(), "DT_FLOAT");
         return ge::GRAPH_FAILED;
     }
 
@@ -301,7 +301,7 @@ static ge::graphStatus ValidateParams(gert::TilingContext* context, const RoiAli
         ge::DataType roisNDtype = roisNDesc->GetDataType();
         if (roisNDtype != ge::DT_INT32) {
             const std::string actual = Ops::Base::ToString(roisNDtype);
-            OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "rois_n", actual.c_str(), "INT32");
+            OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "rois_n", actual.c_str(), "DT_INT32");
             return ge::GRAPH_FAILED;
         }
     }
@@ -313,7 +313,7 @@ static ge::graphStatus ValidateParams(gert::TilingContext* context, const RoiAli
     ge::DataType xdiffDtype = xdiffDesc->GetDataType();
     if (xdiffDtype != ge::DT_FLOAT) {
         const std::string actual = Ops::Base::ToString(xdiffDtype);
-        OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "xdiff", actual.c_str(), "FLOAT");
+        OP_LOGE_FOR_INVALID_DTYPE(OpNameOf(context), "xdiff", actual.c_str(), "DT_FLOAT");
         return ge::GRAPH_FAILED;
     }
 
@@ -385,7 +385,9 @@ static ge::graphStatus ValidateParams(gert::TilingContext* context, const RoiAli
     if (params.pooledW != params.attrPooledWidth) {
         const std::string actual = "[" + std::to_string(params.pooledW) + "]";
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(OpNameOf(context), "ydiff", actual.c_str(),
-                                              "the width dimension must equal pooled_width");
+                                              ("the width dimension must equal pooled_width " +
+                                               std::to_string(params.attrPooledWidth) + ", but got " + actual)
+                                                  .c_str());
         return ge::GRAPH_FAILED;
     }
 
@@ -539,8 +541,9 @@ static ge::graphStatus ROIAlignGradTilingFunc(gert::TilingContext* context)
     ws[0] = static_cast<size_t>(sysWorkspaceSize);
 
     if (params.ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE) {
-        ReportTilingFailure(context,
-                            "ubSize " + std::to_string(params.ubSize) + " <= DCACHE_SIZE + STATIC_UB_ESTIMATE");
+        ReportTilingFailure(context, "ubSize " + std::to_string(params.ubSize) +
+                                         " bytes <= DCACHE_SIZE + STATIC_UB_ESTIMATE (" +
+                                         std::to_string(DCACHE_SIZE + STATIC_UB_ESTIMATE) + " bytes)");
         return ge::GRAPH_FAILED;
     }
     context->SetLocalMemorySize(static_cast<uint32_t>(params.ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));

@@ -13,6 +13,7 @@
 #include <iostream>
 #include <map>
 #include "base/err_mgr.h"
+#include "graph/utils/type_utils.h"
 #include <gtest/gtest.h>
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
@@ -84,7 +85,9 @@ TEST_F(Rgb2yuv422Tiling, root_reports_exact_dtype)
                               {{{{4, 8, 2}, {4, 8, 2}}, DT_UINT8, FORMAT_ND}}, {}, {}, &compileInfo, "Ascend950", 64,
                               262144, 4096);
     ExecuteTestCase(p, GRAPH_FAILED);
-    CheckRootRaw("EZ0019", {{"param_name", "rgb"}, {"incorrect_dtype", "DT_FLOAT16"}, {"correct_dtype", "UINT8"}});
+    CheckRootRaw("EZ0019", {{"param_name", "rgb"},
+                            {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)},
+                            {"correct_dtype", "DT_UINT8"}});
 }
 
 TEST_F(Rgb2yuv422Tiling, rgb2_yuv422_abnormal_dtype_fp16)

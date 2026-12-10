@@ -66,7 +66,7 @@ static ge::graphStatus InferShapeRgb2yuv422(gert::InferShapeContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
     auto inputDtype = inputDesc->GetDataType();
     if (inputDtype != DT_UINT8) {
-        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "rgb", Ops::Base::ToString(inputDtype).c_str(), "UINT8");
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "rgb", Ops::Base::ToString(inputDtype).c_str(), "DT_UINT8");
         return GRAPH_FAILED;
     }
 
