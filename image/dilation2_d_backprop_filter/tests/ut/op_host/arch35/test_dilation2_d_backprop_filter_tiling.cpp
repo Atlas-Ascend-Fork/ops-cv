@@ -61,10 +61,10 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_valid)
         64,     // number of cores
         262144, // ubsize
         4096);  // max tiling data size
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "4 4 1 0 1 3 3 1 2 2 2 2 1 1 1 1 0 0 3 3 17179869184 8 0 0 0 0 0 0 0 0 0 ";
-    // non-deterministic mode (default): workspace = sysWorkspace only (16777216)
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string expectTilingData = "4 4 1 32 1 3 3 1 2 2 2 2 1 1 1 1 0 0 3 3 17179869184 8 0 0 0 0 0 0 0 0 4294967296 ";
+    // Default Ascend950 mode uses the stable reduction workspace.
+    std::vector<size_t> expectWorkspaces = {16777344};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -96,10 +96,11 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_same)
         64,     // number of cores
         262144, // ubsize
         4096);  // max tiling data size
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "8 18 1 0 1 4 4 2 3 3 2 2 2 2 1 1 0 0 4 4 17179869184 16 0 0 0 0 0 0 0 0 0 ";
-    // non-deterministic mode (default): workspace = sysWorkspace only (16777216)
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string
+        expectTilingData = "8 18 1 32 1 4 4 2 3 3 2 2 2 2 1 1 0 0 4 4 17179869184 16 0 0 0 0 0 0 0 0 4294967296 ";
+    // Default Ascend950 mode uses the stable reduction workspace.
+    std::vector<size_t> expectWorkspaces = {16777728};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -135,10 +136,10 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_same_leg
     // totalElements=9, filterSize=4, needCoreNum=1, perCoreBufElems=0, batch=1, inputH=3, inputW=3, depth=1,
     // filterH=2, filterW=2, outH=3, outW=3, strideH=1, strideW=1, rateH=1, rateW=1, padTop=0, padLeft=0,
     // padInputH=3, padInputW=3, isNCHW=0
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "9 4 1 0 1 3 3 1 2 2 3 3 1 1 1 1 0 0 3 3 38654705664 8 0 0 0 0 0 0 0 0 0 ";
-    // non-deterministic mode (default): workspace = sysWorkspace only (16777216)
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string expectTilingData = "9 4 1 32 1 3 3 1 2 2 3 3 1 1 1 1 0 0 3 3 38654705664 8 0 0 0 0 0 0 0 0 4294967296 ";
+    // Default Ascend950 mode uses the stable reduction workspace.
+    std::vector<size_t> expectWorkspaces = {16777600};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -237,9 +238,9 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_nchw_val
     // totalElements=4, filterSize=4, needCoreNum=1, perCoreBufElems=0, batch=1, inputH=3, inputW=3, depth=1,
     // filterH=2, filterW=2, outH=2, outW=2, strideH=1, strideW=1, rateH=1, rateW=1, padTop=0, padLeft=0,
     // padInputH=3, padInputW=3, isNCHW=1
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "4 4 1 0 1 3 3 1 2 2 2 2 1 1 1 1 0 0 3 3 17179869185 8 0 0 0 0 0 0 0 0 0 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string expectTilingData = "4 4 1 32 1 3 3 1 2 2 2 2 1 1 1 1 0 0 3 3 17179869185 8 0 0 0 0 0 0 0 0 4294967296 ";
+    std::vector<size_t> expectWorkspaces = {16777344};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -275,9 +276,10 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_calculat
     // totalElements=25, filterSize=4, needCoreNum=1, perCoreBufElems=0, batch=1, inputH=4, inputW=4, depth=1,
     // filterH=2, filterW=2, outH=5, outW=5, strideH=1, strideW=1, rateH=1, rateW=1, padTop=1, padLeft=1,
     // padInputH=6, padInputW=6, isNCHW=0
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "25 4 1 0 1 4 4 1 2 2 5 5 1 1 1 1 1 1 6 6 107374182400 8 0 0 0 0 0 0 0 0 0 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string
+        expectTilingData = "25 4 1 32 1 4 4 1 2 2 5 5 1 1 1 1 1 1 6 6 107374182400 8 0 0 0 0 0 0 0 0 4294967296 ";
+    std::vector<size_t> expectWorkspaces = {16778112};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -313,9 +315,9 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_calculat
     // totalElements=9, filterSize=4, needCoreNum=1, perCoreBufElems=0, batch=1, inputH=5, inputW=5, depth=1,
     // filterH=2, filterW=2, outH=3, outW=3, strideH=2, strideW=2, rateH=1, rateW=1, padTop=0, padLeft=0,
     // padInputH=5, padInputW=5, isNCHW=0
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "9 4 1 0 1 5 5 1 2 2 3 3 2 2 1 1 0 0 5 5 38654705664 8 0 0 0 0 0 0 0 0 0 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string expectTilingData = "9 4 1 32 1 5 5 1 2 2 3 3 2 2 1 1 0 0 5 5 38654705664 8 0 0 0 0 0 0 0 0 4294967296 ";
+    std::vector<size_t> expectWorkspaces = {16777600};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -350,7 +352,7 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_empty_te
     // totalElements=0, filterSize=4, needCoreNum=1, perCoreBufElems=0, batch=1, inputH=0, inputW=3, depth=1,
     // filterH=2, filterW=2, outH=0, outW=3, strideH=1, strideW=1, rateH=1, rateW=1, padTop=0, padLeft=0,
     // padInputH=0, padInputW=3, isNCHW=0
-    uint64_t expectTilingKey = 1;
+    uint64_t expectTilingKey = 0;
     std::string expectTilingData = "0 4 1 0 1 0 3 1 2 2 0 3 1 1 1 1 0 0 0 3 4294967296 0 0 0 0 0 0 0 0 0 0 ";
     std::vector<size_t> expectWorkspaces = {16777216};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
@@ -388,9 +390,9 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_dynamic_
     // batch adopts out_backprop.N=2: totalElements=8, filterSize=4, needCoreNum=1, perCoreBufElems=0,
     // batch=2, inputH=3, inputW=3, depth=1, filterH=2, filterW=2, outH=2, outW=2,
     // strideH=1, strideW=1, rateH=1, rateW=1, padTop=0, padLeft=0, padInputH=3, padInputW=3, isNCHW=0
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "8 4 1 0 2 3 3 1 2 2 2 2 1 1 1 1 0 0 3 3 34359738368 8 0 0 0 0 0 0 0 0 0 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string expectTilingData = "8 4 1 32 2 3 3 1 2 2 2 2 1 1 1 1 0 0 3 3 34359738368 8 0 0 0 0 0 0 0 0 4294967296 ";
+    std::vector<size_t> expectWorkspaces = {16777472};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -426,9 +428,9 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_dynamic_
     // spatial adopts out_backprop H/W=7x3: totalElements=21, filterSize=4, needCoreNum=1, perCoreBufElems=0,
     // batch=1, inputH=-1, inputW=3, depth=1, filterH=2, filterW=2, outH=7, outW=3,
     // strideH=1, strideW=1, rateH=1, rateW=1, padTop=0, padLeft=0, padInputH=-1, padInputW=3, isNCHW=0
-    uint64_t expectTilingKey = 1;
-    std::string expectTilingData = "21 4 1 0 1 -1 3 1 2 2 7 3 1 1 1 1 0 0 -1 3 90194313216 8 0 0 0 0 0 0 0 0 0 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
+    uint64_t expectTilingKey = 0;
+    std::string expectTilingData = "21 4 1 32 1 -1 3 1 2 2 7 3 1 1 1 1 0 0 -1 3 90194313216 8 0 0 0 0 0 0 0 0 0 ";
+    std::vector<size_t> expectWorkspaces = {16777984};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
@@ -494,8 +496,8 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_calculat
         262144, // ubsize
         4096);  // max tiling data size
     // One actual output window, one channel group, and an 8-element scratch slot.
-    const std::string expected = "1 4 1 0 1 3 3 1 2 2 1 1 1 1 1 1 0 0 3 3 4294967296 8 0 0 0 0 0 0 0 0 0 ";
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, 1, expected, {16777216});
+    const std::string expected = "1 4 1 32 1 3 3 1 2 2 1 1 1 1 1 1 0 0 3 3 4294967296 8 0 0 0 0 0 0 0 0 4294967296 ";
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, 0, expected, {16777344});
 }
 
 class Dilation2DBackpropFilterDeterministicTiling : public testing::Test {
@@ -520,7 +522,7 @@ protected:
     static constexpr size_t SYSTEM_WORKSPACE = 16777216;
 
     // Build the actual registered host context; shape-only UTs allocate no tensor data.
-    void Execute(const Case& c, Result& result)
+    void Execute(const Case& c, Result& result, int32_t deterministic = 1)
     {
         const gert::StorageFormat format(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType());
         const auto storage = [](const gert::Shape& shape) {
@@ -539,7 +541,6 @@ protected:
         auto workspace = gert::ContinuousVector::Create<size_t>(1);
         struct CompileInfo {
         } compileInfo;
-        int32_t deterministic = 1;
         gert::TilingContextFaker builder;
         builder.SetOpType("Dilation2DBackpropFilter")
             .NodeIoNum(3, 1)
@@ -604,11 +605,11 @@ TEST_F(Dilation2DBackpropFilterDeterministicTiling, dense_scatter_workspace)
     EXPECT_EQ(r.data.routeDense, 1);
     EXPECT_EQ(r.data.routeDenseScatter, 1);
     EXPECT_EQ(r.data.posBufElems, 46 * 46 * 4);
-    EXPECT_EQ(r.data.perCorePartialsElems, 64 * 3 * 3 * 4);
+    EXPECT_EQ(r.data.perCorePartialsElems, 2 * 64 * 3 * 3 * 4);
     EXPECT_EQ(r.data.perCoreBufElems, 0);
     EXPECT_EQ(r.data.scratchStride, 0);
-    // 43072 user bytes rounded up to the 128-byte workspace alignment.
-    EXPECT_EQ(r.workspace, SYSTEM_WORKSPACE + 43136U);
+    // Argmax indices and high/low partials, rounded to 128-byte alignment.
+    EXPECT_EQ(r.workspace, SYSTEM_WORKSPACE + 52352U);
 }
 
 TEST_F(Dilation2DBackpropFilterDeterministicTiling, dense_scatter_capacity_fallback)
@@ -669,8 +670,8 @@ TEST_F(Dilation2DBackpropFilterDeterministicTiling, single_tap_channel_partition
     EXPECT_EQ(r.data.routeSingleSample, 0);
     EXPECT_EQ(r.blocks, 9U);
     EXPECT_EQ(r.data.groupNum, 9);
-    // 18720 user bytes rounded up to the 128-byte workspace alignment.
-    EXPECT_EQ(r.workspace, SYSTEM_WORKSPACE + 18816U);
+    // The single-tap kernel returns before touching the partials buffer.
+    EXPECT_EQ(r.workspace, SYSTEM_WORKSPACE);
 }
 
 TEST_F(Dilation2DBackpropFilterDeterministicTiling, single_sample_nonzero_filter_tap)
@@ -734,4 +735,81 @@ TEST_F(Dilation2DBackpropFilterDeterministicTiling, index32_stride_limit)
     ASSERT_NO_FATAL_FAILURE(Execute(c, r));
     EXPECT_EQ(r.data.routeIndex32, 0);
     EXPECT_EQ(r.data.routeBalancedMerge, 1);
+}
+
+TEST_F(Dilation2DBackpropFilterDeterministicTiling, issue118_default_dense_scatter)
+{
+    Case c{{58, 8936, 8, 1}, {1, 1, 1}, {58, 1277, 1, 1}};
+    c.strides = {1, 7, 30, 1};
+    c.rates = {1, 2, 1, 1};
+    Result defaultMode;
+    Result deterministicMode;
+    ASSERT_NO_FATAL_FAILURE(Execute(c, defaultMode, 0));
+    ASSERT_NO_FATAL_FAILURE(Execute(c, deterministicMode, 1));
+    EXPECT_EQ(defaultMode.data.routeDenseScatter, 1);
+    EXPECT_EQ(defaultMode.data.perCorePartialsElems, 2 * 64);
+    EXPECT_EQ(defaultMode.workspace, SYSTEM_WORKSPACE + 296832U);
+    EXPECT_EQ(defaultMode.workspace, deterministicMode.workspace);
+    EXPECT_EQ(std::memcmp(&defaultMode.data, &deterministicMode.data, sizeof(defaultMode.data)), 0);
+}
+
+TEST_F(Dilation2DBackpropFilterDeterministicTiling, issue118_default_channel_merge)
+{
+    Case c{{76, 1, 256, 1}, {4, 1, 1}, {76, 1, 14, 1}};
+    c.padding = "SAME";
+    c.strides = {1, 1, 19, 1};
+    c.rates = {1, 1, 2, 1};
+    Result defaultMode;
+    Result deterministicMode;
+    ASSERT_NO_FATAL_FAILURE(Execute(c, defaultMode, 0));
+    ASSERT_NO_FATAL_FAILURE(Execute(c, deterministicMode, 1));
+    EXPECT_EQ(defaultMode.data.routeDense, 0);
+    EXPECT_EQ(defaultMode.data.groupNum, 1064);
+    EXPECT_EQ(defaultMode.workspace, SYSTEM_WORKSPACE + 34048U);
+    EXPECT_EQ(defaultMode.workspace, deterministicMode.workspace);
+    EXPECT_EQ(defaultMode.blocks, 17U);
+    EXPECT_EQ(std::memcmp(&defaultMode.data, &deterministicMode.data, sizeof(defaultMode.data)), 0);
+}
+
+TEST_F(Dilation2DBackpropFilterDeterministicTiling, default_single_tap_preserves_channel_optimization)
+{
+    Case c{{2, 1, 1, 8193}, {1, 1, 8193}, {2, 1, 1, 8193}};
+    Result defaultMode;
+    Result deterministicMode;
+    ASSERT_NO_FATAL_FAILURE(Execute(c, defaultMode, 0));
+    ASSERT_NO_FATAL_FAILURE(Execute(c, deterministicMode, 1));
+    EXPECT_EQ(defaultMode.data.routeSingleTapSmall, 1);
+    EXPECT_EQ(defaultMode.blocks, 64U);
+    EXPECT_EQ(defaultMode.workspace, deterministicMode.workspace);
+    EXPECT_EQ(std::memcmp(&defaultMode.data, &deterministicMode.data, sizeof(defaultMode.data)), 0);
+}
+
+TEST_F(Dilation2DBackpropFilterDeterministicTiling, default_small_plane_has_bounded_index_route)
+{
+    Case c{{1, 256, 9, 7}, {4, 1, 7}, {1, 52, 9, 7}};
+    c.padding = "SAME";
+    c.strides = {1, 5, 1, 1};
+    c.rates = {1, 1, 8, 1};
+    Result defaultMode;
+    Result deterministicMode;
+    ASSERT_NO_FATAL_FAILURE(Execute(c, defaultMode, 0));
+    ASSERT_NO_FATAL_FAILURE(Execute(c, deterministicMode, 1));
+    EXPECT_EQ(defaultMode.blocks, 52U);
+    EXPECT_EQ(defaultMode.data.routeIndex32, 1);
+    EXPECT_EQ(defaultMode.data.groupNum, 468);
+    EXPECT_EQ(defaultMode.workspace, deterministicMode.workspace);
+    EXPECT_EQ(std::memcmp(&defaultMode.data, &deterministicMode.data, sizeof(defaultMode.data)), 0);
+}
+
+TEST_F(Dilation2DBackpropFilterDeterministicTiling, index32_requires_loop_increment_headroom)
+{
+    Case c{{1, INT32_MAX, 1, 1}, {1, 1, 1}, {1, INT32_MAX, 1, 1}};
+    Result atLimit;
+    ASSERT_NO_FATAL_FAILURE(Execute(c, atLimit, 0));
+    EXPECT_EQ(atLimit.data.routeIndex32, 0);
+    c.x.SetDim(1, INT32_MAX - 1);
+    c.gradient.SetDim(1, INT32_MAX - 1);
+    Result withHeadroom;
+    ASSERT_NO_FATAL_FAILURE(Execute(c, withHeadroom, 0));
+    EXPECT_EQ(withHeadroom.data.routeIndex32, 1);
 }

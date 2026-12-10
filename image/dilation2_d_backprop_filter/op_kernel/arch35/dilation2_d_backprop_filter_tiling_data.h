@@ -57,7 +57,7 @@ struct Dilation2DBackpropFilterTilingData {
     int32_t
         routeDenseScatter = 0; // det: 1 = capacity-gated dense-scatter route (elementwise argmax + target ownership)
     int64_t posBufElems = 0;   // det: posBuf elements (= totalElements when the scatter route is active, else 0)
-    int64_t perCorePartialsElems = 0; // det: per-core target partials elements (= needCoreNum × filterSize when active)
+    int64_t perCorePartialsElems = 0; // det: high/low partials (= 2 × needCoreNum × filterSize when active)
     // r9 (vec21 route): det vector form for deep-channel 7x3 NHWC shapes, append-only; nondet never reads it
     int32_t routeVec21 = 0;          // det: 1 = vector-form argmax scan + per-core partial reduce
     int32_t routeSingleTapSmall = 0; // det: one filter tap, bounded spatial reduction

@@ -99,7 +99,7 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
 // ============================================================================
 static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, int32_t needCoreNum, int64_t scratchStrideElems,
                                         int64_t partialsElems, bool routeDense, bool routeDenseScatter,
-                                        int64_t totalElements, int64_t filterSize, bool emptyCase,
+                                        int64_t totalElements, int64_t filterSize, bool noScratch,
                                         int64_t perCoreBufElems)
 {
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
@@ -109,17 +109,16 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, int32_t ne
 
     constexpr int64_t THREAD_NUM_TILING = 1024;
     int64_t userWorkspaceSize = 0;
-    if (emptyCase) {
-        // v5.0 (composed-shape-routed-v3, f5): empty fast path — system workspace only
-        // (sysWs + 0 user bytes): the empty kernel only zero-fills y and never touches
-        // the workspace (baseline empty-path parity).
+    if (noScratch) {
+        // Empty, single-tap and single-sample kernels write the output directly.
+        // They never access the partials buffer, so only system workspace is needed.
         userWorkspaceSize = 0;
     } else if (routeDenseScatter) {
         // v6.0 (r1_dense_keyarb_v1): dense-scatter route — posBuf (int32 per
-        // element) + per-core target partials (float per (core, target)):
-        //   4 × totalElements + 4 × needCoreNum × filterSize
+        // element) + high/low per-core target partials (two floats per target):
+        //   4 × totalElements + 8 × needCoreNum × filterSize
         userWorkspaceSize = totalElements * FLOAT_SIZE_BYTES +
-                            static_cast<int64_t>(needCoreNum) * filterSize * FLOAT_SIZE_BYTES;
+                            2 * static_cast<int64_t>(needCoreNum) * filterSize * FLOAT_SIZE_BYTES;
     } else if (routeDense) {
         // v4.0→v5.0 (f2/f5): dense path — frozen-baseline formula, kept from round2
         // perThreadBufSize = needCoreNum × THREAD_NUM × perCoreBufElems × sizeof(float)
@@ -146,7 +145,7 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, int32_t ne
     return ge::GRAPH_SUCCESS;
 }
 
-// Non-deterministic mode: system workspace only (no user workspace)
+// Atomic fallback: system workspace only (no user workspace)
 static ge::graphStatus GetWorkspaceSizeNonDet(gert::TilingContext* context)
 {
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
@@ -155,6 +154,15 @@ static ge::graphStatus GetWorkspaceSizeNonDet(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
     currentWorkspace[0] = static_cast<size_t>(sysWorkspaceSize);
     return ge::GRAPH_SUCCESS;
+}
+
+// The caller's determinism setting must not relax the precision contract.
+// FP32 atomics can lose gradient contributions on Ascend950, so both modes use
+// the existing stable reduction there. Other platforms retain their route.
+static bool UseStableReduction(gert::TilingContext* context)
+{
+    auto platform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+    return context->GetDeterministic() == 1 || platform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950;
 }
 
 // ============================================================================
@@ -368,7 +376,7 @@ struct TilingCommonFields {
     int64_t padInputH;
     int64_t padInputW;
     bool isNCHW;
-    bool isDet;
+    bool useStableReduction;
     // v3.0 (chanexcl-fhw-merge-v1): det scheme fields, populated in FillTilingData (F1/F4)
     // (in-class initializers keep the out-of-line aggregate init sites -Werror clean)
     int32_t groupNum = 0;      // spatial group count G (det path)
@@ -383,7 +391,7 @@ struct TilingCommonFields {
 static bool FitsIndex32Scan(const TilingCommonFields& f)
 {
     constexpr int64_t limit = INT32_MAX;
-    if (!f.isDet || f.depth <= 0 || f.filterH <= 0 || f.filterW <= 0 || f.filterH > 32 || f.filterW > 32 ||
+    if (!f.useStableReduction || f.depth <= 0 || f.filterH <= 0 || f.filterW <= 0 || f.filterH > 32 || f.filterW > 32 ||
         f.filterH * f.filterW > 32 || f.totalElements <= 0 || f.totalElements > limit || f.filterSize <= 0 ||
         f.filterSize > limit || f.inputH <= 0 || f.inputW <= 0 || f.padTop < 0 || f.padTop > limit || f.padLeft < 0 ||
         f.padLeft > limit)
@@ -401,22 +409,25 @@ static bool FitsIndex32Scan(const TilingCommonFields& f)
         const int64_t lastStart = (output - 1) * stride;
         return filter - 1 <= (limit - lastStart) / rate;
     };
+    // Strided increments and rounded contiguous chunk ends need one group of headroom.
     const int64_t slotPad = Ops::Base::CeilAlign(f.filterH * f.filterW, int64_t(8));
     return coordinateFits(f.outH, f.strideH, f.filterH, f.rateH) &&
            coordinateFits(f.outW, f.strideW, f.filterW, f.rateW) && f.groupNum > 0 &&
-           f.depth <= limit / f.groupNum / slotPad && f.needCoreNum > 0 && f.needCoreNum <= limit / 1024 / slotPad;
+           f.totalElements / f.depth <= limit - f.groupNum && f.depth <= limit / f.groupNum / slotPad &&
+           f.needCoreNum > 0 && f.needCoreNum <= limit / 1024 / slotPad;
 }
 
 // ========== DumpTilingData (DFX) ==========
-static void DumpTilingData(gert::TilingContext* context, const Dilation2DBackpropFilterTilingData* tiling, bool isDet)
+static void DumpTilingData(gert::TilingContext* context, const Dilation2DBackpropFilterTilingData* tiling,
+                           bool useStableReduction)
 {
     OP_LOGD(context,
-            "Dilation2DBackpropFilterTilingData: isDet=%d, totalElements=%ld, filterSize=%ld, "
+            "Dilation2DBackpropFilterTilingData: useStableReduction=%d, totalElements=%ld, filterSize=%ld, "
             "needCoreNum=%d, perCoreBufElems=%ld, batch=%ld, inputH=%ld, inputW=%ld, depth=%ld, "
             "filterH=%ld, filterW=%ld, outH=%ld, outW=%ld, strideH=%ld, strideW=%ld, "
             "rateH=%ld, rateW=%ld, padTop=%ld, padLeft=%ld, padInputH=%ld, padInputW=%ld, isNCHW=%d, "
             "groupNum=%d, scratchStride=%ld, routeDense=%d, chunkLen=%ld",
-            isDet, tiling->totalElements, tiling->filterSize, tiling->needCoreNum, tiling->perCoreBufElems,
+            useStableReduction, tiling->totalElements, tiling->filterSize, tiling->needCoreNum, tiling->perCoreBufElems,
             tiling->batch, tiling->inputH, tiling->inputW, tiling->depth, tiling->filterH, tiling->filterW,
             tiling->outH, tiling->outW, tiling->strideH, tiling->strideW, tiling->rateH, tiling->rateW, tiling->padTop,
             tiling->padLeft, tiling->padInputH, tiling->padInputW, tiling->isNCHW, tiling->groupNum,
@@ -533,7 +544,8 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, TilingCommon
     // v6.0 (r1_dense_keyarb_v1): append-only dense-scatter route fields
     tiling->routeDenseScatter = routeDenseScatter;
     tiling->posBufElems = (routeDenseScatter != 0) ? f.totalElements : 0;
-    tiling->perCorePartialsElems = (routeDenseScatter != 0) ? static_cast<int64_t>(f.needCoreNum) * f.filterSize : 0;
+    tiling->perCorePartialsElems = (routeDenseScatter != 0) ? 2 * static_cast<int64_t>(f.needCoreNum) * f.filterSize :
+                                                              0;
     // r9 (vec21 route): deep-channel 7x3 NHWC vector form. Pure shape/capacity
     // predicate (no case id, no CSV row): among every frozen set only the
     // C>=128 7x3 NHWC shape qualifies (L0_047, C=256; the other 7x3 members
@@ -551,26 +563,26 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, TilingCommon
     const int64_t vec21RowsPerCore = Ops::Base::CeilDiv(f.batch * f.outH * f.outW, static_cast<int64_t>(f.needCoreNum));
     const int64_t vec21NSpanMax = Ops::Base::CeilDiv(vec21RowsPerCore, f.outH * f.outW) + 1;
     const int64_t vec21UbBytes = vec21NSpanMax * vec21PlaneBytes + vec21Plane * f.depth * int64_t(4);
-    const int32_t routeVec21 = (f.isDet && !emptyCase && (f.isNCHW == 0) && f.filterH == 7 && f.filterW == 3 &&
-                                f.depth >= VEC21_DEPTH_MIN &&
+    const int32_t routeVec21 = (f.useStableReduction && !emptyCase && (f.isNCHW == 0) && f.filterH == 7 &&
+                                f.filterW == 3 && f.depth >= VEC21_DEPTH_MIN &&
                                 vec21WsElems <= static_cast<int64_t>(f.groupNum) * f.depth * f.scratchStride &&
                                 vec21PlaneBytes <= 65535 && vec21UbBytes <= VEC21_UB_CAP_BYTES) ?
                                    1 :
                                    0;
     tiling->routeVec21 = routeVec21;
-    tiling->routeSingleTapSmall = (f.isDet && !emptyCase && spatialCount <= 4096 && f.totalElements <= INT32_MAX &&
-                                   f.filterH == 1 && f.filterW == 1 &&
+    tiling->routeSingleTapSmall = (f.useStableReduction && !emptyCase && spatialCount <= 4096 &&
+                                   f.totalElements <= INT32_MAX && f.filterH == 1 && f.filterW == 1 &&
                                    platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetSocVersion() ==
                                        platform_ascendc::SocVersion::ASCEND950) ?
                                       1 :
                                       0;
-    tiling->routeBalancedMerge = (f.isDet && !emptyCase && f.depth >= 128 && filterPlane <= 32 &&
+    tiling->routeBalancedMerge = (f.useStableReduction && !emptyCase && f.depth >= 128 && filterPlane <= 32 &&
                                   platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetSocVersion() ==
                                       platform_ascendc::SocVersion::ASCEND950) ?
                                      1 :
                                      0;
     int64_t firstH = 0, firstW = 0;
-    const bool singleSample = f.isDet &&
+    const bool singleSample = f.useStableReduction &&
                               platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetSocVersion() ==
                                   platform_ascendc::SocVersion::ASCEND950 &&
                               SingleSampleGeometry(f.batch, f.depth, f.filterH, f.filterW, f.outH, f.outW, f.padTop,
@@ -588,9 +600,10 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, TilingCommon
         tiling->sampleTap = static_cast<int32_t>(firstH * f.filterW + firstW);
     }
 
-    if (f.isDet) {
+    if (f.useStableReduction) {
+        const bool noScratch = emptyCase || tiling->routeSingleTapSmall != 0 || tiling->routeSingleSample != 0;
         OP_CHECK_IF(GetWorkspaceSize(context, f.needCoreNum, f.scratchStride, partialsElems, f.routeDense != 0,
-                                     routeDenseScatter != 0, f.totalElements, f.filterSize, emptyCase,
+                                     routeDenseScatter != 0, f.totalElements, f.filterSize, noScratch,
                                      f.perCoreBufElems) != ge::GRAPH_SUCCESS,
                     OP_LOGE(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
         uint64_t tilingKey = GET_TPL_TILING_KEY(DILATION2D_BACKPROP_FILTER_MODE_DETERMINISTIC,
@@ -604,7 +617,7 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, TilingCommon
         context->SetTilingKey(tilingKey);
     }
 
-    DumpTilingData(context, tiling, f.isDet);
+    DumpTilingData(context, tiling, f.useStableReduction);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -618,6 +631,7 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
     int64_t coreNum = 0;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+    const bool useStableReduction = UseStableReduction(context);
 
     // 2. Get input/output shapes
     // NHWC: x=[N,H,W,C], filter=[fH,fW,C], out_bp=[N,Ho,Wo,C]
@@ -795,15 +809,13 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
 
     // Empty tensor handling
     if (filterSize <= 0 || totalElements <= 0) {
-        bool isDet = (context->GetDeterministic() == 1);
-
         // v7.0 f14: det empty case parallel zero-fill —
         // SetBlockDim(clamp(ceil(filterSize/1024), 1, coreNum)). ZeroOutSimt is
         // grid-stride (blockDim.x × gridDim.x covers y), so the kernel body is
         // untouched; micro-empty (fs < 1024) stays 1 core, baseline-identical.
-        // nondet empty keeps SetBlockDim(1).
+        // The atomic fallback keeps SetBlockDim(1).
         int32_t emptyCoreNum = 1;
-        if (isDet) {
+        if (useStableReduction) {
             const int64_t needByFilter = Ops::Base::CeilDiv(filterSize, int64_t(1024));
             int64_t emptyCoreNumReq = std::max(needByFilter, int64_t(1));
             emptyCoreNumReq = std::min(emptyCoreNumReq, coreNum);
@@ -812,10 +824,17 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
         context->SetBlockDim(static_cast<uint32_t>(emptyCoreNum));
         context->SetScheduleMode(1);
 
-        TilingCommonFields fields = {totalElements, filterSize,    emptyCoreNum, 0,           batch,  inputH,
-                                     inputW,        depth,         filterH,      filterW,     outH,   outW,
-                                     attrs.strideH, attrs.strideW, attrs.rateH,  attrs.rateW, padTop, padLeft,
-                                     padInputH,     padInputW,     isNCHW,       isDet};
+        TilingCommonFields fields = {totalElements, filterSize,
+                                     emptyCoreNum,  0,
+                                     batch,         inputH,
+                                     inputW,        depth,
+                                     filterH,       filterW,
+                                     outH,          outW,
+                                     attrs.strideH, attrs.strideW,
+                                     attrs.rateH,   attrs.rateW,
+                                     padTop,        padLeft,
+                                     padInputH,     padInputW,
+                                     isNCHW,        useStableReduction};
         OP_CHECK_IF(FillTilingData(context, fields) != ge::GRAPH_SUCCESS, OP_LOGE(context, "FillTilingData error"),
                     return ge::GRAPH_FAILED);
 
@@ -829,10 +848,10 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
     // routeDense (f1): pure shape function — MUST stay identical to the twin in
     // FillTilingData (the kernel branches on the tiling field; the dense core-count
     // formula and the dense kernel must always agree on the routing decision).
-    // det + routeDense → frozen-baseline two-step formula (PER_CORE_MIN semantics,
+    // stable reduction + routeDense → frozen-baseline two-step formula (PER_CORE_MIN semantics,
     // bit-identical core count to the routed baseline cases, f2);
     // otherwise → round1 F9 formula (chanexcl det keeps the deep-channel gains, f9;
-    // nondet keeps the round1 behavior unchanged, f6).
+    // the atomic fallback keeps its existing allocation).
     constexpr int64_t ROUTE_DEPTH_MAX = 10;
     constexpr int64_t ROUTE_SPAT_MIN = 2048;
     constexpr int64_t ROUTE_NCHW_FS_MAX = 64;
@@ -845,7 +864,7 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
     constexpr int64_t SCATTER_CAPACITY_ELEMS = 2097152; // 2^21 elements
     const bool routeDenseScatter = routeDense && totalElements <= SCATTER_CAPACITY_ELEMS && filterSize >= 1;
     int32_t needCoreNum = 0;
-    if ((context->GetDeterministic() == 1) && routeDenseScatter) {
+    if (useStableReduction && routeDenseScatter) {
         // v6.0: dense-scatter route — one warp (32 elements) per core lower
         // bound, so the launch fills the available cores and the accumulation
         // grouping (lane intervals + core order) is unaffected by the count:
@@ -854,7 +873,7 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
         needCoreNumReq = std::max(needCoreNumReq, int64_t(1));
         needCoreNumReq = std::min(needCoreNumReq, coreNum);
         needCoreNum = static_cast<int32_t>(needCoreNumReq);
-    } else if ((context->GetDeterministic() == 1) && routeDense) {
+    } else if (useStableReduction && routeDense) {
         // v4.0 f2: dense path — frozen-baseline formula (two-step method, v2.1)
         int64_t perCoreElements = Ops::Base::CeilDiv(totalElements, coreNum);
         if (perCoreElements < PER_CORE_MIN) {
@@ -880,10 +899,8 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
     // v6.0: unused on the dense-scatter route (kept 0 there)
     int64_t perCoreBufElems = routeDenseScatter ? 0 : Ops::Base::CeilAlign(filterSize, WS_ALIGN_ELEMS);
 
-    // 9. Fill TilingData + Workspace + TilingKey (determinism switch)
-    bool isDet = (context->GetDeterministic() == 1);
-
-    const bool singleTapSmall = context->GetDeterministic() == 1 && totalElements > 0 && spatialCount <= 4096 &&
+    // 9. Fill TilingData + Workspace + TilingKey for the selected reduction.
+    const bool singleTapSmall = useStableReduction && totalElements > 0 && spatialCount <= 4096 &&
                                 totalElements <= INT32_MAX && filterH == 1 && filterW == 1 &&
                                 platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetSocVersion() ==
                                     platform_ascendc::SocVersion::ASCEND950;
@@ -891,7 +908,7 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
         needCoreNum = static_cast<int32_t>(std::min(coreNum, Ops::Base::CeilDiv(depth, int64_t(8))));
     }
     int64_t firstH = 0, firstW = 0;
-    if (context->GetDeterministic() == 1 &&
+    if (useStableReduction &&
         platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetSocVersion() ==
             platform_ascendc::SocVersion::ASCEND950 &&
         SingleSampleGeometry(batch, depth, filterH, filterW, outH, outW, padTop, padLeft, padInputH, padInputW,
@@ -901,12 +918,17 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
     context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     context->SetScheduleMode(1);
 
-    TilingCommonFields fields = {totalElements, filterSize,    needCoreNum, isDet ? perCoreBufElems : 0,
-                                 batch,         inputH,        inputW,      depth,
-                                 filterH,       filterW,       outH,        outW,
-                                 attrs.strideH, attrs.strideW, attrs.rateH, attrs.rateW,
-                                 padTop,        padLeft,       padInputH,   padInputW,
-                                 isNCHW,        isDet};
+    TilingCommonFields fields = {totalElements, filterSize,
+                                 needCoreNum,   useStableReduction ? perCoreBufElems : 0,
+                                 batch,         inputH,
+                                 inputW,        depth,
+                                 filterH,       filterW,
+                                 outH,          outW,
+                                 attrs.strideH, attrs.strideW,
+                                 attrs.rateH,   attrs.rateW,
+                                 padTop,        padLeft,
+                                 padInputH,     padInputW,
+                                 isNCHW,        useStableReduction};
     OP_CHECK_IF(FillTilingData(context, fields) != ge::GRAPH_SUCCESS, OP_LOGE(context, "FillTilingData error"),
                 return ge::GRAPH_FAILED);
 
