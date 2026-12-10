@@ -65,7 +65,10 @@ static constexpr uint32_t FUSED_UB_BYTES = (FUSED_MAX_INPUT_W * FUSED_INPUT_H * 
 
 struct GaussianBlurCompileInfo {};
 
-static uint32_t CeilDiv(uint32_t value, uint32_t divisor) { return (value + divisor - 1U) / divisor; }
+static uint32_t CeilDiv(uint32_t value, uint32_t divisor)
+{
+    return value / divisor + static_cast<uint32_t>(value % divisor != 0U);
+}
 
 static bool IsSupportedKernel(int64_t kernel)
 {
@@ -119,9 +122,12 @@ static ge::graphStatus TilingGaussianBlur(gert::TilingContext* context)
     const int64_t widthDim = shape.GetDim(1);
     const int64_t channelsDim = shape.GetDimNum() == 3U ? shape.GetDim(2) : 1;
     constexpr int64_t maxUint32 = static_cast<int64_t>(std::numeric_limits<uint32_t>::max());
-    OP_CHECK_IF(heightDim <= 0 || widthDim <= 0 || channelsDim <= 0 || heightDim > maxUint32 || widthDim > maxUint32 ||
+    constexpr int64_t maxInt32 = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+    // Kernel X coordinates are int32_t, so width is capped at INT32_MAX (see PR description).
+    OP_CHECK_IF(heightDim <= 0 || widthDim <= 0 || channelsDim <= 0 || heightDim > maxUint32 || widthDim > maxInt32 ||
                     channelsDim > maxUint32,
-                OP_LOGE(context, "GaussianBlur shape dimensions must be in [1, UINT32_MAX]."), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "GaussianBlur shape dimensions must be in [1, UINT32_MAX], width in [1, INT32_MAX]."),
+                return ge::GRAPH_FAILED);
     const uint32_t height = static_cast<uint32_t>(heightDim);
     const uint32_t width = static_cast<uint32_t>(widthDim);
     const uint32_t channels = static_cast<uint32_t>(channelsDim);
@@ -197,6 +203,12 @@ static ge::graphStatus TilingGaussianBlur(gert::TilingContext* context)
     uint32_t tileH = rowPass ? GAUSSIAN_BLUR_ROW_TILE_H : GAUSSIAN_BLUR_COLUMN_TILE_H;
     if (fusedPass) {
         if (GAUSSIAN_BLUR_ENABLE_COMPACT_TILING_KEYS) {
+            // Guard the uint32_t baseTasks product inside SelectTilesY: it can wrap to zero at 2^32
+            // (e.g. W = UINT32_MAX, C = 1024) and divide by zero; reject before calling it.
+            const uint64_t baseTasks = static_cast<uint64_t>(CeilDiv(width, tileW)) * CeilDiv(channels, 8U);
+            OP_CHECK_IF(baseTasks > std::numeric_limits<uint32_t>::max(),
+                        OP_LOGE(context, "GaussianBlur base task count exceeds uint32 range."),
+                        return ge::GRAPH_FAILED);
             targetTilesY = fusedDirectSimt ? 1U : gaussian_blur_cost_model::SelectTilesY(fusedProblem);
             tileH = CeilDiv(height, targetTilesY);
         } else {

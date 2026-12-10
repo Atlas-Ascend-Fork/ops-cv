@@ -9,11 +9,13 @@
  */
 
 #include <cstring>
+#include <limits>
 #include <vector>
 #include <gtest/gtest.h>
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
 #include "../../../../op_kernel/arch35/gaussian_blur_tiling_data.h"
+#include "../../../../op_host/arch35/gaussian_blur_tiling_cost_model.h"
 
 namespace {
 
@@ -95,4 +97,37 @@ TEST_F(GaussianBlurTilingTest, rejects_invalid_kernel_size)
     TilingInfo info;
     GaussianBlurTilingData tilingData{};
     EXPECT_FALSE(RunTiling(MakeContext({32, 32, 3}, {4, 3}), info, tilingData));
+}
+
+TEST_F(GaussianBlurTilingTest, ceil_div_handles_uint32_max_without_wraparound)
+{
+    using optiling::gaussian_blur_cost_model::CeilDiv;
+    constexpr uint32_t maxUint32 = std::numeric_limits<uint32_t>::max();
+    EXPECT_EQ(CeilDiv(maxUint32, 128U), 33554432U);
+    EXPECT_EQ(CeilDiv(maxUint32, 32U), 134217728U);
+    EXPECT_EQ(CeilDiv(384U, 128U), 3U);
+}
+
+TEST_F(GaussianBlurTilingTest, rejects_uint32_max_width_via_host_entry)
+{
+    // Width is capped at INT32_MAX because the kernel uses int32_t X coordinates.
+    TilingInfo info;
+    GaussianBlurTilingData tilingData{};
+    EXPECT_FALSE(RunTiling(MakeContext({64, 4294967295LL}, {3, 3}), info, tilingData));
+}
+
+TEST_F(GaussianBlurTilingTest, rejects_base_task_product_overflow_via_host_entry)
+{
+    // CeilDiv(UINT32_MAX, 128) * CeilDiv(1024, 8) is exactly 2^32 and wraps to zero in uint32_t.
+    TilingInfo info;
+    GaussianBlurTilingData tilingData{};
+    EXPECT_FALSE(RunTiling(MakeContext({64, 4294967295LL, 1024}, {3, 3}), info, tilingData));
+}
+
+TEST_F(GaussianBlurTilingTest, rejects_base_task_product_overflow_within_int32_width)
+{
+    // Width itself is allowed (INT32_MAX), but CeilDiv(INT32_MAX, 128) * CeilDiv(4096, 8) exceeds UINT32_MAX.
+    TilingInfo info;
+    GaussianBlurTilingData tilingData{};
+    EXPECT_FALSE(RunTiling(MakeContext({64, 2147483647LL, 4096}, {3, 3}), info, tilingData));
 }

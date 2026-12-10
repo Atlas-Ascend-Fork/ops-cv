@@ -40,7 +40,10 @@ struct Problem {
     uint32_t coreCount;
 };
 
-constexpr uint32_t CeilDiv(uint32_t value, uint32_t divisor) { return (value + divisor - 1U) / divisor; }
+constexpr uint32_t CeilDiv(uint32_t value, uint32_t divisor)
+{
+    return value / divisor + static_cast<uint32_t>(value % divisor != 0U);
+}
 
 inline uint32_t C1TileWeight(const Problem& problem, uint32_t tileX)
 {
@@ -250,7 +253,13 @@ inline double EvaluateLearned(const Problem& problem, uint32_t tilesY)
 inline uint32_t SelectTilesY(const Problem& problem)
 {
     const uint32_t tileWidth = LearnedTileWidth(problem);
-    const uint32_t baseTasks = CeilDiv(problem.width, tileWidth) * CeilDiv(problem.channels, 8U);
+    const uint64_t baseTasks64 = static_cast<uint64_t>(CeilDiv(problem.width, tileWidth)) *
+                                 CeilDiv(problem.channels, 8U);
+    if (baseTasks64 == 0U || baseTasks64 > std::numeric_limits<uint32_t>::max()) {
+        // Host rejects task counts above UINT32_MAX before calling; never divide by a wrapped zero here.
+        return 1U;
+    }
+    const uint32_t baseTasks = static_cast<uint32_t>(baseTasks64);
     const std::array<uint32_t, 11> requestedCandidates = {1U,
                                                           2U,
                                                           3U,
