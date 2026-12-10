@@ -310,7 +310,7 @@ aclnnStatus aclnnUpsampleLinear1dBackward(
 ## 约束说明
 
 - 参数`gradOut`、`out`的shape约束：
-  - 每个维度的取值小于等于2^20。
+  - 每个维度的取值小于等于2^20为推荐的规模边界；接口实际拦截边界为各维不超过INT32_MAX，超出2^20但不超过INT32_MAX的规模不做承诺，使用前请结合内存占用公式充分评估。
   - 参数`out`的N轴和C轴与`gradOut`保持一致。
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
@@ -331,6 +331,8 @@ aclnnStatus aclnnUpsampleLinear1dBackward(
   $$
   outputSize[0] / 输出shape的长度L <= 500
   $$
+
+  当`outputSize[0]`大于等于1000000时，接口走大规格处理路径，上述缩小倍数约束不适用，该路径受内存规格限制，请结合内存占用公式评估使用规模。
 <!-- end id9 -->
 
 - 参数`inputSize`、`outputSize`、`scales`需要满足如下约束：

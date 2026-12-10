@@ -229,7 +229,7 @@ ge::graphStatus UpsampleLinear1dTiling::RunBigKernelTiling()
         return ge::GRAPH_FAILED;
     }
 
-    if (!FloatEqual(realScale_w, 1.0)) {
+    if (input_shapes[W_INDEX] != output_shapes[W_INDEX]) {
         getTCubeTiling_w();
     }
     tilingContext->SetBlockDim(needCoreNum);
@@ -240,7 +240,7 @@ ge::graphStatus UpsampleLinear1dTiling::RunBigKernelTiling()
 uint32_t UpsampleLinear1dTiling::GetNeedCoreNum(const uint32_t coreNumPlatFormInfo)
 {
     uint32_t needCoreNumW = 0;
-    if (!FloatEqual(realScale_w, 1.0)) {
+    if (input_shapes[W_INDEX] != output_shapes[W_INDEX]) {
         int64_t kMinValue = getSingleCoreK(0, realScale_w, *align_corners);
         int64_t kMaxValue = getSingleCoreK(slide_size_w, realScale_w, *align_corners);
         singleCoreK_w = kMaxValue - kMinValue + Ceil(max_interp_size_10);

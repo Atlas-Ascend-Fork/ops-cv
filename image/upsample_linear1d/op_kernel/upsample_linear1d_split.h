@@ -30,7 +30,7 @@ __aicore__ inline void UpsampleLinear1dND<T>::Init(GM_ADDR input, GM_ADDR output
     ParseTilingAIC(tilingData);
     ParseTilingAIV();
     getSlideRange(tilingData);
-    if (!FloatEqual(scale_w, 1.0)) {
+    if (need_core_num_w != 0) {
         pipe->InitBuffer(inputBuf, inputUbSize);
         pipe->InitBuffer(outputBuf, outputUbSize);
         pipe->InitBuffer(radioQueue, BUFFER_NUM, radio_matrix_size_w * sizeof(float));
@@ -150,7 +150,7 @@ template <typename T>
 __aicore__ inline void UpsampleLinear1dND<T>::Process()
 {
     if ASCEND_IS_AIV {
-        if (FloatEqual(scale_w, 1.0) || blockIdx >= need_core_num_w) {
+        if (blockIdx >= need_core_num_w) {
             CrossCoreSetFlag<SYNC_MODE2, PIPE_MTE3>(VEC_FLAG_ID_0);
             CrossCoreWaitFlag<SYNC_MODE2, PIPE_FIX>(VEC_FLAG_ID_1);
             return;

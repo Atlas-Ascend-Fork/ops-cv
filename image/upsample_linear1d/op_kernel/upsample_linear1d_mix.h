@@ -94,7 +94,7 @@ __aicore__ inline void UpsampleLinear1dMixND<T>::Init(GM_ADDR input, GM_ADDR out
     blockIdxMix = GetBlockIdx();
     ParseTilingData(tilingData);
     getSlideRange();
-    if (!FloatEqual(scale_w, 1.0)) {
+    if (need_core_num_w != 0) {
         pipe.InitBuffer(radioQueue, BUFFER_NUM, radio_matrix_size_w * sizeof(float));
     }
     intermediateTensorGm.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(workspace));
@@ -105,7 +105,7 @@ __aicore__ inline void UpsampleLinear1dMixND<T>::Init(GM_ADDR input, GM_ADDR out
 template <typename T>
 __aicore__ inline void UpsampleLinear1dMixND<T>::Process()
 {
-    if (FloatEqual(scale_w, 1.0) || blockIdxMix >= need_core_num_w) {
+    if (blockIdxMix >= need_core_num_w) {
         return;
     }
     if constexpr (std::is_same<T, float>::value) {

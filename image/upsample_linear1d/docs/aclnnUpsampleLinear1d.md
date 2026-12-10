@@ -282,6 +282,9 @@ aclnnStatus aclnnUpsampleLinear1d(
 ## 约束说明
 
 - 入参`self`和出参`out`的数据格式仅支持ND和NCL，当数据格式为ND时默认按照NCL格式处理。
+- 当`scale`取值为0时，接口返回错误；`scale`为0时视为已指定`scale`，需满足`outputSize = floor(self_L * scale)`，该约束无法满足。如需省略`scale`，请传入负值（如-1），由接口根据`outputSize`推导缩放系数。
+- 当`self`与`out`的N维度为0时，接口返回成功且不写输出；C维度或L维度为0不支持。
+- 当`outputSize[0]`等于`self`的L维度大小时，输出为输入的恒等拷贝（此时传入的`scale`不参与计算）。
 - 参数self、outputSize、scale需要满足如下约束：
 
   $$
