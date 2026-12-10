@@ -540,3 +540,243 @@ TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_missing_size_input_report
     EXPECT_EQ(errors[0].error_id, "EZ1008");
     EXPECT_NE(errors[0].args_map.at("reason").find("size shape is null"), std::string::npos);
 }
+
+// ---- G09 待补负向用例：代码已拒绝但缺专门错误码断言，逐条断言 Host 侧正式错误码 ----
+
+// 4597：size dtype 必须为 int32（InferShape 放行 int32/int64，Tiling 仅认 int32）→ EZ0019
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_size_dtype_int64_reports_ez0019_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int64_t sizeData[] = {2, 2};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT64, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0019");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "size");
+    EXPECT_EQ(errors[0].args_map.at("correct_dtype"), "int32");
+}
+
+// 14796：grads/y dtype 必须为 FLOAT/FLOAT16/BFLOAT16（grads=y=INT32，同 dtype 绕过一致性检查）→ EZ0019
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_grads_dtype_int32_reports_ez0019_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {2, 2};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_INT32,
+                                                    ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_INT32,
+                                                    ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0019");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "grads");
+    EXPECT_EQ(errors[0].args_map.at("correct_dtype"), "FLOAT, FLOAT16 or BFLOAT16");
+}
+
+// 4569：grads 与 y dtype 必须一致（grads fp32 / y fp16）→ EZ0021
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_grads_y_dtype_mismatch_reports_ez0021_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {2, 2};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT16,
+                                                    ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0021");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "grads and y");
+}
+
+// 4598：grads 与 y 数据格式必须一致（grads NCHW / y NHWC）→ EZ0018
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_grads_y_format_mismatch_reports_ez0018_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {2, 2};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 2, 2, 1}, {1, 2, 2, 1}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NHWC)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0018");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "grads and y");
+}
+
+// 4599：align_corners 与 half_pixel_centers 不可同时为 true → EZ0027
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_align_and_halfpixel_reports_ez0027_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {2, 2};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0027");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "align_corners and half_pixel_centers");
+}
+
+// 4600：scales 元素数必须为 2（scales=[1.0]）→ EZ0025
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_scales_num_not_two_reports_ez0025_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {2, 2};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0025");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "scales");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_size"), "1");
+    EXPECT_EQ(errors[0].args_map.at("correct_size"), "2");
+}
+
+// 4602：grads 与 y 的 N 维必须相等（grads N=2 / y N=1）→ EZ0010
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_grads_y_n_dim_mismatch_reports_ez0010_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {100, 100};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({2, 3, 100, 100}, {2, 3, 100, 100}),
+                                                    ge::DT_FLOAT, ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 3, 100, 100}, {1, 3, 100, 100}),
+                                                    ge::DT_FLOAT, ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0010");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "grads and y");
+}
+
+// 14780：grads 与 y 的 C 维必须相等（grads C=4 / y C=3，NCHW）→ EZ0010
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_grads_y_c_dim_mismatch_reports_ez0010_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {100, 100};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 4, 100, 100}, {1, 4, 100, 100}),
+                                                    ge::DT_FLOAT, ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 3, 100, 100}, {1, 3, 100, 100}),
+                                                    ge::DT_FLOAT, ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0010");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "grads and y");
+}
+
+// 14787：y 的 H/W 必须与 size 值一致（size=[4,4]、y 为 2×2）→ EZ0009
+TEST_F(ResizeNearestNeighborV2GradTiling, tiling_error_y_hw_not_equal_size_reports_ez0009_once)
+{
+    ResizeNearestNeighborV2GradCompileInfo compileInfo = {1, 253952};
+    int32_t sizeData[] = {4, 4};
+    gert::TilingContextPara para(
+        "ResizeNearestNeighborV2Grad",
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 4, 4}, {1, 1, 4, 4}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW),
+         gert::TilingContextPara::TensorDescription(gert::StorageShape({2}, {2}), ge::DT_INT32, ge::FORMAT_ND, true,
+                                                    sizeData)},
+        {gert::TilingContextPara::TensorDescription(gert::StorageShape({1, 1, 2, 2}, {1, 1, 2, 2}), ge::DT_FLOAT,
+                                                    ge::FORMAT_NCHW)},
+        {gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("half_pixel_centers", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0, 0.0}))},
+        &compileInfo, "Ascend950", 1, 253952);
+    PrepareErrorManager();
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0009");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "y");
+}
