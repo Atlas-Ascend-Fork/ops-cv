@@ -14,8 +14,10 @@
 # limitations under the License.
 # ---------------------------------------------------------------------------------------------------------
 
-# resize 算子（ONNX Resize 的 GE 适配算子）锚点目录：
-# 算子原型注册于 CANN 内置 IR，本目录仅提供图优化融合规则（op_graph/fusion_pass）。
+# KeepRatioResizeBilinear 算子锚点目录：
+# 算子原型注册于 CANN 内置 IR，本目录提供图优化融合规则（op_graph/fusion_pass）
+# 与 graph 侧推导（op_host infershape：keep-ratio 输出 shape 计算与 y dtype 推导，
+# 自 canndev image_ops.cc 的 KeepRatioResizeBilinearInferShape 迁移）。
 file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
 if(NOT (UT_TEST_ALL OR OP_HOST_UT OR OP_API_UT OR OP_KERNEL_UT OR OP_GRAPH_UT))
     list(REMOVE_ITEM CURRENT_DIRS tests)
