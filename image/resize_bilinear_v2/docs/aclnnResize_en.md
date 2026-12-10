@@ -191,11 +191,11 @@ aclnnStatus aclnnResize(
       <td>The length of scales is not equal to 4.</td>
     </tr>
     <tr>
-      <td>The shape does not meet the requirements: <ol><li>The shapes of self and out must be 4-dimensional.</li><li>The N and C dimensions of self and out must be the same.</li><li>The size of out in the H dimension must equal the size of self in the H dimension multiplied by the value of scales in the corresponding H dimension.</li><li>The size of out in the W dimension must equal the size of self in the W dimension multiplied by the value of scales in the corresponding W dimension.</li></ol></td>
+      <td>The shape does not meet the requirements: <ol><li>The shapes of self and out must be 4-dimensional.</li><li>The N and C dimensions of self and out must be the same.</li><li>The size of out in the H dimension must equal the size of self in the H dimension multiplied by the value of scales in the corresponding H dimension.</li><li>The size of out in the W dimension must equal the size of self in the W dimension multiplied by the value of scales in the corresponding W dimension.</li><li>None of the N, C, H, and W dimensions of self and out may be 0.</li></ol></td>
     </tr>
   </tbody></table>
 
-> Note: The table above only lists the error codes explicitly returned during the input parameter validation phase of this interface. Although neither `self` nor `out` supports empty tensors, the input parameter validation phase has **no** dedicated empty-tensor branch, so an empty tensor does not return a specific error code at this phase; the constraint is enforced by downstream Tiling validation (returning `GRAPH_FAILED`), manifesting as an execution-time failure rather than an input-validation failure.
+> Note: The table above only lists the error codes explicitly returned during the input parameter validation phase of this interface. Neither `self` nor `out` supports empty tensors: during input parameter validation, `CheckShape` directly rejects the case where any of the N, C, H, and W dimensions of `self` or `out` is 0 or negative, returning `ACLNN_ERR_PARAM_INVALID` (161002); such inputs do not reach downstream Tiling.
 
 ## aclnnResize
 

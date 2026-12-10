@@ -154,7 +154,7 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
       <td>scalesH(double)</td>
       <td>Input</td>
       <td>Specifies the height-dimension multiplier of the spatial size, corresponding to `scalesH` in the formula.</td>
-      <td>-</td>
+      <td>It is recommended to use a finite non-negative value. When greater than 0, it takes effect and `outputSize[0]` is constrained by `floor(x_H * scalesH)`; when it is 0 (equivalent to not specified) or negative, it does not take effect and the scale is derived from `x` and `outputSize`. The interface does not validate non-finite values such as NaN or inf, and the result is not guaranteed when they are passed.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -164,7 +164,7 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
       <td>scalesW(double)</td>
       <td>Input</td>
       <td>Specifies the width-dimension multiplier of the spatial size, corresponding to `scalesW` in the formula.</td>
-      <td>-</td>
+      <td>It is recommended to use a finite non-negative value. When greater than 0, it takes effect and `outputSize[1]` is constrained by `floor(x_W * scalesW)`; when it is 0 (equivalent to not specified) or negative, it does not take effect and the scale is derived from `x` and `outputSize`. The interface does not validate non-finite values such as NaN or inf, and the result is not guaranteed when they are passed.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

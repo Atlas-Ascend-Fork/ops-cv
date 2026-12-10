@@ -156,7 +156,7 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
       <td>scalesH(double)</td>
       <td>输入</td>
       <td>指定空间大小的height维度乘数，对应公式中的`scalesH`。</td>
-      <td>-</td>
+      <td>建议取有限非负值。大于0时生效，此时`outputSize[0]`按`floor(x_H * scalesH)`约束；取0（等价于不指定）或负值时不生效，缩放比由`x`与`outputSize`推导。接口不对NaN、inf等非有限值做校验，传入时结果不作保证。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -166,7 +166,7 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
       <td>scalesW(double)</td>
       <td>输入</td>
       <td>指定空间大小的width维度乘数，对应公式中的`scalesW`。</td>
-      <td>-</td>
+      <td>建议取有限非负值。大于0时生效，此时`outputSize[1]`按`floor(x_W * scalesW)`约束；取0（等价于不指定）或负值时不生效，缩放比由`x`与`outputSize`推导。接口不对NaN、inf等非有限值做校验，传入时结果不作保证。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

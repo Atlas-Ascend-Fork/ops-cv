@@ -270,8 +270,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
       <td>The passed gradOut, outputSize, inputSize, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="11">161002</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
       <td>The data type of gradOut is not within the supported range.</td>
     </tr>
     <tr>
@@ -300,6 +300,12 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
     </tr>
     <tr>
       <td>The dimension sizes of the N/C axes of gradOut and out are not equal.</td>
+    </tr>
+    <tr>
+      <td>The data formats of gradOut and out are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>The size of each dimension of out is inconsistent with the corresponding dimension of inputSize.</td>
     </tr>
     <tr>
       <td>The data formats of gradOut and out are not within the supported range.</td>

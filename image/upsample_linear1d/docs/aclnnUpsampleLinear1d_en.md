@@ -115,7 +115,7 @@ aclnnStatus aclnnUpsampleLinear1d(
       <td>self(aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the input tensor for upsampling, corresponding to `self` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>When the data format is ND, it is processed in NCL format by default.</li></ul></td>
+      <td><ul><li>An empty tensor whose N axis is 0 is supported; in this case the first-phase API returns success and does not write the output. The C and L axes must not be 0; if either is 0, 161002 is returned.</li><li>When the data format is ND, it is processed in NCL format by default.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND, NCL</td>
       <td>3</td>
@@ -145,7 +145,7 @@ aclnnStatus aclnnUpsampleLinear1d(
       <td>scales(double)</td>
       <td>Input</td>
       <td>Indicates the L-dimension multiplier of output out, corresponding to `scales` in the formula.</td>
-      <td>-</td>
+      <td>Must be a finite value; otherwise the first-phase API returns 161002. When it is negative (for example, -1), scales is ignored and the output size is determined by outputSize only; when it is 0, `floor(self_L * 0)` conflicts with an outputSize greater than 0 and 161002 is returned; when it is a finite positive value, `outputSize = floor(self_L * scales)` must be satisfied.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -155,7 +155,7 @@ aclnnStatus aclnnUpsampleLinear1d(
       <td>out(aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the sampled output tensor.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The output dimension must be 3D. The data type and data format are the same as those of input parameter `self`.</li></ul></td>
+      <td><ul><li>An empty tensor whose N axis is 0 is supported; in this case the output is not written. The C and L axes must not be 0.</li><li>The output dimension must be 3D. The data type and data format are the same as those of input parameter `self`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND, NCL</td>
       <td>3</td>
@@ -279,7 +279,7 @@ aclnnStatus aclnnUpsampleLinear1d(
 ## Constraints
 
 - When the data format of input parameter `self` and output parameter `out` is neither ND nor NCL, other input data formats are processed as NCL by default.
-- Parameters self, outputSize, and scales must satisfy the following constraints:
+- When `scales` is a finite positive value, parameters self, outputSize, and scales must satisfy the following constraints (when `scales` is negative, it is ignored and this equality is not validated):
 
   $$
   outputSize = floor(self\_L * scales)

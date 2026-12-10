@@ -22,8 +22,8 @@ namespace ge {
 *@brief Backwards calculation of ResizeLinear.
 
 *@par Inputs:
-*@li grads: A 3D tensor, represents the gradient of output of ResizeLinear. Format must be NCL.
-     Dtype must be float32, float16 or bfloat16.
+*@li grads: A 3D tensor, represents the gradient of output of ResizeLinear. Format must be ND, interpreted as NCL
+     (logical shape [N, C, L]). Dtype must be float32, float16 or bfloat16.
 *@li original_image: A 3D tensor, represents the resized image of ResizeLinear. Format and dtype must be the same as
 grads. The N, C dimension must be the same as grads.
 

@@ -134,7 +134,7 @@ English | [简体中文](./README.md)
   - The N and C axes of `y` are the same as those of `x`; the H and W axes of `y` are the same as `output_size`.
   - The C, H, and W axes of `x` must all be greater than 0.
 - Format constraint: The data formats of `x` and `y` must be the same (both `ND` or both `NCHW`); otherwise, the operator fails validation.
-- Empty tensor: When invoked through the aclnn API, an empty tensor whose N axis is 0 is supported. In this case, the first-phase API returns success and no computation is performed. If any of the C, H, or W axes of `x` is 0, 161002 is returned.
+- Empty tensor: When invoked through the aclnn API, an empty tensor whose N axis is 0 is supported. In this case, the first-phase API returns success and no computation is performed. If any of the C, H, or W axes of `x` is 0, 161002 is returned. When the Kernel is invoked directly (arch35 tiling), any input or output with zero elements (including N=0) is rejected and graph execution fails; this differs from the aclnn API, which returns success and exits early when N=0.
 - The following upper bounds must be guaranteed by the caller. The operator does not validate them, and the behavior is undefined when they are exceeded:
   - The value of each dimension of `x` and `y` is less than or equal to 2^20.
   - N \* C \* x_H < 2^31.

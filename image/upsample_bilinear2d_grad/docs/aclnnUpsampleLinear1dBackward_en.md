@@ -174,7 +174,7 @@ aclnnStatus aclnnUpsampleLinear1dBackward(
       <td>Indicates the output tensor of backward computation, corresponding to `gradInput` in the formula.</td>
       <td><ul><li>Empty tensors are not supported.</li><li>The output dimension must be 3D. The data type and data format are the same as those of input `gradOut`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>NCL</td>
+      <td>ND, NCL</td>
       <td>3</td>
       <td>√</td>
     </tr>

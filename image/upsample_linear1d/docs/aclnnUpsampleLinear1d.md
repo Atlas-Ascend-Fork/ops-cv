@@ -116,7 +116,7 @@ aclnnStatus aclnnUpsampleLinear1d(
       <td>self(aclTensor*)</td>
       <td>输入</td>
       <td>表示进行上采样的输入张量，对应公式中的`self`。</td>
-      <td><ul><li>不支持空Tensor。</li>
+      <td><ul><li>支持N轴为0的空Tensor，此时第一段接口返回成功且不写输出；C轴、L轴不支持为0，任一为0时返回161002。</li>
       <li>当数据格式为ND时，默认按照NCL格式处理。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NCL</td>
@@ -148,7 +148,7 @@ aclnnStatus aclnnUpsampleLinear1d(
       <td>scale(double)</td>
       <td>输入</td>
       <td>表示输出out的L维度乘数，对应公式中的`scale`。</td>
-      <td>-</td>
+      <td>必须为有限值，否则第一段接口返回161002。取负值（如-1）时忽略scale，输出尺寸仅由outputSize决定；取0时因`floor(self_L * 0)`与大于0的outputSize冲突而返回161002；取有限正值时须满足`outputSize = floor(self_L * scale)`。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -158,7 +158,7 @@ aclnnStatus aclnnUpsampleLinear1d(
       <td>out(aclTensor*)</td>
       <td>输出</td>
       <td>表示采样后的输出张量。</td>
-      <td><ul><li>不支持空Tensor。</li><li>输出维度必须是3维。数据类型、数据格式与入参`self`保持一致。</li></ul></td>
+      <td><ul><li>支持N轴为0的空Tensor，此时不写输出；C轴、L轴不支持为0。</li><li>输出维度必须是3维。数据类型、数据格式与入参`self`保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NCL</td>
       <td>3</td>
@@ -285,7 +285,7 @@ aclnnStatus aclnnUpsampleLinear1d(
 - 当`scale`取值为0时，接口返回错误；`scale`为0时视为已指定`scale`，需满足`outputSize = floor(self_L * scale)`，该约束无法满足。如需省略`scale`，请传入负值（如-1），由接口根据`outputSize`推导缩放系数。
 - 当`self`与`out`的N维度为0时，接口返回成功且不写输出；C维度或L维度为0不支持。
 - 当`outputSize[0]`等于`self`的L维度大小时，输出为输入的恒等拷贝（此时传入的`scale`不参与计算）。
-- 参数self、outputSize、scale需要满足如下约束：
+- 当`scale`取有限正值时，参数self、outputSize、scale需满足如下约束：
 
   $$
   outputSize = floor(self\_L * scale)

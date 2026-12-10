@@ -192,11 +192,11 @@ aclnnStatus aclnnResize(
       <td>scales的长度不等于4。</td>
     </tr>
     <tr>
-      <td>shape不满足要求：<ol><li>self和out的shape必须为4维。</li><li>self和out的N维和C维必须相同。</li><li>out在H维的size必须等于self的H维size乘以scales对应H维的值。</li><li>out在W维的size必须等于self的W维size乘以scales对应W维的值。</li></ol></td>
+      <td>shape不满足要求：<ol><li>self和out的shape必须为4维。</li><li>self和out的N维和C维必须相同。</li><li>out在H维的size必须等于self的H维size乘以scales对应H维的值。</li><li>out在W维的size必须等于self的W维size乘以scales对应W维的值。</li><li>self和out的N、C、H、W任一维度必须大于0。</li></ol></td>
     </tr>
   </tbody></table>
 
-> 说明：上表只列出本接口入参校验阶段显式返回的错误码。`self`与`out`虽然都不支持空Tensor，但入参校验阶段**没有**专门的空Tensor判断分支，因此空Tensor不会在此阶段返回特定错误码；该约束由下游Tiling校验拒绝（返回`GRAPH_FAILED`），表现为执行期失败而非入参校验失败。
+> 说明：上表只列出本接口入参校验阶段显式返回的错误码。`self`与`out`均不支持空Tensor，入参校验阶段在`CheckShape`中对`self`与`out`的N、C、H、W任一维度为0或负值直接拒绝，返回`ACLNN_ERR_PARAM_INVALID`（161002），不会进入下游Tiling。
 
 ## aclnnResize
 
