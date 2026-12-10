@@ -216,6 +216,12 @@ inline float UpsampleBicubic2dAAGradTiling::compute_scale_value(int64_t in_size,
 
 ge::graphStatus UpsampleBicubic2dAAGradTiling::RunBigKernelTiling()
 {
+    const gert::RuntimeAttrs* attrs = tilingContext->GetAttrs();
+    if (attrs == nullptr) {
+        ReportBicubicGradTilingError("UpsampleBicubic2dAAGrad", "attribute container is missing in the tiling context");
+        return ge::GRAPH_FAILED;
+    }
+
     bool regBase = Ops::Cv::OpTiling::IsRegbaseSocVersion(tilingContext);
     if (regBase) {
         OP_LOGI(tilingContext->GetNodeName(), "enter Tiling4UpsampleBicubic2dAAGradRegbase");
@@ -224,12 +230,6 @@ ge::graphStatus UpsampleBicubic2dAAGradTiling::RunBigKernelTiling()
     auto srcTensor = tilingContext->GetInputTensor(0);
     if (srcTensor == nullptr) {
         ReportBicubicGradMissingArgument(tilingContext->GetNodeName(), "gradOutput", "input tensor is missing");
-        return ge::GRAPH_FAILED;
-    }
-
-    const gert::RuntimeAttrs* attrs = tilingContext->GetAttrs();
-    if (attrs == nullptr) {
-        ReportBicubicGradTilingError(tilingContext->GetNodeName(), "attribute container is missing");
         return ge::GRAPH_FAILED;
     }
 

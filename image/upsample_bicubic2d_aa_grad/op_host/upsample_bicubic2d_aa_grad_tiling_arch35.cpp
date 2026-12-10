@@ -274,9 +274,10 @@ ge::graphStatus UpsampleBicubic2dAAGradRegbaseTiling::CheckInputShapeAndAttr()
                     "N and C dimensions must match"),
                 return ge::GRAPH_FAILED);
     auto* attrs = context_->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr,
-                ReportBicubicGradTilingError(context_->GetNodeName(), "attribute container is missing"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        attrs == nullptr,
+        ReportBicubicGradTilingError(context_->GetNodeName(), "attribute container is missing in the tiling context"),
+        return ge::GRAPH_FAILED);
     auto outputSize = attrs->GetAttrPointer<gert::ContinuousVector>(CONST_0);
     OP_CHECK_IF(
         outputSize == nullptr,
@@ -403,8 +404,8 @@ ge::graphStatus UpsampleBicubic2dAAGradRegbaseTiling::Init()
     uint64_t ubMemSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubMemSize);
     OP_CHECK_IF(ubMemSize <= 0UL,
-                ReportBicubicGradTilingError(context_->GetNodeName(),
-                                             "platform UB size must be positive, got " + std::to_string(ubMemSize)),
+                ReportBicubicGradTilingError(context_->GetNodeName(), "platform UB size must be positive, got " +
+                                                                          std::to_string(ubMemSize) + " bytes"),
                 return ge::GRAPH_FAILED);
     OP_LOGI(context_, "coreNum is %ld, ubMemSize is %lu", coreNum, ubMemSize);
     baseTiling_.ubSize = static_cast<int32_t>(ubMemSize);

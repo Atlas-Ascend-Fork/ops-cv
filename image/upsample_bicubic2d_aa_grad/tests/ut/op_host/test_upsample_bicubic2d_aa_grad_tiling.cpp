@@ -14,6 +14,8 @@
 #include "../../../op_host/upsample_bicubic2d_aa_grad_tiling.h"
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
+#include "base/registry/op_impl_space_registry_v2.h"
+#include "platform/platform_infos_def.h"
 
 using namespace std;
 
@@ -45,6 +47,60 @@ TEST_P(BicubicAAGradErrors, parameter_diagnostic)
 }
 
 INSTANTIATE_TEST_SUITE_P(NegativeParameters, BicubicAAGradErrors, testing::Range(0, 8));
+
+TEST(BicubicAAGradPlatformErrors, missing_attribute_container)
+{
+    gert::StorageShape shape = {{1, 1, 8, 8}, {1, 1, 8, 8}};
+    gert::Tensor input(shape, gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                       gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor output(shape, gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                        gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto tilingData = gert::TilingData::CreateCap(8192);
+    auto workspace = gert::ContinuousVector::Create<size_t>(4096);
+    int32_t compileInfo = 48;
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("UpsampleBicubic2dAAGrad")
+                      .NodeIoNum(1, 1)
+                      .CompileInfo(&compileInfo)
+                      .InputTensors({&input})
+                      .OutputTensors({&output})
+                      .PlatformInfo(&platformInfo)
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+    ASSERT_NE(registry, nullptr);
+    auto impl = registry->GetOpImpl("UpsampleBicubic2dAAGrad");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    auto* runContext = reinterpret_cast<KernelRunContext*>(context);
+    const auto* originalNodeInfo = runContext->compute_node_info;
+    runContext->compute_node_info = nullptr;
+    EXPECT_EQ(context->GetAttrs(), nullptr);
+    EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+    runContext->compute_node_info = originalNodeInfo;
+}
+
+TEST(BicubicAAGradPlatformErrors, zero_ub_size)
+{
+    struct CompileInfo {
+        int32_t coreNum;
+    } compileInfo = {48};
+    gert::TilingContextPara para(
+        "UpsampleBicubic2dAAGrad", {{{{1, 1, 8, 8}, {1, 1, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{1, 1, 4, 4}, {1, 1, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("output_size", Ops::Cv::AnyValue::CreateFrom<vector<int64_t>>({8, 8})),
+         gert::TilingContextPara::OpAttr("input_size", Ops::Cv::AnyValue::CreateFrom<vector<int64_t>>({1, 1, 4, 4})),
+         gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales_h", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("scales_w", Ops::Cv::AnyValue::CreateFrom<float>(0.0))},
+        &compileInfo, "Ascend950", 48, 0, 8192);
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
 
 class UpsampleBicubic2dAAGradTiling : public testing::Test {
 protected:
