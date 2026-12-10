@@ -67,7 +67,7 @@ static ge::graphStatus InferShapeDeformableRoiPool(gert::InferShapeContext* cont
     const gert::Shape* roisShape = context->GetInputShape(IDX_ROIS);
     OP_CHECK_NULL_WITH_CONTEXT(context, roisShape);
     const gert::Shape* offsetShape = context->GetOptionalInputShape(IDX_OFFSET);
-    OP_LOGI(context->GetNodeName(), "[DRP_INFERSHAPE2_TRACE] ENTER x=%s, rois=%s, offset=%s",
+    OP_LOGD(context->GetNodeName(), "[DRP_INFERSHAPE2_TRACE] ENTER x=%s, rois=%s, offset=%s",
             ShapeToTraceString(xShape).c_str(), ShapeToTraceString(roisShape).c_str(),
             ShapeToTraceString(offsetShape).c_str());
 
@@ -121,7 +121,10 @@ static ge::graphStatus InferShapeDeformableRoiPool(gert::InferShapeContext* cont
             (channels != ge::UNKNOWN_DIM && (channels < 0 || channels > MAX_INT32_VALUE)) ||
             (height != ge::UNKNOWN_DIM && (height < 0 || height > MAX_INT32_VALUE)) ||
             (width != ge::UNKNOWN_DIM && (width < 0 || width > MAX_INT32_VALUE))) {
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", "N, C, H, W",
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x",
+                                                  (std::to_string(batch) + ", " + std::to_string(channels) + ", " +
+                                                   std::to_string(height) + ", " + std::to_string(width))
+                                                      .c_str(),
                                                   "N/C/H/W must be in [0, INT32_MAX]");
             return GRAPH_FAILED;
         }
@@ -173,8 +176,14 @@ static ge::graphStatus InferShapeDeformableRoiPool(gert::InferShapeContext* cont
                                    (offsetPooledH != ge::UNKNOWN_DIM && offsetPooledH != outputSizeData[0]) ||
                                    (offsetPooledW != ge::UNKNOWN_DIM && offsetPooledW != outputSizeData[1]);
         if (shapeMismatch) {
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "offset", "num_rois, 2, pooled_h, pooled_w",
-                                                  "offset shape must be [num_rois, 2, output_size[0], output_size[1]]");
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                context->GetNodeName(), "offset",
+                (std::to_string(offsetNumRois) + ", " + std::to_string(offsetChannels) + ", " +
+                 std::to_string(offsetPooledH) + ", " + std::to_string(offsetPooledW))
+                    .c_str(),
+                ("offset shape must be [num_rois, 2, output_size[0], output_size[1]] = [" + std::to_string(numRois) +
+                 ", 2, " + std::to_string(outputSizeData[0]) + ", " + std::to_string(outputSizeData[1]) + "]")
+                    .c_str());
             return GRAPH_FAILED;
         }
     }
@@ -187,7 +196,7 @@ static ge::graphStatus InferShapeDeformableRoiPool(gert::InferShapeContext* cont
     yShape->SetDim(2, outputSizeData[0]);
     yShape->SetDim(3, outputSizeData[1]);
 
-    OP_LOGI(context->GetNodeName(), "[DRP_INFERSHAPE2_TRACE] EXIT y=%s", ShapeToTraceString(yShape).c_str());
+    OP_LOGD(context->GetNodeName(), "[DRP_INFERSHAPE2_TRACE] EXIT y=%s", ShapeToTraceString(yShape).c_str());
     OP_LOGD(context->GetNodeName(), "End to do InferShapeDeformableRoiPool");
     return GRAPH_SUCCESS;
 }

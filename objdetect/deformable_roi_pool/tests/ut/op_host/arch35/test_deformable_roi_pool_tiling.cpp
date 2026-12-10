@@ -255,3 +255,47 @@ TEST_F(DeformableRoiPoolTiling, accepts_empty_batch_with_nonempty_rois)
     TilingInfo tilingInfo;
     EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
 }
+
+TEST_F(DeformableRoiPoolTiling, rejects_x_element_count_over_limit)
+{
+    struct DeformableRoiPoolCompileInfo {
+    } compileInfo;
+    std::vector<gert::TilingContextPara::OpAttr> attrs;
+    attrs.emplace_back("spatial_scale", Ops::Cv::AnyValue::CreateFrom(1.0f));
+    attrs.emplace_back("output_size", Ops::Cv::AnyValue::CreateFrom(std::vector<int64_t>{7, 7}));
+    attrs.emplace_back("sampling_ratio", Ops::Cv::AnyValue::CreateFrom(static_cast<int64_t>(0)));
+    attrs.emplace_back("gamma", Ops::Cv::AnyValue::CreateFrom(0.1f));
+    gert::TilingContextPara tilingContextPara(
+        "DeformableRoiPool",
+        {
+            {{{1, 2048, 512, 512}, {1, 2048, 512, 512}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+            {{{4, 5}, {4, 5}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {
+            {{{4, 2048, 7, 7}, {4, 2048, 7, 7}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        attrs, &compileInfo, "Ascend950", 4, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(DeformableRoiPoolTiling, rejects_y_element_count_over_limit)
+{
+    struct DeformableRoiPoolCompileInfo {
+    } compileInfo;
+    std::vector<gert::TilingContextPara::OpAttr> attrs;
+    attrs.emplace_back("spatial_scale", Ops::Cv::AnyValue::CreateFrom(1.0f));
+    attrs.emplace_back("output_size", Ops::Cv::AnyValue::CreateFrom(std::vector<int64_t>{2, 1}));
+    attrs.emplace_back("sampling_ratio", Ops::Cv::AnyValue::CreateFrom(static_cast<int64_t>(0)));
+    attrs.emplace_back("gamma", Ops::Cv::AnyValue::CreateFrom(0.1f));
+    gert::TilingContextPara tilingContextPara(
+        "DeformableRoiPool",
+        {
+            {{{1, 1024, 64, 64}, {1, 1024, 64, 64}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+            {{{100000, 5}, {100000, 5}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {
+            {{{100000, 1024, 2, 1}, {100000, 1024, 2, 1}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        attrs, &compileInfo, "Ascend950", 4, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}

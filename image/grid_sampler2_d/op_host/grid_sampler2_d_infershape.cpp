@@ -95,8 +95,10 @@ static ge::graphStatus InferShapeGridSampler2D(gert::InferShapeContext* context)
     const int64_t inputWidth = xShape->GetDim(W_DIM_INDEX);
     OP_CHECK_IF(
         (inputHeight != ge::UNKNOWN_DIM && inputHeight <= 0) || (inputWidth != ge::UNKNOWN_DIM && inputWidth <= 0),
-        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "input", std::to_string(inputWidth).c_str(),
-                                  std::to_string(inputHeight).c_str()),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "input",
+            ("H=" + std::to_string(inputHeight) + ", W=" + std::to_string(inputWidth)).c_str(),
+            "input H/W must be positive or unknown"),
         return ge::GRAPH_FAILED);
 
     const int64_t gridHeight = gridShape->GetDim(GRID_H_DIM_INDEX);

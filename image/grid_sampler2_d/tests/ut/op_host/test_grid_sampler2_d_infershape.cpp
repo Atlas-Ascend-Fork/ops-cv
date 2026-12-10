@@ -180,3 +180,31 @@ TEST_F(GridSampler2DInfershape, grid_sampler2_d_infershape_negative_x_channel_re
                                                       });
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
 }
+
+// Concrete zero input height (H) on x is rejected by the H/W check.
+TEST_F(GridSampler2DInfershape, grid_sampler2_d_infershape_zero_x_height_rejected)
+{
+    gert::InfershapeContextPara infershapeContextPara("GridSampler2D",
+                                                      {
+                                                          {{{1, 2, 0, 8}, {1, 2, 0, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                          {{{1, 5, 6, 2}, {1, 5, 6, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      },
+                                                      {
+                                                          {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      });
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
+
+// Concrete negative input width (W) on x is rejected by the H/W check.
+TEST_F(GridSampler2DInfershape, grid_sampler2_d_infershape_negative_x_width_rejected)
+{
+    gert::InfershapeContextPara infershapeContextPara("GridSampler2D",
+                                                      {
+                                                          {{{1, 2, 8, -3}, {1, 2, 8, -3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                          {{{1, 5, 6, 2}, {1, 5, 6, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      },
+                                                      {
+                                                          {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                      });
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}
