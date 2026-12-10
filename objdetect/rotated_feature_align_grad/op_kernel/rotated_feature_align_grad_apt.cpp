@@ -17,7 +17,7 @@
  * TilingKey encodes POINTS mode (POINTS_1/POINTS_5), dtype via DTYPE_DY macro.
  */
 
-#include "rotated_feature_align_grad_simt.h"
+#include "arch35/rotated_feature_align_grad_simt.h"
 
 template <uint32_t schMode>
 __global__ __aicore__ void rotated_feature_align_grad(GM_ADDR dy, GM_ADDR bboxes, GM_ADDR dx, GM_ADDR workspace,
