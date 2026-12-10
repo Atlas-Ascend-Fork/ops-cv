@@ -83,8 +83,7 @@ static bool CheckDtypeEqual(const aclTensor* self, const aclTensor* out)
 static bool CheckShape(const aclTensor* self, const aclIntArray* outputSize, const aclTensor* out)
 {
     uint64_t size = outputSize->Size();
-    OP_CHECK(size == ONE,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected output size equals to %lu, but got size %zu.", ONE, size),
+    OP_CHECK(size == ONE, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected output size is %lu, but got size %zu.", ONE, size),
              return false);
     if (self->GetViewShape().GetDimNum() != THREEDIMS) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected input size to be %zu, but got %zu.", THREEDIMS,

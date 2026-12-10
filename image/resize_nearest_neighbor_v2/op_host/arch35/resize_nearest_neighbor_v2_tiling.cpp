@@ -37,12 +37,16 @@ static ge::graphStatus TilingPrepare4ResizeNearestNeighborV2(gert::TilingParseCo
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->core_num = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->core_num <= 0), OP_LOGE(context->GetNodeName(), "core num invalid."),
+    OP_CHECK_IF((compileInfo->core_num <= 0),
+                OP_LOGE(context->GetNodeName(), "The core num %d obtained from the platform is invalid, expected > 0.",
+                        compileInfo->core_num),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo->ubSize <= 0), OP_LOGE(context->GetNodeName(), "ub size invalid."),
+    OP_CHECK_IF((compileInfo->ubSize <= 0),
+                OP_LOGE(context->GetNodeName(), "The ub size %d obtained from the platform is invalid, expected > 0.",
+                        compileInfo->ubSize),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
