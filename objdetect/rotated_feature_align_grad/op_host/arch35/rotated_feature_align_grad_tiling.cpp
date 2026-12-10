@@ -19,8 +19,8 @@
 #include "tiling/platform/platform_ascendc.h"
 #include "op_host/tiling_util.h"
 #include "op_host/tiling_templates_registry.h"
-#include "objdetect/rotated_feature_align_grad/op_kernel/rotated_feature_align_grad_tiling_data.h"
-#include "objdetect/rotated_feature_align_grad/op_kernel/rotated_feature_align_grad_tiling_key.h"
+#include "../../op_kernel/arch35/rotated_feature_align_grad_tiling_data.h"
+#include "../../op_kernel/arch35/rotated_feature_align_grad_tiling_key.h"
 #include <cstring>
 #include <algorithm>
 #include <cmath>

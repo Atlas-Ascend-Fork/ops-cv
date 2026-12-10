@@ -18,6 +18,8 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/shape_util.h"
+#include "platform/platform_info.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include <string>
 
 using namespace ge;
@@ -35,8 +37,38 @@ static constexpr int64_t BBOXES_LAST_DIM = 5;
 // dy/bboxes 需保持一致的 N/H/W 三个对齐维
 static constexpr size_t ALIGNED_DIM_NUM = 3;
 
+// 非 950 架构沿用 canndev built-in 的 elewise 推导：输出 shape 直接取 dy shape，不做 950 的额外校验。
+// 平台信息不可用时按 950 处理，保持现有默认行为。
+static bool Is950Arch()
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    if (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) !=
+        ge::GRAPH_SUCCESS) {
+        return true;
+    }
+    return platformInfo.soc_info.arch_type == static_cast<int32_t>(Ops::Base::DAV_3510);
+}
+
+static ge::graphStatus InferShapeRotatedFeatureAlignGradLegacy(gert::InferShapeContext* context)
+{
+    const gert::Shape* dyShape = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, dyShape);
+    gert::Shape* dxShape = context->GetOutputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, dxShape);
+    if (Ops::Base::IsUnknownRank(*dyShape)) {
+        Ops::Base::SetUnknownRank(*dxShape);
+        return ge::GRAPH_SUCCESS;
+    }
+    *dxShape = *dyShape;
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus InferShapeRotatedFeatureAlignGrad(gert::InferShapeContext* context)
 {
+    if (!Is950Arch()) {
+        return InferShapeRotatedFeatureAlignGradLegacy(context);
+    }
     const gert::Shape* dyShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, dyShape);
     const gert::Shape* bboxesShape = context->GetInputShape(1);

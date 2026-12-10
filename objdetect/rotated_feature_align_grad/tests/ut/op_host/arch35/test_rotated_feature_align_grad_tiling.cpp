@@ -21,7 +21,7 @@
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
 #include "platform/platform_infos_def.h"
-#include "objdetect/rotated_feature_align_grad/op_kernel/rotated_feature_align_grad_tiling_data.h"
+#include "../../../../op_kernel/arch35/rotated_feature_align_grad_tiling_data.h"
 
 using namespace ge;
 using namespace std;
