@@ -207,6 +207,7 @@ image@ops-cv:
         - ops/ops-cv/image/resize_upsample_trilinear/
         - ops/ops-cv/image/resize/
         - ops/ops-cv/image/resize_d/
+        - ops/ops-cv/image/resize_trilinear/
         - ops/ops-cv/image/keep_ratio_resize_bilinear/
         - ops/ops-cv/image/upsample_bicubic2d/
         - ops/ops-cv/image/upsample_bicubic2d_aa/

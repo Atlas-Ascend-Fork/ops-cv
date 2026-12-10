@@ -378,6 +378,16 @@
   </tr>
     <tr>
     <td>image</td>
+    <td><a href="../../image/resize_trilinear/README.md">resize_trilinear</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>使用三线性插值将输入5-D Tensor调整到指定的新深度、新高度和新宽度。</td>
+  </tr>
+    <tr>
+    <td>image</td>
     <td><a href="../../image/resize_upsample_trilinear/README.md">resize_upsample_trilinear</a></td>
     <td>&check;</td>
     <td>&check;</td>
