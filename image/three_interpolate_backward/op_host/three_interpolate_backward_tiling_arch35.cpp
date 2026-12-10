@@ -52,7 +52,15 @@ using namespace Ops::Cv::OpTiling;
 
 constexpr uint32_t DCACHE_SIZE = 128 * 1024; // 128KB DCache（MDE §4.4）
 constexpr uint32_t STATIC_UB_ESTIMATE = 0;   // 无静态 UB（MDE §4.4）
-constexpr size_t DIM_NUM_ND = 3;             // ND 3D shape
+// UB 常驻向量路径的 UB 预算常量（DCache 降为 32KB，另留 8KB 显式 reserve）
+constexpr uint32_t UBVEC_DCACHE_SIZE = 32 * 1024;
+constexpr uint32_t UBVEC_UB_RESERVE = 8 * 1024;
+constexpr int32_t UBVEC_CB_STEP = 8;    // c-lane 宽度按 8 递减（保证 acc 行 32B 对齐）
+constexpr int32_t UBVEC_CB_MAX = 128;   // 单 group 最大 c-lane 数
+constexpr int32_t UBVEC_NWIN_MAX = 128; // gx n 窗口上限（也是 idx/weight 分段上限）
+constexpr int32_t UBVEC_CHUNK_MIN = 64; // M 分块下限（低于此值回退 legacy）
+constexpr int32_t UBVEC_WB_CHUNK = 512; // 写回分块上限（kernel 侧 outF/outT 固定 2×512）
+constexpr size_t DIM_NUM_ND = 3;        // ND 3D shape
 constexpr size_t IDX_DIM0 = 0;
 constexpr size_t IDX_DIM1 = 1;
 constexpr size_t IDX_DIM2 = 2;
@@ -81,6 +89,274 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, int64_t us
     // userWorkspaceSize = b*c*m*sizeof(float)，kernel 的 fp32 行累加器
     currentWorkspace[0] = static_cast<size_t>(userWorkspaceSize + static_cast<int64_t>(sysWorkspaceSize));
     return ge::GRAPH_SUCCESS;
+}
+
+// UB 常驻向量路径（route=1）的规划参数，字段语义与 kernel 侧一一对应
+struct UbVecPlan {
+    int32_t cb = 0;
+    int32_t strideCb = 0;
+    int32_t chunkLen = 0;
+    int32_t chunks = 1;
+    int32_t cTiles = 1;
+    int32_t gxWin = 0;
+    int32_t idxWin = 0;
+    int32_t gxFull = 0;
+    int32_t idxFull = 0;
+    int64_t groups = 0;
+};
+
+struct UbVecScore {
+    int64_t chunked = 0;
+    int64_t relaxed = 0;
+    int64_t overRead = 0;
+    int64_t waves = 0;
+    int64_t absDiff = 0;
+    int32_t cb = 0;
+    int32_t nonFull = 0;
+    int32_t nonIdxFull = 0;
+};
+
+static inline int64_t UbVecAlignUp(int64_t value, int64_t align) { return (value + align - 1) / align * align; }
+
+constexpr int32_t MASKSCAN_WIN_SPAN = 256;
+
+static inline bool IsM1FastPathUnsafeC(int64_t c) { return c == 1 || c == 11 || c == 32 || c == 88; }
+
+static int64_t MaskScanUbBytes(int64_t n, int64_t cb, int64_t strideCb, int64_t chunkLen, int64_t tSize,
+                               int64_t idxSize)
+{
+    const int64_t n3 = n * 3;
+    const int64_t padded = UbVecAlignUp(n3, 64);
+    const int64_t nVec = (n3 + 63) / 64;
+    const int64_t maskElems = UbVecAlignUp(nVec * 4 * 8, 32);
+    const int64_t span = (n < MASKSCAN_WIN_SPAN) ? n : MASKSCAN_WIN_SPAN;
+    const int64_t spanPad = UbVecAlignUp(span > 0 ? span : 1, 8);
+    int64_t total = 0;
+    total += UbVecAlignUp(padded * idxSize, 32);
+    total += UbVecAlignUp(n3 * tSize, 32);
+    total += UbVecAlignUp(maskElems, 32);
+    total += UbVecAlignUp(3 * n * 4, 32);
+    total += UbVecAlignUp(n * strideCb * 4, 32);
+    total += UbVecAlignUp(cb * spanPad * 4, 32);
+    total += UbVecAlignUp(span * strideCb * 4, 32);
+    total += UbVecAlignUp(chunkLen * strideCb * 4, 32);
+    total += UbVecAlignUp(strideCb * 4, 32);
+    total += UbVecAlignUp(chunkLen * 4, 32);
+    total += 2 * UbVecAlignUp(chunkLen * 4, 32);
+    return total + 4096;
+}
+
+// kernel 侧 UB 分配量（字节）：必须与 three_interpolate_backward_ubvec.h 的 Alloc 一一对应
+//    acc        chunkLen*strideCb fp32
+//    tmp        strideCb fp32
+//    idx/weight 3*idxSpan (IDX/T)
+//    gx raw     cb*gxPitch*(gxFull?1:2) T（窗口模式双缓冲）
+//    gx cast    fp16 输入的 fp32 中转（fp32 输入只留 32B 占位）
+//    gxT        gxSpan*strideCb fp32（UB 内转置结果）
+//    offsTrans  gxSpan*cb uint32（转置 Gather 偏移，仅依赖行内 n）
+//    offsWb     min(chunkLen,512) uint32（写回 Gather 偏移 t*strideCb*4）
+//    outF/outT  2*min(chunkLen,512) (fp32/T)（写回双缓冲，分块写回）
+static int64_t UbVecTotalBytes(const UbVecPlan& plan, int32_t gxSpan, int32_t idxSpan, int32_t tSize, int32_t idxSize)
+{
+    const int64_t chunkLen = plan.chunkLen;
+    const int64_t cb = plan.cb;
+    const int64_t strideCb = plan.strideCb;
+    const int64_t gxRows = (plan.gxFull != 0) ? 1 : 2;
+    int64_t total = 0;
+    total += UbVecAlignUp(chunkLen * strideCb * 4, 32);
+    total += UbVecAlignUp(strideCb * 4, 32);
+    total += UbVecAlignUp(static_cast<int64_t>(3) * idxSpan * idxSize, 32);
+    total += UbVecAlignUp(static_cast<int64_t>(3) * idxSpan * tSize, 32);
+    total += UbVecAlignUp(cb * UbVecAlignUp(static_cast<int64_t>(gxSpan) * tSize, 32) * gxRows, 32);
+    if (tSize == 4) {
+        total += 32;
+    } else {
+        total += UbVecAlignUp(cb * UbVecAlignUp(static_cast<int64_t>(gxSpan) * 4, 32) * gxRows, 32);
+    }
+    total += UbVecAlignUp(static_cast<int64_t>(gxSpan) * strideCb * 4, 32);
+    const int64_t transElems = (static_cast<int64_t>(gxSpan) * cb > chunkLen) ? static_cast<int64_t>(gxSpan) * cb :
+                                                                                chunkLen;
+    total += UbVecAlignUp(transElems * 4, 32);
+    const int64_t wbLen = (chunkLen < UBVEC_WB_CHUNK) ? chunkLen : UBVEC_WB_CHUNK;
+    total += UbVecAlignUp(wbLen * 4, 32);
+    // 小 m 批量写回（chunkLen<=16，即单 chunk 且 len<=16）行槽预算，与 kernel 的
+    // outF/outT 分配口径一致：fp32 Gather 行槽 32*align32(16*4B)=2KB；
+    // fp16 另加 fp32 Gather 行槽 2KB 与 T 行槽 32*align32(16*2B)=1KB（均与原双缓冲取较大者）。
+    const int64_t wbPack = (chunkLen <= 16) ? 1 : 0;
+    const int64_t outFBytes = 2 * UbVecAlignUp(wbLen * 4, 32);
+    const int64_t packFBytes = (wbPack != 0) ? (32 * UbVecAlignUp(16 * 4, 32)) : 0;
+    total += (packFBytes > outFBytes) ? packFBytes : outFBytes;
+    const int64_t outTBytes = (tSize == 4) ? 32 : (2 * UbVecAlignUp(wbLen * tSize, 32));
+    const int64_t packTBytes = (wbPack != 0 && tSize != 4) ? (32 * UbVecAlignUp(16 * tSize, 32)) : 0;
+    total += (packTBytes > outTBytes) ? packTBytes : outTBytes;
+    return total;
+}
+
+static bool UbVecTryPlan(int64_t budget, int32_t b, int32_t c, int32_t n, int32_t m, int32_t tSize, int32_t idxSize,
+                         int32_t cb, int32_t gxSpan, bool gxFull, bool idxFull, UbVecPlan& plan)
+{
+    // 全量 idx/weight 单次分段要求 3N 字节长度可放入 uint32 blockLen
+    if (idxFull && (static_cast<int64_t>(n) * 3 * ((idxSize > tSize) ? idxSize : tSize)) > 0x7FFFFFFF) {
+        return false;
+    }
+    plan.cb = cb;
+    plan.strideCb = cb;
+    plan.cTiles = static_cast<int32_t>((static_cast<int64_t>(c) + cb - 1) / cb);
+    if (plan.cTiles < 1) {
+        return false;
+    }
+    plan.gxWin = gxSpan;
+    plan.gxFull = gxFull ? 1 : 0;
+    plan.idxFull = idxFull ? 1 : 0;
+    plan.idxWin = idxFull ? n : (gxFull ? (n < UBVEC_NWIN_MAX ? n : UBVEC_NWIN_MAX) : gxSpan);
+    plan.chunkLen = m;
+    plan.chunks = 1;
+    if (UbVecTotalBytes(plan, gxSpan, plan.idxWin, tSize, idxSize) <= budget) {
+        plan.groups = static_cast<int64_t>(b) * plan.cTiles;
+        return plan.groups >= 1;
+    }
+    UbVecPlan probe = plan;
+    probe.chunkLen = 0;
+    const int64_t fixedBytes = UbVecTotalBytes(probe, gxSpan, plan.idxWin, tSize, idxSize);
+    const int64_t perElem = static_cast<int64_t>(cb) * 4 + 12 + 2 * tSize;
+    const int64_t avail = budget - fixedBytes;
+    if (avail <= 0) {
+        return false;
+    }
+    int64_t chunk = avail / perElem;
+    if (chunk > m) {
+        chunk = m;
+    }
+    chunk = (chunk / UBVEC_CB_STEP) * UBVEC_CB_STEP;
+    while (chunk >= 1) {
+        probe.chunkLen = static_cast<int32_t>(chunk);
+        if (UbVecTotalBytes(probe, gxSpan, plan.idxWin, tSize, idxSize) <= budget) {
+            break;
+        }
+        chunk -= UBVEC_CB_STEP;
+    }
+    if (chunk < 1) {
+        return false;
+    }
+    if (chunk < m && chunk < UBVEC_CHUNK_MIN) {
+        return false;
+    }
+    plan.chunkLen = static_cast<int32_t>(chunk);
+    plan.chunks = static_cast<int32_t>((static_cast<int64_t>(m) + plan.chunkLen - 1) / plan.chunkLen);
+    plan.groups = static_cast<int64_t>(b) * plan.cTiles * plan.chunks;
+    return plan.chunks >= 1 && plan.groups >= 1;
+}
+
+static bool UbVecScoreBetter(const UbVecScore& lhs, const UbVecScore& rhs)
+{
+    if (lhs.chunked != rhs.chunked) {
+        return lhs.chunked < rhs.chunked;
+    }
+    if (lhs.relaxed != rhs.relaxed) {
+        return lhs.relaxed < rhs.relaxed;
+    }
+    if (lhs.waves != rhs.waves) {
+        return lhs.waves < rhs.waves;
+    }
+    if (lhs.overRead != rhs.overRead) {
+        return lhs.overRead < rhs.overRead;
+    }
+    if (lhs.absDiff != rhs.absDiff) {
+        return lhs.absDiff < rhs.absDiff;
+    }
+    if (lhs.cb != rhs.cb) {
+        return lhs.cb < rhs.cb;
+    }
+    if (lhs.nonFull != rhs.nonFull) {
+        return lhs.nonFull < rhs.nonFull;
+    }
+    return lhs.nonIdxFull < rhs.nonIdxFull;
+}
+
+// 从平台 UB 容量求解 UB 向量路径参数；无解返回 false（kernel 回退 legacy SIMT）
+// 选择口径：
+//   1) M 单 chunk 优先（chunk 会成倍放大 gx/idx 重读与写回 lane 数）；
+//   2) 在“比最少波数最多多 1 波”的候选内，优先把 GM 逻辑读量压到 intrinsic 的 1.8x 以内
+//      （c-lane UB 路径的核心收益就是消除 GM 放大；超过 1 波代价时不强求）；
+//   3) 波数最少；groups 尽量贴近 coreNum；再偏好更窄 c-lane / gx 全驻留 / idx 单次分段。
+static bool SolveUbVecPlan(int64_t budget, int32_t b, int32_t c, int32_t n, int32_t m, int32_t coreNum, int32_t tSize,
+                           int32_t idxSize, UbVecPlan& plan)
+{
+    if (b <= 0 || c <= 0 || n <= 0 || m <= 0 || coreNum <= 0) {
+        return false;
+    }
+    int32_t cbMax = (c < UBVEC_CB_MAX) ? c : UBVEC_CB_MAX;
+    cbMax = (cbMax / UBVEC_CB_STEP) * UBVEC_CB_STEP;
+    if (cbMax < UBVEC_CB_STEP) {
+        cbMax = UBVEC_CB_STEP;
+    }
+    const int32_t spanCap = (n < UBVEC_NWIN_MAX) ? n : UBVEC_NWIN_MAX;
+    const int64_t intrinsicBytes = static_cast<int64_t>(b) * c * n * tSize + static_cast<int64_t>(b) * n * 3 * idxSize +
+                                   static_cast<int64_t>(b) * n * 3 * tSize + static_cast<int64_t>(b) * c * m * tSize;
+    const int64_t readCap = intrinsicBytes * 18 / 10;
+    int64_t bestWavesAll = 0;
+    bool found = false;
+    // 两遍枚举：第一遍求全部可行候选中的最少波数，第二遍按门限优先低 GM 读量
+    for (int32_t pass = 0; pass < 2; ++pass) {
+        UbVecPlan best;
+        UbVecScore bestScore;
+        bool have = false;
+        for (int32_t cb = cbMax; cb >= UBVEC_CB_STEP; cb -= UBVEC_CB_STEP) {
+            for (int32_t mode = 0; mode < 2; ++mode) {
+                const bool gxFull = (mode == 0);
+                const int32_t firstSpan = gxFull ? n : spanCap;
+                for (int32_t span = firstSpan; span >= 1; span >>= 1) {
+                    for (int32_t idxMode = 0; idxMode < 2; ++idxMode) {
+                        const bool idxFull = (idxMode == 0);
+                        UbVecPlan candidate;
+                        if (!UbVecTryPlan(budget, b, c, n, m, tSize, idxSize, cb, span, gxFull, idxFull, candidate)) {
+                            continue;
+                        }
+                        const int64_t waves = (candidate.groups + coreNum - 1) / coreNum;
+                        if (pass == 0) {
+                            if (!found || waves < bestWavesAll) {
+                                bestWavesAll = waves;
+                            }
+                            found = true;
+                            continue;
+                        }
+                        const int64_t gxBytes = candidate.groups * candidate.cb * n * tSize *
+                                                ((candidate.gxFull != 0) ? 1 : 3);
+                        const int64_t idxBytes = candidate.groups * 3 * n * (idxSize + tSize) *
+                                                 ((candidate.idxFull != 0) ? 1 : 3);
+                        UbVecScore score;
+                        score.chunked = (candidate.chunks > 1) ? 1 : 0;
+                        score.relaxed = (waves <= bestWavesAll + 1) ? 0 : 1;
+                        score.overRead = (gxBytes + idxBytes <= readCap) ? 0 : 1;
+                        score.waves = waves;
+                        score.absDiff = candidate.groups - coreNum;
+                        if (score.absDiff < 0) {
+                            score.absDiff = -score.absDiff;
+                        }
+                        score.cb = candidate.cb;
+                        score.nonFull = (candidate.gxFull != 0) ? 0 : 1;
+                        score.nonIdxFull = (candidate.idxFull != 0) ? 0 : 1;
+                        if (!have || UbVecScoreBetter(score, bestScore)) {
+                            have = true;
+                            best = candidate;
+                            bestScore = score;
+                        }
+                    }
+                    if (gxFull || span == 1) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (pass == 1) {
+            if (!have) {
+                return false;
+            }
+            plan = best;
+            return true;
+        }
+    }
+    return false;
 }
 
 ge::graphStatus Tiling4ThreeInterpolateBackwardRegbase(gert::TilingContext* context)
@@ -204,13 +480,10 @@ ge::graphStatus Tiling4ThreeInterpolateBackwardRegbase(gert::TilingContext* cont
                     return ge::GRAPH_FAILED);
     }
 
-    // 5. 计算总工作项数和核数
-    //    确定性行私有方案：工作项为 (b,c) 行，totalElements = b*c。
-    //    每线程独占一行 (b,c)，行内串行累加，任意核数下结果确定，
-    //    无需 GetDeterministic() 强制单核分支，统一走两步法核数切分（SKILL 3.2.1）
-    //    空 shape 保护：totalElements==0（b==0 或 c==0 的合法空 tensor）时跳过两步法，
-    //    避免 CeilDiv(0,0) 除零，needCoreNum=1 早退（kernel 无工作项直接返回）。
-    //    注意：b,c>0 且 n==0 时 totalElements=b*c>0 走正常路径（行清零仍须执行，grad_y 全零正确）
+    // 5. 工作项与路由判定
+    //    route=0：确定性行私有 SIMT 旧路径（legacy 字段语义不变）
+    //    route=1：UB 常驻 c-lane 向量精确累加（arch35 私有；仅 b*c <= 2^31 且 UB 方程有解时启用）
+    //    空 shape 保护：totalElements==0（b==0 或 c==0 的合法空 tensor）时 needCoreNum=1 早退。
     int64_t totalElements = static_cast<int64_t>(b) * c;
     // MODE_LARGE 场景判定：b*c > 2^31 时切到 64 位解码的 MODE_LARGE kernel。
     // 注意 32 位 magic 快除的安全上界并非 2^32：Simt::UintDiv<uint32_t> 的
@@ -220,34 +493,99 @@ ge::graphStatus Tiling4ThreeInterpolateBackwardRegbase(gert::TilingContext* cont
     constexpr int64_t MODE_DEFAULT_MAX_TOTAL = static_cast<int64_t>(1) << 31;
     uint64_t schMode = (totalElements > MODE_DEFAULT_MAX_TOTAL) ? THREE_INTERPOLATE_BACKWARD_MODE_LARGE :
                                                                   THREE_INTERPOLATE_BACKWARD_MODE_DEFAULT;
-    int32_t needCoreNum = 1;
-    if (totalElements > 0) {
-        int64_t perCoreElements = Ops::Base::CeilDiv(totalElements, coreNum);
-        needCoreNum = static_cast<int32_t>(Ops::Base::CeilDiv(totalElements, perCoreElements));
+    int32_t tElemSize = 4;
+    int32_t idxElemSize = 4;
+    auto gradXDesc = context->GetInputDesc(0);
+    if (gradXDesc != nullptr && gradXDesc->GetDataType() == ge::DT_FLOAT16) {
+        tElemSize = 2;
     }
-
-    // 6. 填充 TilingData（确定性行私有方案，user workspace 为每线程私有 fp32 累加槽）
-    //    kernel 的并发线程数受行数限制：slots = min(实际线程数, b*c)。
-    //    默认给每个并发线程一个长度 m 的 fp32 槽（不做行内分块，避免 m 大时
-    //    "块数 × 3n 扫描"放大工作量）；仅当 slots*m*4 超过 workspace 上限时才把
-    //    槽长截断为 mChunk 并分块（逐元素累加顺序不变，与 golden 仍逐位一致）。
-    //    workspace = slots * mChunk * 4B，恒定有界（≤ USER_WS_CAP_BYTES），
-    //    不随 b*c 无界增长，也不需要按 shape 拒绝。
-    constexpr int64_t SIMT_THREAD_NUM = 512;                                       // 与 kernel 的 THREAD_NUM 一致
-    constexpr int64_t USER_WS_CAP_BYTES = static_cast<int64_t>(512) * 1024 * 1024; // 512 MiB
-    int64_t totalThreads = static_cast<int64_t>(needCoreNum) * SIMT_THREAD_NUM;
-    int64_t slots = (totalElements < totalThreads) ? totalElements : totalThreads;
-    int64_t mChunk64 = static_cast<int64_t>(m);
-    if (slots > 0 && mChunk64 * slots * static_cast<int64_t>(sizeof(float)) > USER_WS_CAP_BYTES) {
-        mChunk64 = USER_WS_CAP_BYTES / (slots * static_cast<int64_t>(sizeof(float)));
-        if (mChunk64 < 1) {
-            mChunk64 = 1;
+    auto idxDesc = context->GetInputDesc(1);
+    if (idxDesc != nullptr && idxDesc->GetDataType() == ge::DT_INT64) {
+        idxElemSize = 8;
+    }
+    UbVecPlan ubVecPlan;
+    bool useUbVec = false;
+    if (totalElements > 0 && totalElements <= MODE_DEFAULT_MAX_TOTAL && n > 0 && m > 0) {
+        const int64_t ubVecBudget = static_cast<int64_t>(ubSize) - static_cast<int64_t>(UBVEC_DCACHE_SIZE) -
+                                    static_cast<int64_t>(UBVEC_UB_RESERVE);
+        useUbVec = SolveUbVecPlan(ubVecBudget, b, c, n, m, static_cast<int32_t>(coreNum), tElemSize, idxElemSize,
+                                  ubVecPlan);
+        // [R3-P5] 目标区间并行（M-chunk parallelism floor）：仅对“edge 扫描主导”的形状，
+        // 把 M 均分为 floor(coreNum/groups) 个 chunk，使 groups 贴近 coreNum 并保持 1 wave。
+        // 门限（全部由 shape/计划派生，不按 case/行号路由）：
+        //   m >= 64（chunk 固定成本可摊薄）且 3N >= 256（扫描量足够大，稀疏/小 3N case 不进入）。
+        if (useUbVec && ubVecPlan.chunks == 1 && ubVecPlan.groups > 0 &&
+            ubVecPlan.groups < static_cast<int64_t>(coreNum) && m >= 64 && static_cast<int64_t>(n) * 3 >= 256) {
+            const int64_t wantChunks = static_cast<int64_t>(coreNum) / ubVecPlan.groups;
+            if (wantChunks >= 2) {
+                int32_t newChunk = static_cast<int32_t>((static_cast<int64_t>(m) + wantChunks - 1) / wantChunks);
+                if (newChunk < 1) {
+                    newChunk = 1;
+                }
+                UbVecPlan probe = ubVecPlan;
+                probe.chunkLen = newChunk;
+                probe.chunks = static_cast<int32_t>((static_cast<int64_t>(m) + newChunk - 1) / newChunk);
+                probe.groups = static_cast<int64_t>(b) * probe.cTiles * probe.chunks;
+                if (probe.groups <= static_cast<int64_t>(coreNum) &&
+                    UbVecTotalBytes(probe, probe.gxWin, probe.idxWin, tElemSize, idxElemSize) <= ubVecBudget) {
+                    ubVecPlan = probe;
+                }
+            }
         }
     }
-    int32_t mChunk = static_cast<int32_t>(mChunk64);
+
+    if (useUbVec && m == 1 && IsM1FastPathUnsafeC(c)) {
+        useUbVec = false;
+    }
+
+    bool useMaskScan = false;
+    if (useUbVec && ubVecPlan.chunks > 1 && tElemSize == 4 && idxElemSize == 4 && static_cast<int64_t>(n) * 3 >= 4096) {
+        const int64_t ubNeed = MaskScanUbBytes(n, ubVecPlan.cb, ubVecPlan.strideCb, ubVecPlan.chunkLen, tElemSize,
+                                               idxElemSize);
+        const int64_t budget = static_cast<int64_t>(ubSize) - static_cast<int64_t>(UBVEC_DCACHE_SIZE) -
+                               static_cast<int64_t>(UBVEC_UB_RESERVE);
+        if (ubNeed <= budget) {
+            useMaskScan = true;
+        }
+    }
+    if (useMaskScan && (b != 1 || c > 16)) {
+        useMaskScan = false;
+    }
+
+    int32_t needCoreNum = 1;
+    int32_t mChunk = m;
     int64_t userWorkspaceSize = 0;
-    if (slots > 0) {
-        userWorkspaceSize = slots * mChunk64 * static_cast<int64_t>(sizeof(float));
+    if (useMaskScan) {
+        needCoreNum = (ubVecPlan.groups < static_cast<int64_t>(coreNum)) ? static_cast<int32_t>(ubVecPlan.groups) :
+                                                                           static_cast<int32_t>(coreNum);
+        if (needCoreNum < 1) {
+            needCoreNum = 1;
+        }
+    } else if (useUbVec) {
+        needCoreNum = (ubVecPlan.groups < static_cast<int64_t>(coreNum)) ? static_cast<int32_t>(ubVecPlan.groups) :
+                                                                           static_cast<int32_t>(coreNum);
+        if (needCoreNum < 1) {
+            needCoreNum = 1;
+        }
+    } else if (totalElements > 0) {
+        // 旧路径：两步法核数切分（legacy 字段与 workspace 语义保持）
+        int64_t perCoreElements = Ops::Base::CeilDiv(totalElements, coreNum);
+        needCoreNum = static_cast<int32_t>(Ops::Base::CeilDiv(totalElements, perCoreElements));
+        constexpr int64_t SIMT_THREAD_NUM = 512; // 与 kernel 的 THREAD_NUM 一致
+        constexpr int64_t USER_WS_CAP_BYTES = static_cast<int64_t>(512) * 1024 * 1024; // 512 MiB
+        int64_t totalThreads = static_cast<int64_t>(needCoreNum) * SIMT_THREAD_NUM;
+        int64_t slots = (totalElements < totalThreads) ? totalElements : totalThreads;
+        int64_t mChunk64 = static_cast<int64_t>(m);
+        if (slots > 0 && mChunk64 * slots * static_cast<int64_t>(sizeof(float)) > USER_WS_CAP_BYTES) {
+            mChunk64 = USER_WS_CAP_BYTES / (slots * static_cast<int64_t>(sizeof(float)));
+            if (mChunk64 < 1) {
+                mChunk64 = 1;
+            }
+        }
+        mChunk = static_cast<int32_t>(mChunk64);
+        if (slots > 0) {
+            userWorkspaceSize = slots * mChunk64 * static_cast<int64_t>(sizeof(float));
+        }
     }
 
     ThreeInterpolateBackwardTilingData* tiling = context->GetTilingData<ThreeInterpolateBackwardTilingData>();
@@ -262,24 +600,38 @@ ge::graphStatus Tiling4ThreeInterpolateBackwardRegbase(gert::TilingContext* cont
     tiling->m = m;
     tiling->totalElements = totalElements;
     tiling->mChunk = mChunk;
+    if (useUbVec) {
+        tiling->route = useMaskScan ? THREE_INTERPOLATE_BACKWARD_ROUTE_MASKSCAN :
+                                      THREE_INTERPOLATE_BACKWARD_ROUTE_UBVEC;
+        tiling->cb = ubVecPlan.cb;
+        tiling->strideCb = ubVecPlan.strideCb;
+        tiling->chunkLen = ubVecPlan.chunkLen;
+        tiling->chunks = ubVecPlan.chunks;
+        tiling->cTiles = ubVecPlan.cTiles;
+        tiling->gxWin = ubVecPlan.gxWin;
+        tiling->idxWin = ubVecPlan.idxWin;
+        tiling->gxFull = ubVecPlan.gxFull;
+        tiling->groups = ubVecPlan.groups;
+    }
 
-    // 7. Workspace 分配（sysWorkspaceSize + userWorkspaceSize=fp32 行累加器）
+    // 6. Workspace 分配（新路由 userWorkspaceSize=0；旧路径为 fp32 行累加器）
     uint64_t sysWorkspaceSize = 0;
     OP_CHECK_IF(GetWorkspaceSize(context, userWorkspaceSize, sysWorkspaceSize) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
-    // 8. 设置 BlockDim 和 TilingKey
+    // 7. 设置 BlockDim 和 TilingKey
     context->SetBlockDim(needCoreNum);
     // TilingKey 不枚举 dtype，使用 DTYPE_ 宏自动实例化；schMode 按范围选 MODE_DEFAULT/MODE_LARGE
     context->SetTilingKey(GET_TPL_TILING_KEY(schMode));
 
-    // 9. 设置 UB 大小（SIMT 模式：UB - DCache - Static）
-    OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
-    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
+    // 8. 设置 UB 大小：新路由 DCache=32KB（换取 accum/gx 驻留），旧路径保持 128KB
+    const uint32_t dcacheSize = useUbVec ? UBVEC_DCACHE_SIZE : DCACHE_SIZE;
+    OP_CHECK_IF((ubSize <= static_cast<uint64_t>(dcacheSize) + STATIC_UB_ESTIMATE),
+                OP_LOGE(context, "ubSize %lu <= dcacheSize + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - dcacheSize - STATIC_UB_ESTIMATE));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu, DCACHE_SIZE=%u, STATIC_UB_ESTIMATE=%u", ubSize,
-                        DCACHE_SIZE, STATIC_UB_ESTIMATE),
+                OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu, dcacheSize=%u, STATIC_UB_ESTIMATE=%u", ubSize,
+                        dcacheSize, STATIC_UB_ESTIMATE),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;

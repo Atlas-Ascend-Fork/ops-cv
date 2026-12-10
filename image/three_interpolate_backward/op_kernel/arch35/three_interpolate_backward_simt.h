@@ -48,6 +48,8 @@
 #include "simt_api/device_sync_functions.h"
 #include "three_interpolate_backward_tiling_data.h"
 #include "three_interpolate_backward_tiling_key.h"
+#include "three_interpolate_backward_ubvec.h"
+#include "three_interpolate_backward_maskscan.h"
 
 namespace NsThreeInterpolateBackward {
 using namespace AscendC;
@@ -248,6 +250,19 @@ __aicore__ inline void Process(GM_ADDR grad_x, GM_ADDR idx, GM_ADDR weight, GM_A
     // GetUintDivMagicAndShift<uint32_t>（c==0 即整数除零，release 无断言保护）。
     if (b <= 0 || c <= 0) {
         return;
+    }
+
+    // route 分派：host tiling 仅在 UB 方程有解且 b*c <= 2^31（即 MODE_DEFAULT）时置 route=1；
+    // 其余输入（含 MODE_LARGE 与空 tensor）保持下方未改动的 legacy SIMT VF 路径。
+    if constexpr (schMode == THREE_INTERPOLATE_BACKWARD_MODE_DEFAULT) {
+        if (tilingData->route == THREE_INTERPOLATE_BACKWARD_ROUTE_MASKSCAN) {
+            ProcessMaskScan<T, IDX_T>(grad_x, idx, weight, grad_y, tilingData);
+            return;
+        }
+        if (tilingData->route == THREE_INTERPOLATE_BACKWARD_ROUTE_UBVEC) {
+            ProcessUbVec<T, IDX_T>(grad_x, idx, weight, grad_y, tilingData);
+            return;
+        }
     }
 
     if constexpr (schMode == THREE_INTERPOLATE_BACKWARD_MODE_LARGE) {
