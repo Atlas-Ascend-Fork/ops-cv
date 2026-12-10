@@ -14,6 +14,7 @@
  */
 
 #include <iostream>
+#include "graph/utils/type_utils.h"
 #include <cmath>
 #include "tiling/platform/platform_ascendc.h"
 #include "op_common/op_host/util/platform_util.h"
@@ -202,11 +203,13 @@ ge::graphStatus UpsampleBicubic2dAARegbaseTiling::CheckInputParams()
                     "outDescPtr0 (output index 0) is null in the tiling context; check the TilingContext construction"),
                 return ge::GRAPH_FAILED);
     auto outDtype = outDescPtr0->GetDataType();
-    OP_CHECK_IF(
-        outDtype != inputDtype,
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "input", std::to_string(outDtype).c_str(),
-                                              "input and output dtype must be the same"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outDtype != inputDtype,
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "input and output",
+                                                       (ge::TypeUtils::DataTypeToSerialString(inputDtype) + " and " +
+                                                        ge::TypeUtils::DataTypeToSerialString(outDtype))
+                                                           .c_str(),
+                                                       "input and output dtype must be the same"),
+                return ge::GRAPH_FAILED);
     auto outFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(outDescPtr0->GetStorageFormat()));
     OP_CHECK_IF(outFormat != inputFormat,
                 OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(context_->GetNodeName(), "input",
@@ -231,8 +234,10 @@ ge::graphStatus UpsampleBicubic2dAARegbaseTiling::CheckInputParams()
     auto inputShape = EnsureNotScalar(inputX->GetStorageShape());
     auto outShape = EnsureNotScalar(outY->GetStorageShape());
     OP_CHECK_IF((inputShape.GetDimNum() != INPUT_DIMS) || (outShape.GetDimNum() != INPUT_DIMS),
-                error_report::ReportInvalidArgument(context_->GetNodeName(), "dim",
-                                                    "the dim of input0 or output0 should be equal to 4"),
+                error_report::ReportInvalidArgument(context_->GetNodeName(), "input0 and output0",
+                                                    "input0 dim num is " + std::to_string(inputShape.GetDimNum()) +
+                                                        ", output0 dim num is " + std::to_string(outShape.GetDimNum()) +
+                                                        ", both should be equal to 4"),
                 return ge::GRAPH_FAILED);
     int64_t inputSize = inputShape.GetShapeSize();
     int64_t outputSize = outShape.GetShapeSize();
@@ -262,8 +267,11 @@ ge::graphStatus UpsampleBicubic2dAARegbaseTiling::CheckInputShapeAndAttr()
     int64_t outN = outShape.GetDim(CONST_0);
     int64_t outC = outShape.GetDim(CONST_1);
     OP_CHECK_IF((outN != baseTiling_.dimN) || (outC != baseTiling_.dimC),
-                error_report::ReportInvalidArgument(context_->GetNodeName(), "input",
-                                                    "the N and C dimensions of the input and output need to be same"),
+                error_report::ReportInvalidArgument(
+                    context_->GetNodeName(), "input and output",
+                    "the N and C dimensions of the input and output need to be the same; input N/C is " +
+                        std::to_string(baseTiling_.dimN) + "/" + std::to_string(baseTiling_.dimC) + ", output N/C is " +
+                        std::to_string(outN) + "/" + std::to_string(outC)),
                 return ge::GRAPH_FAILED);
     auto* attrs = context_->GetAttrs();
     OP_CHECK_IF(
@@ -301,21 +309,23 @@ ge::graphStatus UpsampleBicubic2dAARegbaseTiling::CheckInputShapeAndAttr()
     OP_LOGI(context_, "alignCorners %ld, originalScaleH %f, originalScaleW %f", baseTiling_.alignCorners,
             originalScaleH, originalScaleW);
     int64_t outSizeNum = outputSize->GetSize();
-    OP_CHECK_IF(
-        outSizeNum != CONST_2,
-        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context_->GetNodeName(), "input", std::to_string(outSizeNum).c_str(),
-                                                  "the num of outputSize is , invalid, must be 2"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outSizeNum != CONST_2,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context_->GetNodeName(), "outputSize",
+                                                          std::to_string(outSizeNum).c_str(),
+                                                          "the number of outputSize elements is invalid; it must be 2"),
+                return ge::GRAPH_FAILED);
     const int64_t* outData = reinterpret_cast<const int64_t*>(outputSize->GetData());
     int64_t outH = baseTiling_.outH;
     int64_t outW = baseTiling_.outW;
     outH = outData[CONST_0];
     outW = outData[CONST_1];
-    OP_CHECK_IF(
-        (baseTiling_.outH != outH) || (baseTiling_.outW != outW),
-        error_report::ReportInvalidArgument(context_->GetNodeName(), "output",
-                                            "the output H W dimensions must be the same as the attribute outputSize"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((baseTiling_.outH != outH) || (baseTiling_.outW != outW),
+                error_report::ReportInvalidArgument(context_->GetNodeName(), "output",
+                                                    "output H/W is " + std::to_string(baseTiling_.outH) + "/" +
+                                                        std::to_string(baseTiling_.outW) +
+                                                        ", attribute outputSize H/W is " + std::to_string(outH) + "/" +
+                                                        std::to_string(outW) + ", they must be the same"),
+                return ge::GRAPH_FAILED);
     ComputeScalesSupportValues(originalScaleH, originalScaleW);
     return ge::GRAPH_SUCCESS;
 }
@@ -372,7 +382,7 @@ ge::graphStatus UpsampleBicubic2dAARegbaseTiling::Init()
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context_->GetNodeName(), "input", std::to_string(ubSize).c_str(), "ubSize must be greater than 0"),
                 return ge::GRAPH_FAILED);
-    OP_LOGI(context_, "coreNum is %ld, ubSize is %lu", coreNum, ubSize);
+    OP_LOGI(context_, "coreNum is %d, ubSize is %lu", coreNum, ubSize);
     baseTiling_.ubSize = static_cast<int32_t>(ubSize);
     if (tilingData_ == nullptr) {
         tilingData_ = context_->GetTilingData<UpsampleBicubic2dAARegBaseTilingData>();

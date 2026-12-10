@@ -81,7 +81,7 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::GetPlatformInfo(const ResizeB
 
     isDetermine_ = context_->GetDeterministic() == 1 ? 1 : 0;
 
-    OP_LOGI(nodeName_, "coreNum is %ld, ubSize is %ld, ubBlockNum is %ld, isDetermine is %ld", coreNum_, ubSize_,
+    OP_LOGI(nodeName_, "coreNum is %ld, ubSize(bytes) is %ld, ubBlockNum is %ld, isDetermine is %ld", coreNum_, ubSize_,
             ubBlockNum_, isDetermine_);
 
     return ge::GRAPH_SUCCESS;
@@ -205,8 +205,10 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::CheckDtypeValid()
     yDtypeSize_ = GetSizeByDataType(yDtype_);
     if (gradsDtypeSize_ <= 0 || yDtypeSize_ <= 0) {
         std::string dtypeMsg = Ops::Base::ToString(gradsDtype_) + " and " + Ops::Base::ToString(yDtype_);
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(nodeName_.c_str(), "grads and y", dtypeMsg.c_str(),
-                                               "The dtype sizes of input grads and output y must be greater than zero");
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            nodeName_.c_str(), "grads and y", dtypeMsg.c_str(),
+            "The dtype sizes of input grads and output y must be greater than zero; grads dtype size is " +
+                std::to_string(gradsDtypeSize_) + ", y dtype size is " + std::to_string(yDtypeSize_));
         return ge::GRAPH_FAILED;
     }
 
@@ -706,43 +708,6 @@ void ResizeBilinearV2GradTilingAscendC::DoTilingStrategy()
     }
 }
 
-void ResizeBilinearV2GradTilingAscendC::FillTilingData()
-{
-    tilingData_.set_tilingKey(tilingKey_);
-    tilingData_.set_ubSize(ubSize_);
-    tilingData_.set_alignCorners(alignCorners_);
-    tilingData_.set_halfPixelCenters(halfPixelCenters_);
-    tilingData_.set_lenN(lenN_);
-    tilingData_.set_lenC(lenC_);
-    tilingData_.set_lenSrcH(lenSrcH_);
-    tilingData_.set_lenSrcW(lenSrcW_);
-    tilingData_.set_lenDesH(lenDesH_);
-    tilingData_.set_lenDesW(lenDesW_);
-    tilingData_.set_nFactor(nFactor_);
-    tilingData_.set_hFactor(hFactor_);
-    tilingData_.set_wFactor(wFactor_);
-    tilingData_.set_cFactor(cFactor_);
-    tilingData_.set_hwFactor(hwFactor_);
-    tilingData_.set_ubNFactor(ubNFactor_);
-    tilingData_.set_ubHFactor(ubHFactor_);
-    tilingData_.set_ubWFactor(ubWFactor_);
-    tilingData_.set_ubCFactor(ubCFactor_);
-    tilingData_.set_ubHWFactor(ubHWFactor_);
-    tilingData_.set_scaleH(scaleH_);
-    tilingData_.set_scaleW(scaleW_);
-    tilingData_.set_inverseScaleH(inverseScaleH_);
-    tilingData_.set_inverseScaleW(inverseScaleW_);
-    tilingData_.set_initYRealCoreNum(initYRealCoreNum_);
-    tilingData_.set_initYSplitBlockFactor(initYSplitBlockFactor_);
-    tilingData_.set_initYSplitBlockTailFactor(initYSplitBlockTailFactor_);
-    tilingData_.set_realCoreNum(realCoreNum_);
-    tilingData_.set_splitBlockFactor(splitBlockFactor_);
-    tilingData_.set_splitBlockTailFactor(splitBlockTailFactor_);
-
-    tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
-}
-
 void ResizeBilinearV2GradTilingAscendC::PrintTilingData()
 {
     OP_LOGI(nodeName_,
@@ -819,6 +784,43 @@ ge::graphStatus ResizeBilinearV2GradTilingAscendC::DoTiling()
     return ge::GRAPH_SUCCESS;
 }
 
+void ResizeBilinearV2GradTilingAscendC::FillTilingData()
+{
+    tilingData_.set_tilingKey(tilingKey_);
+    tilingData_.set_ubSize(ubSize_);
+    tilingData_.set_alignCorners(alignCorners_);
+    tilingData_.set_halfPixelCenters(halfPixelCenters_);
+    tilingData_.set_lenN(lenN_);
+    tilingData_.set_lenC(lenC_);
+    tilingData_.set_lenSrcH(lenSrcH_);
+    tilingData_.set_lenSrcW(lenSrcW_);
+    tilingData_.set_lenDesH(lenDesH_);
+    tilingData_.set_lenDesW(lenDesW_);
+    tilingData_.set_nFactor(nFactor_);
+    tilingData_.set_hFactor(hFactor_);
+    tilingData_.set_wFactor(wFactor_);
+    tilingData_.set_cFactor(cFactor_);
+    tilingData_.set_hwFactor(hwFactor_);
+    tilingData_.set_ubNFactor(ubNFactor_);
+    tilingData_.set_ubHFactor(ubHFactor_);
+    tilingData_.set_ubWFactor(ubWFactor_);
+    tilingData_.set_ubCFactor(ubCFactor_);
+    tilingData_.set_ubHWFactor(ubHWFactor_);
+    tilingData_.set_scaleH(scaleH_);
+    tilingData_.set_scaleW(scaleW_);
+    tilingData_.set_inverseScaleH(inverseScaleH_);
+    tilingData_.set_inverseScaleW(inverseScaleW_);
+    tilingData_.set_initYRealCoreNum(initYRealCoreNum_);
+    tilingData_.set_initYSplitBlockFactor(initYSplitBlockFactor_);
+    tilingData_.set_initYSplitBlockTailFactor(initYSplitBlockTailFactor_);
+    tilingData_.set_realCoreNum(realCoreNum_);
+    tilingData_.set_splitBlockFactor(splitBlockFactor_);
+    tilingData_.set_splitBlockTailFactor(splitBlockTailFactor_);
+
+    tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
+    context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
+}
+
 ge::graphStatus Tiling4ResizeBilinearV2GradAscendC(gert::TilingContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Start Tiling4ResizeBilinearV2GradAscendC.");
@@ -866,7 +868,7 @@ static ge::graphStatus TilingPrepare4ResizeBilinearV2GradAscendC(gert::TilingPar
                     "ub size from platform info is " + std::to_string(compileInfo->ubSize) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
 
-    OP_LOGI(context->GetNodeName(), "coreNum is %d, ubSize is %d", compileInfo->coreNum, compileInfo->ubSize);
+    OP_LOGI(context->GetNodeName(), "coreNum is %d, ubSize(bytes) is %d", compileInfo->coreNum, compileInfo->ubSize);
 
     return ge::GRAPH_SUCCESS;
 }

@@ -132,9 +132,15 @@ static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* out, cons
 static bool CheckFormat(const aclTensor* gradOut, const aclTensor* out)
 {
     OP_CHECK(gradOut->GetStorageFormat() == out->GetStorageFormat(),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The gradOut and out must have the same format"), return false);
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "The gradOut and out must have the same format, but gradOut format is %s, out format is %s.",
+                     op::ToString(gradOut->GetStorageFormat()).GetString(),
+                     op::ToString(out->GetStorageFormat()).GetString()),
+             return false);
     OP_CHECK((out->GetStorageFormat() == op::Format::FORMAT_NCHW || out->GetStorageFormat() == op::Format::FORMAT_NHWC),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The format must be NCHW or NHWC"), return false);
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The format must be NCHW or NHWC, but got %s.",
+                     op::ToString(out->GetStorageFormat()).GetString()),
+             return false);
     return true;
 }
 

@@ -103,11 +103,12 @@ static bool CheckShape(const aclTensor* x, const aclIntArray* outputSize, const 
                                                     "N and C of input and output must be equal"),
              return false);
     OP_CHECK(outputH == outH && outputW == outW,
-             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnUpsampleBicubic2dAA", "output,out",
-                                                    (std::string(op::ToString(out->GetViewShape()).GetString()) + ", " +
-                                                     op::ToString(out->GetViewShape()).GetString())
-                                                        .c_str(),
-                                                    "H and W of output tensor must match outputSize"),
+             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                 "aclnnUpsampleBicubic2dAA", "output,outputSize",
+                 ("output tensor H/W is " + std::to_string(outputH) + "/" + std::to_string(outputW) +
+                  ", outputSize H/W is " + std::to_string(outH) + "/" + std::to_string(outW))
+                     .c_str(),
+                 "H and W of output tensor must match outputSize"),
              return false);
     OP_CHECK(
         (x->GetStorageFormat() == op::Format::FORMAT_ND || x->GetStorageFormat() == op::Format::FORMAT_NCHW) &&
@@ -116,7 +117,7 @@ static bool CheckShape(const aclTensor* x, const aclIntArray* outputSize, const 
                                                 (std::string(op::ToString(x->GetStorageFormat()).GetString()) + ", " +
                                                  op::ToString(out->GetStorageFormat()).GetString())
                                                     .c_str(),
-                                                "only NCHW is supported for input and output storage format"),
+                                                "only ND or NCHW is supported for input and output storage format"),
         return false);
 
     // 检查上边界

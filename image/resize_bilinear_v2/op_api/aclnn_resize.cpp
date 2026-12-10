@@ -78,7 +78,9 @@ static bool CheckShape(const aclTensor* self, const aclTensor* out)
     auto selfShape = self->GetViewShape();
     auto outShape = out->GetViewShape();
     if (selfShape.GetDimNum() != NCHW_DIM_NUM || outShape.GetDimNum() != NCHW_DIM_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The selfShape and outShape must be 4 dim.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The selfShape and outShape must be 4D, but selfShape dim num is %zu, outShape dim num is %zu.",
+                selfShape.GetDimNum(), outShape.GetDimNum());
         return false;
     }
 
@@ -178,7 +180,7 @@ static bool CheckModeStr(const char* mode)
     if (strcmp(mode, "nearest") == 0 || strcmp(mode, "bilinear") == 0) {
         return true;
     }
-    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "CheckModeStr failed, mode:%s", mode);
+    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "CheckModeStr failed, mode:%s, allowed values are nearest and bilinear.", mode);
     return false;
 }
 
@@ -188,12 +190,15 @@ static bool CheckFormat(const aclTensor* self, const aclTensor* out, bool extend
         auto xFormat = self->GetStorageFormat();
         auto yFormat = out->GetStorageFormat();
         if (xFormat != yFormat) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The format of self and out must be same.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "The format of self and out must be same, but self format is %s, out format is %s.",
+                    op::ToString(xFormat).GetString(), op::ToString(yFormat).GetString());
             return false;
         }
 
         if (xFormat != op::Format::FORMAT_NCHW && xFormat != op::Format::FORMAT_NHWC) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The format of self must be NCHW or NHWC.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The format of self must be NCHW or NHWC, but got %s.",
+                    op::ToString(xFormat).GetString());
             return false;
         }
 
@@ -201,7 +206,8 @@ static bool CheckFormat(const aclTensor* self, const aclTensor* out, bool extend
     }
 
     if (self->GetStorageFormat() != op::Format::FORMAT_NCHW || out->GetStorageFormat() != op::Format::FORMAT_NCHW) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The format of self or out must be NCHW.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The storage format of self(%s) or out(%s) must be NCHW.",
+                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
         return false;
     }
     return true;

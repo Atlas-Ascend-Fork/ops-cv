@@ -189,15 +189,15 @@ ge::graphStatus UpsampleBicubic2dAATiling::RunBigKernelTiling(gert::TilingContex
                     "outputSizeVevtor is null in the tiling context; check the TilingContext construction"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(outputSizeVevtor->GetSize() != BUFFER_LEN,
-                OP_LOGE_FOR_INVALID_SHAPESIZE(tilingContext->GetNodeName(), "input",
+                OP_LOGE_FOR_INVALID_SHAPESIZE(tilingContext->GetNodeName(), "output_size",
                                               std::to_string(outputSizeVevtor->GetSize()).c_str(),
                                               std::to_string(BUFFER_LEN).c_str()),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        outputSizeVevtor->GetData() == nullptr,
-        error_report::ReportTilingStageError(
-            tilingContext->GetNodeName(), "data is null in the tiling context; check the TilingContext construction"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outputSizeVevtor->GetData() == nullptr,
+                error_report::ReportTilingStageError(
+                    tilingContext->GetNodeName(),
+                    "outputSizeVevtor data is null in the tiling context; check the TilingContext construction"),
+                return ge::GRAPH_FAILED);
     alignCorners = attrs->GetAttrPointer<bool>(1);
     OP_CHECK_IF(alignCorners == nullptr,
                 error_report::ReportTilingStageError(
@@ -292,8 +292,9 @@ void UpsampleBicubic2dAATiling::SetSliceSize()
 bool UpsampleBicubic2dAATiling::CheckShapes() const
 {
     OP_CHECK_IF(inputShape.GetDimNum() != 4,
-                error_report::ReportInvalidArgument(tilingContext->GetNodeName(), "tensor",
-                                                    "input tensor dim num must equal to 4"),
+                error_report::ReportInvalidArgument(
+                    tilingContext->GetNodeName(), "input",
+                    "input tensor dim num is " + std::to_string(inputShape.GetDimNum()) + ", must be equal to 4"),
                 return false);
 
     const int64_t* outputSizeArray = reinterpret_cast<const int64_t*>(outputSizeVevtor->GetData());
@@ -576,11 +577,11 @@ static ge::graphStatus TilingPrepare4Bicubic2DAA(gert::TilingParseContext* conte
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAic();
 
-    OP_CHECK_IF(compileInfo->totalCoreNum <= 0,
-                error_report::ReportTilingStageError(context->GetNodeName(),
-                                                     std::string("failed to get the hardware info; vectorCoreNum: ") +
-                                                         std::to_string(compileInfo->totalCoreNum)),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        compileInfo->totalCoreNum <= 0,
+        error_report::ReportTilingStageError(context->GetNodeName(), "totalCoreNum must be greater than 0, but got " +
+                                                                         std::to_string(compileInfo->totalCoreNum)),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

@@ -700,7 +700,7 @@ void ResizeBilinearV2AscendCTilingImpl::FillTilingData()
 void ResizeBilinearV2AscendCTilingImpl::PrintTilingData()
 {
     OP_LOGI(context_->GetNodeName(),
-            "tilingData is tilingKey:%ld, realCoreNum:%ld, ubSize: %ld, alignCorners:%ld, halfPixelCenters:%ld,"
+            "tilingData is tilingKey:%ld, realCoreNum:%ld, ubSize(bytes): %ld, alignCorners:%ld, halfPixelCenters:%ld,"
             "lenN:%ld, lenC:%ld, lenSrcH:%ld, lenSrcW:%ld, lenDesH:%ld, lenDesW:%ld, "
             "nFactor:%ld, hFactor:%ld, wFactor:%ld, cFactor:%ld, hwFactor:%ld, ubNFactor:%ld, ubHFactor:%ld, "
             "ubWFactor:%ld, ubCFactor:%ld, "
@@ -816,7 +816,7 @@ ge::graphStatus ResizeBilinearV2AscendCTilingImpl::Init(const ResizeBilinearV2Co
                         ", ubSize=" + std::to_string(ubSize_) + ", expected both > 0"),
                 return ge::GRAPH_FAILED);
     ubBlockNum_ = Ops::Base::CeilDiv(ubSize_, ONE_BLOCK_SIZE) - RSV_BLOCK_NUM;
-    OP_LOGI(context_->GetNodeName(), "coreNum_ is %ld, ubSize_ is %ld, ubBlockNum_ is %ld", coreNum_, ubSize_,
+    OP_LOGI(context_->GetNodeName(), "coreNum_ is %ld, ubSize_(bytes) is %ld, ubBlockNum_ is %ld", coreNum_, ubSize_,
             ubBlockNum_);
     // Get attrs: alignCorners, halfPixelCenters
     auto attrs = context_->GetAttrs();
