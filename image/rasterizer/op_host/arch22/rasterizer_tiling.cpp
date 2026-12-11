@@ -54,7 +54,12 @@ static ge::graphStatus CheckParam(gert::TilingContext* context, const gert::Stor
     }
     const int64_t* width = attrs->GetAttrPointer<int64_t>(IDX_0);
     const int64_t* height = attrs->GetAttrPointer<int64_t>(IDX_1);
+    const float* occlusionTruncation = attrs->GetAttrPointer<float>(IDX_2);
     const int64_t* useDepthPrior = attrs->GetAttrPointer<int64_t>(IDX_3);
+    if (width == nullptr || height == nullptr || occlusionTruncation == nullptr || useDepthPrior == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(opName, "width,height,occlusion_truncation,use_depth_prior");
+        return ge::GRAPH_FAILED;
+    }
     if (vShape == nullptr) {
         OP_LOGE_WITH_INVALID_INPUT(opName, "v");
         return ge::GRAPH_FAILED;
@@ -142,18 +147,30 @@ static ge::graphStatus CheckParam(gert::TilingContext* context, const gert::Stor
     return ge::GRAPH_SUCCESS;
 }
 
-void FillTilingData(gert::TilingContext* context, const gert::StorageShape* vShape, const gert::StorageShape* fShape)
+ge::graphStatus FillTilingData(gert::TilingContext* context, const gert::StorageShape* vShape,
+                               const gert::StorageShape* fShape)
 {
     uint32_t numFaces = fShape->GetStorageShape().GetDim(IDX_0);
     uint32_t numVertices = vShape->GetStorageShape().GetDim(IDX_0);
 
     auto attrs = context->GetAttrs();
+    if (attrs == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     const int64_t* width = attrs->GetAttrPointer<int64_t>(IDX_0);
     const int64_t* height = attrs->GetAttrPointer<int64_t>(IDX_1);
     const float* occlusionTruncation = attrs->GetAttrPointer<float>(IDX_2);
     const int64_t* useDepthPrior = attrs->GetAttrPointer<int64_t>(IDX_3);
+    if (width == nullptr || height == nullptr || occlusionTruncation == nullptr || useDepthPrior == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
 
     RasterizerTilingData tiling;
+    auto rawTilingData = context->GetRawTilingData();
+    if (rawTilingData == nullptr || rawTilingData->GetData() == nullptr ||
+        rawTilingData->GetCapacity() < tiling.GetDataSize()) {
+        return ge::GRAPH_FAILED;
+    }
 
     tiling.set_numFaces(numFaces);
     tiling.set_numVertices(numVertices);
@@ -162,14 +179,23 @@ void FillTilingData(gert::TilingContext* context, const gert::StorageShape* vSha
     tiling.set_occlusionTruncation(*occlusionTruncation);
     tiling.set_useDepthPrior(static_cast<uint32_t>(*useDepthPrior));
 
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
-
     auto platformInfoPtr = context->GetPlatformInfo();
+    if (platformInfoPtr == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     auto aivCoreNum = ascendcPlatform.GetCoreNumAiv();
+    if (aivCoreNum == 0) {
+        return ge::GRAPH_FAILED;
+    }
 
     size_t* workSpaceSize = context->GetWorkspaceSizes(1);
+    if (workSpaceSize == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
     workSpaceSize[0] = static_cast<size_t>(*height) * static_cast<size_t>(*width) * (sizeof(int32_t) + sizeof(float)) *
                            aivCoreNum +
                        DIM_VAL3 * MAX_PROC_ELENUM * sizeof(uint32_t) + BUFFER_NUM * RSV * sizeof(uint32_t) +
@@ -177,6 +203,7 @@ void FillTilingData(gert::TilingContext* context, const gert::StorageShape* vSha
 
     context->SetTilingKey(1);
     context->SetBlockDim(aivCoreNum);
+    return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
@@ -189,7 +216,8 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(CheckParam(context, vShape, fShape) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context, "CheckParam failed; retain its first error."), return ge::GRAPH_FAILED);
 
-    FillTilingData(context, vShape, fShape);
+    OP_CHECK_IF(FillTilingData(context, vShape, fShape) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "FillTilingData failed."), return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

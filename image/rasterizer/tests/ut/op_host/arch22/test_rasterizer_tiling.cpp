@@ -53,6 +53,78 @@ TEST_F(RasterizerTiling, rasterizer_tiling_001)
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
+TEST_F(RasterizerTiling, rasterizer_tiling_missing_attribute_rejected)
+{
+    gert::StorageShape v_shape = {{3, 4}, {3, 4}};
+    gert::StorageShape f_shape = {{1, 3}, {1, 3}};
+    gert::StorageShape d_shape = {{10, 10}, {10, 10}};
+    gert::StorageShape findices_shape = {{10, 10}, {10, 10}};
+    gert::StorageShape bary_shape = {{10, 10, 3}, {10, 10, 3}};
+    std::vector<gert::TilingContextPara::OpAttr> attributes = {
+        {"width", Ops::Cv::AnyValue::CreateFrom<int64_t>(10)},
+        {"height", Ops::Cv::AnyValue::CreateFrom<int64_t>(10)},
+        {"occlusion_truncation", Ops::Cv::AnyValue::CreateFrom<float>(0.0)},
+        {"use_depth_prior", Ops::Cv::AnyValue::CreateFrom<int64_t>(0)},
+    };
+    for (size_t missing = 0; missing < attributes.size(); ++missing) {
+        std::vector<gert::TilingContextPara::OpAttr> incompleteAttributes(attributes.begin(),
+                                                                          attributes.begin() + missing);
+        RasterizerCompileInfo compileInfo = {};
+        gert::TilingContextPara tilingContextPara(
+            "Rasterizer",
+            {{v_shape, ge::DT_FLOAT, ge::FORMAT_ND},
+             {f_shape, ge::DT_INT32, ge::FORMAT_ND},
+             {d_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+            {{findices_shape, ge::DT_INT32, ge::FORMAT_ND}, {bary_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+            incompleteAttributes, &compileInfo);
+        ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {0});
+    }
+}
+
+TEST_F(RasterizerTiling, rasterizer_tiling_zero_aiv_cores_rejected)
+{
+    gert::StorageShape v_shape = {{3, 4}, {3, 4}};
+    gert::StorageShape f_shape = {{1, 3}, {1, 3}};
+    gert::StorageShape d_shape = {{10, 10}, {10, 10}};
+    gert::StorageShape findices_shape = {{10, 10}, {10, 10}};
+    gert::StorageShape bary_shape = {{10, 10, 3}, {10, 10, 3}};
+    RasterizerCompileInfo compileInfo = {};
+    gert::TilingContextPara tilingContextPara(
+        "Rasterizer",
+        {{v_shape, ge::DT_FLOAT, ge::FORMAT_ND},
+         {f_shape, ge::DT_INT32, ge::FORMAT_ND},
+         {d_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{findices_shape, ge::DT_INT32, ge::FORMAT_ND}, {bary_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("width", Ops::Cv::AnyValue::CreateFrom<int64_t>(10)),
+         gert::TilingContextPara::OpAttr("height", Ops::Cv::AnyValue::CreateFrom<int64_t>(10)),
+         gert::TilingContextPara::OpAttr("occlusion_truncation", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("use_depth_prior", Ops::Cv::AnyValue::CreateFrom<int64_t>(0))},
+        &compileInfo, "Ascend910B", 0);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {0});
+}
+
+TEST_F(RasterizerTiling, rasterizer_tiling_zero_capacity_rejected)
+{
+    gert::StorageShape v_shape = {{3, 4}, {3, 4}};
+    gert::StorageShape f_shape = {{1, 3}, {1, 3}};
+    gert::StorageShape d_shape = {{10, 10}, {10, 10}};
+    gert::StorageShape findices_shape = {{10, 10}, {10, 10}};
+    gert::StorageShape bary_shape = {{10, 10, 3}, {10, 10, 3}};
+    RasterizerCompileInfo compileInfo = {};
+    gert::TilingContextPara tilingContextPara(
+        "Rasterizer",
+        {{v_shape, ge::DT_FLOAT, ge::FORMAT_ND},
+         {f_shape, ge::DT_INT32, ge::FORMAT_ND},
+         {d_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{findices_shape, ge::DT_INT32, ge::FORMAT_ND}, {bary_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("width", Ops::Cv::AnyValue::CreateFrom<int64_t>(10)),
+         gert::TilingContextPara::OpAttr("height", Ops::Cv::AnyValue::CreateFrom<int64_t>(10)),
+         gert::TilingContextPara::OpAttr("occlusion_truncation", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("use_depth_prior", Ops::Cv::AnyValue::CreateFrom<int64_t>(0))},
+        &compileInfo, "Ascend910B", 64, 262144, 0);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {0});
+}
+
 TEST_F(RasterizerTiling, rasterizer_tiling_width_out_of_range_rejected)
 {
     for (const int64_t width : {4294967297LL, -4294967295LL}) {
