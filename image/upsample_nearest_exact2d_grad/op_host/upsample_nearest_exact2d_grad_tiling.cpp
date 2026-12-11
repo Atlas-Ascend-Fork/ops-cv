@@ -463,14 +463,17 @@ uint32_t UpsampleNearestExact2dGradTiling::GetNeedCoreNum(uint32_t coreNumPlatfo
 {
     uint32_t needCoreNumW = 0;
     uint32_t needCoreNumH = 0;
-    if (!FloatEqual(realScale_w, 1.0)) {
+    // 恒等短路仅在 scale≈1 且输入输出对应维度相等时成立；维度不等时 scale≈1 仍需走 W 向窗口计算
+    const bool identityW = FloatEqual(realScale_w, 1.0) && input_shapes[W_INDEX] == output_shapes[W_INDEX];
+    const bool identityH = FloatEqual(realScale_h, 1.0) && input_shapes[H_INDEX] == output_shapes[H_INDEX];
+    if (!identityW) {
         needCoreNumW = GetNeedCoreNumW(coreNumPlatform);
 
         getTCubeTiling_w();
         tilingData.set_need_core_num_w(needCoreNumW);
     }
 
-    if ((!FloatEqual(realScale_h, 1.0)) || (FloatEqual(realScale_w, 1.0))) {
+    if (!identityH || identityW) {
         needCoreNumH = GetNeedCoreNumH(coreNumPlatform);
         tilingData.set_need_core_num_h(needCoreNumH);
         getTCubeTiling_h();

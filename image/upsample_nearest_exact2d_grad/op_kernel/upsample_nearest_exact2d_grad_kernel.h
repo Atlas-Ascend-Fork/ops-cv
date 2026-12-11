@@ -30,8 +30,9 @@ __aicore__ inline void UpSampleNearestExact2dGradND<T>::Init(GM_ADDR input, GM_A
     inTensorsPtr = input;
     outTensorsPtr = output;
     ParseTilingData(tilingData);
-    isExpandH = FloatEqual(scale_h, 1.0);
-    isExpandW = FloatEqual(scale_w, 1.0);
+    // 恒等仅在 scale≈1 且对应维度相等时成立；维度不等时 scale≈1 仍需走窗口计算，避免按错误行宽读写
+    isExpandH = FloatEqual(scale_h, 1.0) && input_shapes[2] == output_shapes[2];
+    isExpandW = FloatEqual(scale_w, 1.0) && input_shapes[3] == output_shapes[3];
 
     int64_t radioSize = getMax(radio_matrix_size, radio_matrix_size_h);
     int64_t interpsize = getMax(max_interp_size_h, max_interp_size_w);
@@ -129,13 +130,13 @@ __aicore__ inline void UpSampleNearestExact2dGradND<T>::Process()
         SyncAll();
         return;
     }
-    if (!FloatEqual(scale_w, 1.0)) {
+    if (!isExpandW) {
         wDirectionExpansion();
     }
 
     SyncAll();
 
-    if ((!FloatEqual(scale_h, 1.0)) || (FloatEqual(scale_w, 1.0))) {
+    if (!isExpandH || isExpandW) {
         hDirectionExpansion();
     }
 }
@@ -396,7 +397,8 @@ __aicore__ inline void UpSampleNearestExact2dGradND<T>::calculateHeightExtension
     matmulH.SetTensorA(intermediateTensorGm[workSpaceRadioOffset], false);
     for (int64_t i = batchStart; i < batchEnd; i++) {
         // 系数矩阵起始位置
-        if (FloatEqual(scale_w, 1.0)) {
+        // W 向恒等时 gradOutput 行宽与 gradInput 一致，可直接作 B 操作数；否则取 W 向系数结果
+        if (isExpandW) {
             matmulH.SetTensorB(inTensorsGM[xIndex], false);
         } else {
             matmulH.SetTensorB(intermediateTensorGm[xIndex], false);
