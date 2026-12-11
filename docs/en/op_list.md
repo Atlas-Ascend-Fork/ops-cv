@@ -50,16 +50,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
-    <td><a href="../../image/col2_im_v2/README.md">col2_im_v2</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>Rearranges and combines sliding local blocks into a batch image tensor (Col2Im, with kernel_size/output_size as const tensor inputs).</td>
-  </tr>
-  <tr>
-    <td>image</td>
     <td><a href="../../image/col2im/README.md">col2im</a></td>
     <td>&check;</td>
     <td>&check;</td>
