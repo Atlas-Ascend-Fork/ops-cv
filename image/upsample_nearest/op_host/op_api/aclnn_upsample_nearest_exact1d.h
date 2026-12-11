@@ -22,7 +22,7 @@ extern "C" {
  * @brief aclnnUpsampleNearestExact1d的第一段接口，根据具体的计算流程，计算workspace大小。
  * 功能描述：对由三个输入通道组成的输入信号应用最近邻精确插值算法进行上采样插值
  * 计算公式：
- * out(N, C, l) = self(N, C, min(floor((l + 0.5) * scales),  L- 1))
+ * out(N, C, l) = self(N, C, min(floor((l + 0.5) / scales),  L- 1))
  * @domain aclnn_ops_train
  * 参数描述：
  * @param [in]   self
