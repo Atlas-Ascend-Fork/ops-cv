@@ -599,16 +599,6 @@ All operator categories and operators provided by the project are as follows:
     <td>Converts YUV444 format image data to YUV422 format.</td>
   </tr>
   <tr>
-    <td>image</td>
-    <td><a href="../../image/blend_face_bg_part_two/README.md">blend_face_bg_part_two</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>Completes the normalization and alpha compositing computation of the second stage of face fusion background, supporting uint8/float32 background image input.</td>
-  </tr>
-  <tr>
     <td>objdetect</td>
     <td><a href="../../objdetect/mrgba_custom/README.md">mrgba_custom</a></td>
     <td>&check;</td>
