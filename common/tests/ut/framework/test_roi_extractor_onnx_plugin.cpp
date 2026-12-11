@@ -134,3 +134,19 @@ TEST(OnnxRoiExtractorPluginTest, ReturnFailedWhenAttributeJsonInvalid)
     ge::Operator op_dest = CreateOperator("roi_extractor");
     EXPECT_EQ(domi::ParseParamsRoiExtractor(op_src, op_dest), domi::FAILED);
 }
+
+TEST(OnnxRoiExtractorPluginTest, ReturnFailedWhenFloatStringInvalid)
+{
+    ge::Operator op_src = CreateSourceOperatorWithOnnxInputs(
+        R"({"attribute":[{"name":"spatial_scale","type":6,"floats":["0.25","abc"]}]})", 2);
+    ge::Operator op_dest = CreateOperator("roi_extractor");
+    EXPECT_EQ(domi::ParseParamsRoiExtractor(op_src, op_dest), domi::FAILED);
+}
+
+TEST(OnnxRoiExtractorPluginTest, ReturnFailedWhenFloatItemUnsupportedType)
+{
+    ge::Operator op_src = CreateSourceOperatorWithOnnxInputs(
+        R"({"attribute":[{"name":"spatial_scale","type":6,"floats":[true]}]})", 2);
+    ge::Operator op_dest = CreateOperator("roi_extractor");
+    EXPECT_EQ(domi::ParseParamsRoiExtractor(op_src, op_dest), domi::FAILED);
+}

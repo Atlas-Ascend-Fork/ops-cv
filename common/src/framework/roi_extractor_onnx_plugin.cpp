@@ -32,13 +32,13 @@ static Status ParseFloatsAttr(json& attr, std::vector<float>& values, const ge::
         float val = 0.0f;
         if (item.is_string()) {
             if (StrToFloat(item.get<std::string>(), val) != SUCCESS) {
-                OP_LOGE(GetOpName(op_dest).c_str(), "parse floats attr failed.");
+                OP_LOGE(GetOpName(op_dest).c_str(), "Failed to parse floats attr: string item is not a valid float.");
                 return FAILED;
             }
         } else if (item.is_number()) {
             val = item.get<float>();
         } else {
-            OP_LOGE(GetOpName(op_dest).c_str(), "parse floats attr failed.");
+            OP_LOGE(GetOpName(op_dest).c_str(), "Failed to parse floats attr: unsupported item type.");
             return FAILED;
         }
         values.push_back(val);

@@ -77,3 +77,44 @@ TEST(OnnxPSROIPoolingV2PluginTest, ReturnFailedWhenAttributeJsonInvalid)
 
     EXPECT_EQ(domi::ParsePSROIPoolingV2Attributes(op_src, op_dest), domi::FAILED);
 }
+
+TEST(OnnxPSROIPoolingV2PluginTest, ParseOnnxParamsSucceedsWhenAllPortsRegistered)
+{
+    ge::Operator op_src = CreateSourceOperator(
+        R"({"attribute":[{"name":"spatial_scale","type":1,"f":"0.25"},{"name":"output_dim","type":2,"i":8},{"name":"group_size","type":2,"i":4}]})");
+    ge::Operator op_dest = CreateOperator("psroi_pooling_v2");
+    op_dest.DynamicInputRegister("x", 2, false);
+    op_dest.DynamicOutputRegister("y", 1, false);
+
+    EXPECT_EQ(domi::ParseOnnxParamsPSROIPoolingV2(op_src, op_dest), domi::SUCCESS);
+}
+
+TEST(OnnxPSROIPoolingV2PluginTest, ParseOnnxParamsFailedWhenInput0Unregistered)
+{
+    ge::Operator op_src = CreateSourceOperator(
+        R"({"attribute":[{"name":"spatial_scale","type":1,"f":"0.25"},{"name":"output_dim","type":2,"i":8},{"name":"group_size","type":2,"i":4}]})");
+    ge::Operator op_dest = CreateOperator("psroi_pooling_v2");
+
+    EXPECT_EQ(domi::ParseOnnxParamsPSROIPoolingV2(op_src, op_dest), domi::FAILED);
+}
+
+TEST(OnnxPSROIPoolingV2PluginTest, ParseOnnxParamsFailedWhenInput1Unregistered)
+{
+    ge::Operator op_src = CreateSourceOperator(
+        R"({"attribute":[{"name":"spatial_scale","type":1,"f":"0.25"},{"name":"output_dim","type":2,"i":8},{"name":"group_size","type":2,"i":4}]})");
+    ge::Operator op_dest = CreateOperator("psroi_pooling_v2");
+    op_dest.DynamicInputRegister("x", 1, false);
+    op_dest.DynamicOutputRegister("y", 1, false);
+
+    EXPECT_EQ(domi::ParseOnnxParamsPSROIPoolingV2(op_src, op_dest), domi::FAILED);
+}
+
+TEST(OnnxPSROIPoolingV2PluginTest, ParseOnnxParamsFailedWhenOutput0Unregistered)
+{
+    ge::Operator op_src = CreateSourceOperator(
+        R"({"attribute":[{"name":"spatial_scale","type":1,"f":"0.25"},{"name":"output_dim","type":2,"i":8},{"name":"group_size","type":2,"i":4}]})");
+    ge::Operator op_dest = CreateOperator("psroi_pooling_v2");
+    op_dest.DynamicInputRegister("x", 2, false);
+
+    EXPECT_EQ(domi::ParseOnnxParamsPSROIPoolingV2(op_src, op_dest), domi::FAILED);
+}

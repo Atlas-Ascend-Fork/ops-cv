@@ -239,7 +239,7 @@ static Status BuildResizeSizesFromInputs(const std::string& ori_name, int input_
         auto mul_sizes = op::Mul((ori_name + "_Mul").c_str()).set_input_x1(resize_cast).set_input_x2(resize_scales);
         sizes = op::Cast((ori_name + "_Cast1").c_str()).set_input_x(mul_sizes).set_attr_dst_type(sizes_type);
     } else {
-        OP_LOGE("ParseOpToGraphResize", "The input_size is error.");
+        OP_LOGE("ParseOpToGraphResize", "The input_size is invalid.");
         return FAILED;
     }
     return SUCCESS;
@@ -293,7 +293,10 @@ static Status ParseOpToGraphResize(const Operator& op, Graph& graph)
         if (status != SUCCESS)
             return status;
     } else {
-        OP_LOGE(GetOpName(op).c_str(), "Unsupported interpolation mode.");
+        OP_LOGE(GetOpName(op).c_str(),
+                "Unsupported interpolation mode: mode_value %s is not in the supported list [\"nearest\", \"linear\", "
+                "\"cubic\"]",
+                mode_value.c_str());
         return FAILED;
     }
     graph.SetInputs(inputs).SetOutputs(output_indexs);

@@ -82,10 +82,16 @@ static Status ParseOnnxParamsPSROIPoolingV2(const ge::Operator& op_src, ge::Oper
         return FAILED;
     }
 
-    if (ChangeFormatFromOnnx(op_dest, 0, ge::FORMAT_NCHW, true) != SUCCESS ||
-        ChangeFormatFromOnnx(op_dest, 1, ge::FORMAT_NCHW, true) != SUCCESS ||
-        ChangeFormatFromOnnx(op_dest, 0, ge::FORMAT_NCHW, false) != SUCCESS) {
-        OP_LOGE(GetOpName(op_dest).c_str(), "ChangeFormatFromOnnx failed.");
+    if (ChangeFormatFromOnnx(op_dest, 0, ge::FORMAT_NCHW, true) != SUCCESS) {
+        OP_LOGE(GetOpName(op_dest).c_str(), "ChangeFormatFromOnnx failed, input_index=0, target_format=NCHW.");
+        return FAILED;
+    }
+    if (ChangeFormatFromOnnx(op_dest, 1, ge::FORMAT_NCHW, true) != SUCCESS) {
+        OP_LOGE(GetOpName(op_dest).c_str(), "ChangeFormatFromOnnx failed, input_index=1, target_format=NCHW.");
+        return FAILED;
+    }
+    if (ChangeFormatFromOnnx(op_dest, 0, ge::FORMAT_NCHW, false) != SUCCESS) {
+        OP_LOGE(GetOpName(op_dest).c_str(), "ChangeFormatFromOnnx failed, output_index=0, target_format=NCHW.");
         return FAILED;
     }
     return SUCCESS;

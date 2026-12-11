@@ -142,3 +142,26 @@ TEST(OnnxResizePluginTest, ParseParamsResizeV10ReturnFailedWhenAttributeJsonInva
     ge::Operator op_dest = CreateOperator("resize_v10");
     EXPECT_EQ(domi::ParseParamsResizeV10(op_src, op_dest), domi::FAILED);
 }
+
+TEST(OnnxResizePluginTest, ParseOpToGraphResizeFailedWhenInputSizeInvalid)
+{
+    ge::Operator op_src = CreateOperator("resize");
+    op_src.SetAttr("name", std::string("resize"));
+    op_src.SetAttr("input_size", 2);
+    op_src.SetAttr("mode", std::string("nearest"));
+    ge::Graph graph("resize_graph");
+
+    EXPECT_EQ(domi::ParseOpToGraphResize(op_src, graph), domi::FAILED);
+}
+
+TEST(OnnxResizePluginTest, ParseOpToGraphResizeFailedWhenModeUnsupported)
+{
+    ge::Operator op_src = CreateOperator("resize");
+    op_src.SetAttr("name", std::string("resize"));
+    op_src.SetAttr("input_size", 3);
+    op_src.SetAttr("mode", std::string("bilinear"));
+    op_src.SetAttr("coordinate_transformation_mode", std::string("half_pixel"));
+    ge::Graph graph("resize_graph");
+
+    EXPECT_EQ(domi::ParseOpToGraphResize(op_src, graph), domi::FAILED);
+}

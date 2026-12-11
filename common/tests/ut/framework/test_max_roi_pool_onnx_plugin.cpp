@@ -79,6 +79,13 @@ TEST(OnnxMaxRoiPoolPluginTest, ReturnFailedWhenPooledShapeMissing)
     EXPECT_EQ(domi::ParseParamsMaxRoiPool(op_src, op_dest), domi::FAILED);
 }
 
+TEST(OnnxMaxRoiPoolPluginTest, ReturnFailedWhenPooledShapeHasWrongSize)
+{
+    ge::Operator op_src = CreateSourceOperator(R"({"attribute":[{"name":"pooled_shape","type":7,"ints":[7,8,9]}]})");
+    ge::Operator op_dest = CreateOperator("max_roi_pool");
+    EXPECT_EQ(domi::ParseParamsMaxRoiPool(op_src, op_dest), domi::FAILED);
+}
+
 TEST(OnnxMaxRoiPoolPluginTest, ReturnFailedWhenAttributeJsonInvalid)
 {
     ge::Operator op_src = CreateSourceOperator("{");

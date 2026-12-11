@@ -66,7 +66,8 @@ static Status ParseParamsMaxRoiPool(const ge::Operator& op_src, ge::Operator& op
     }
 
     if (pooled_shape.size() != POOLED_SHAPE_SIZE) {
-        OP_LOGE(GetOpName(op_dest).c_str(), "Obtain attr pooled_shape failed.");
+        OP_LOGE(GetOpName(op_dest).c_str(), "Failed to obtain attr pooled_shape, actual size: %zu, expected size: %zu",
+                pooled_shape.size(), POOLED_SHAPE_SIZE);
         return FAILED;
     }
 
