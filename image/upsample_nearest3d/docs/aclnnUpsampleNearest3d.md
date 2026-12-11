@@ -241,8 +241,8 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>self的数据类型不在支持的范围之内或self与out数据类型不同。</td>
     </tr>
     <tr>
@@ -259,6 +259,9 @@ aclnnStatus aclnnUpsampleNearest3d(
     </tr>
     <tr>
       <td>out的shape中D、H、W不等于outputSize。</td>
+    </tr>
+    <tr>
+      <td>out的shape中N、C不等于self中对应的N、C。</td>
     </tr>
   </tbody></table>
 

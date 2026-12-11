@@ -149,7 +149,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>scalesH(double)</td>
       <td>输入</td>
       <td>指定空间大小的height维度乘数，对应公式中的`scalesH`。</td>
-      <td>-</td>
+      <td><ul><li>建议取大于0的有限值。</li><li>alignCorners为false且取值大于0时生效，等效尺度取1/scalesH，见【功能说明】计算公式，且参数self、outputSize、scalesH需满足【约束说明】中的取整关系，不满足时返回161002。</li><li>取值为0（等价于不指定该乘数）、负有限值或-inf时不生效，等效尺度按self.dim(2)/outputSize[0]推导，此时不校验该取值与outputSize的一致性。</li><li>alignCorners为true时不参与等效尺度的计算。</li><li>取值为NaN或+inf时无法通过入参校验，返回161002。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -159,7 +159,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>scalesW(double)</td>
       <td>输入</td>
       <td>指定空间大小的width维度乘数，对应公式中的`scalesW`。</td>
-      <td>-</td>
+      <td><ul><li>建议取大于0的有限值。</li><li>alignCorners为false且取值大于0时生效，等效尺度取1/scalesW，见【功能说明】计算公式，且参数self、outputSize、scalesW需满足【约束说明】中的取整关系，不满足时返回161002。</li><li>取值为0（等价于不指定该乘数）、负有限值或-inf时不生效，等效尺度按self.dim(3)/outputSize[1]推导，此时不校验该取值与outputSize的一致性。</li><li>alignCorners为true时不参与等效尺度的计算。</li><li>取值为NaN或+inf时无法通过入参校验，返回161002。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -169,7 +169,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>out(aclTensor*)</td>
       <td>输出</td>
       <td>表示采样后的输出张量，对应公式中的`out`。</td>
-      <td><ul><li>仅支持N=0的空Tensor。</li><li>数据类型和数据格式与`self`保持一致。</li><li>shape支持4维：(batch, channel, height, width)，其中batch与channel分别来源于入参`self`的第零维和第一维，height与width分别来源于`outputSize`的第一与第二个值。</li></ul></td>
+      <td><ul><li>仅支持N=0的空Tensor。</li><li>数据类型和数据格式与`self`保持一致。</li><li>shape支持4维。数据格式为NCHW或ND时，轴序为(batch, channel, height, width)，其中batch与channel分别来源于入参`self`的第零维和第一维，height与width分别来源于`outputSize`的第一与第二个值；数据格式为NHWC时，轴序为(batch, height, width, channel)，其中batch来源于入参`self`的第零维，height与width分别来源于`outputSize`的第一与第二个值，channel来源于入参`self`的第三维。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、ND、NHWC</td>
       <td>4</td>
