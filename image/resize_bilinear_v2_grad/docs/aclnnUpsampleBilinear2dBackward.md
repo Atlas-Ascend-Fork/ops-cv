@@ -239,8 +239,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
-    - 当`gradOut`的数据类型不是FLOAT时，`out`的数据类型与`gradOut`的数据类型保持一致。
-    - 当`gradOut`的数据类型是FLOAT时，`out`的数据类型可以是FLOAT32、FLOAT16和BFLOAT16。
+    - 当`gradOut`的数据类型不是FLOAT32时，`out`的数据类型与`gradOut`的数据类型保持一致。
+    - 当`gradOut`的数据类型是FLOAT32时，`out`的数据类型可以是FLOAT32、FLOAT16和BFLOAT16。
   <!-- end id8 -->
 
 - **返回值**

@@ -153,7 +153,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">乘法空间尺度因子，将ROI坐标从其输入空间尺度转换为池化时使用的尺度，即输入特征图X相对于输入图像的空间尺度。</td>
       <td class="tg-0lax">建议传值1.0。</td>
-      <td class="tg-0lax">FLOAT32</td>
+      <td class="tg-0lax">FLOAT</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">-</td>

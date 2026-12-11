@@ -133,7 +133,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">乘法空间尺度因子，将ROI坐标从其输入空间尺度转换为池化时使用的尺度，即输入特征图X相对于输入图像的空间尺度。</td>
       <td class="tg-0pky">需大于0。</td>
-      <td class="tg-0pky">FLOAT32</td>
+      <td class="tg-0pky">FLOAT</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
