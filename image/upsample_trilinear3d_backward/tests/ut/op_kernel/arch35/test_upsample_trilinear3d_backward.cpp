@@ -180,6 +180,11 @@ class upsample_trilinear3d_backward_950_test : public testing::Test {
 protected:
     static void SetUpTestCase() { std::cout << "upsample_trilinear3d_backward_950_test SetUp\n"; }
     static void TearDownTestCase() { std::cout << "upsample_trilinear3d_backward_950_test TearDown\n"; }
+    // CPU 仿真下 blockIdx.x 装载自全局 block_idx(simt_stub.h), 该全局跨用例残留
+    // (同进程先跑的用例可能经 set_block_dim 模拟多核后未复位); 本套件直接实例化 kernel 类
+    // 调 Process(), 隐含 blockIdx==0 前提, 每个用例开始前复位, 对齐真机 per-launch 语义
+    void SetUp() override { set_block_dim(0); }
+    void TearDown() override { set_block_dim(0); }
 };
 
 // 用例1: fp32, alignCorners=false, 放大4x(16->4 反向), schId=1(DHW 分线程)
