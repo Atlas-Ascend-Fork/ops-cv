@@ -388,3 +388,35 @@ TEST_F(l2_upsample_nearest_exact1d_test, case_regbase_invalid_out_format_fail)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     SetPlatformSocVersion(SocVersion::ASCEND910B);
 }
+
+// A2/A3（非 RegBase）：self NCL + out ND，输出视图跟随 out 格式，第一段正常返回
+TEST_F(l2_upsample_nearest_exact1d_test, case_ncl_self_nd_out)
+{
+    auto self_desc = TensorDesc({1, 2, 3}, ACL_FLOAT, ACL_FORMAT_NCL);
+    vector<int64_t> output_size = {6};
+    auto output_size_desc = IntArrayDesc(output_size);
+    const double_t scales = 0.0;
+    auto out_desc = TensorDesc({1, 2, 6}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearestExact1d, INPUT(self_desc, output_size_desc, scales), OUTPUT(out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// A2/A3（非 RegBase）：self ND + out NCL 对称组合，同样应正常返回
+TEST_F(l2_upsample_nearest_exact1d_test, case_nd_self_ncl_out)
+{
+    auto self_desc = TensorDesc({1, 2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    vector<int64_t> output_size = {6};
+    auto output_size_desc = IntArrayDesc(output_size);
+    const double_t scales = 0.0;
+    auto out_desc = TensorDesc({1, 2, 6}, ACL_FLOAT, ACL_FORMAT_NCL);
+
+    auto ut = OP_API_UT(aclnnUpsampleNearestExact1d, INPUT(self_desc, output_size_desc, scales), OUTPUT(out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}

@@ -298,7 +298,12 @@ static const aclTensor* upsampleNearestExact1dCompute(const aclTensor* selfConti
             auto permuteNLCArray = executor->AllocIntArray(permuteNLCList, DIM_LIMIT);
             CHECK_RET(permuteNLCArray != nullptr, nullptr);
 
-            return l0op::Transpose(selfUpsampleNearestExact, permuteNLCArray, executor);
+            auto selfUpsampleNearestExactTranspose = l0op::Transpose(selfUpsampleNearestExact, permuteNLCArray,
+                                                                     executor);
+            CHECK_RET(selfUpsampleNearestExactTranspose != nullptr, nullptr);
+
+            // 输出视图格式跟随 out 声明（NCL/ND 同族），避免 NCL self + ND out 时 ViewCopy 格式不匹配返回 561103
+            return l0op::ReFormat(selfUpsampleNearestExactTranspose, outContiguous->GetStorageFormat());
         }
         // NLC
         return l0op::UpsampleNearestExact2d(selfContiguous, outputSize, scales, scales, true, executor);
