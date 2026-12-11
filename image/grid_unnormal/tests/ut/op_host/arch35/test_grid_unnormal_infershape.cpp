@@ -213,3 +213,32 @@ TEST_F(GridUnnormalArch35Infershape, grid_unnormal_infershape_range)
         EXPECT_EQ(*outputRange->GetMax(), gridMax.GetOriginShape());
     }
 }
+
+TEST_F(GridUnnormalArch35Infershape, grid_unnormal_infershape_range_rejects_non_4d_rank)
+{
+    auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+    ASSERT_NE(registry, nullptr);
+    auto inferShapeRange = registry->GetOpImpl("GridUnnormal")->infer_shape_range;
+    ASSERT_NE(inferShapeRange, nullptr);
+
+    gert::Tensor gridMin({{1, 1, 1}, {1, 1, 1}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnHost, ge::DT_FLOAT,
+                         nullptr);
+    gert::Tensor gridMax({{8, 32, 64}, {8, 32, 64}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnHost, ge::DT_FLOAT,
+                         nullptr);
+    gert::Tensor assistMin({{1, 1, 1, 2}, {1, 1, 1, 2}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnHost,
+                           ge::DT_FLOAT, nullptr);
+    gert::Tensor assistMax({{8, 32, 64, 2}, {8, 32, 64, 2}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnHost,
+                           ge::DT_FLOAT, nullptr);
+    gert::Range<gert::Tensor> gridRange(&gridMin, &gridMax);
+    gert::Range<gert::Tensor> assistRange(&assistMin, &assistMax);
+
+    gert::OpInferShapeRangeContextBuilder builder;
+    builder.OpType("GridUnnormal").OpName("GridUnnormal").IONum(2, 2);
+    builder.InputTensorsRange({&gridRange, &assistRange});
+    builder.OutputTensorDesc(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.OutputTensorDesc(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = builder.Build();
+    auto context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferShapeRange(context), ge::GRAPH_FAILED);
+}

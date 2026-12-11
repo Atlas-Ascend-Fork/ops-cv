@@ -122,10 +122,14 @@ static ge::graphStatus ValidateShape(gert::TilingContext* context, int64_t& boxC
     boxNum = priorsStorage.GetDim(0); // N
     const int64_t batch = bboxesStorage.GetDim(0);
     OP_CHECK_IF(batch < 0 || boxNum < 0,
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "shape dimensions must be non-negative"),
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "shape dimensions must be non-negative, but got batch = %ld, boxNum = %ld",
+                                       batch, boxNum),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(batch != 0 && boxNum > (std::numeric_limits<int64_t>::max() / batch),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "B * N overflows int64_t"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        batch != 0 && boxNum > (std::numeric_limits<int64_t>::max() / batch),
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "B * N overflows int64_t, B = %ld, N = %ld", batch, boxNum),
+        return ge::GRAPH_FAILED);
     boxCount = batch * boxNum; // B * N（空 tensor 时 boxCount=0）
     return ge::GRAPH_SUCCESS;
 }
@@ -214,7 +218,7 @@ static ge::graphStatus YoloxBoundingBoxDecodeTilingFunc(gert::TilingContext* con
     context->SetBlockDim(tiling->needCoreNum);
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
                 OP_LOGE_WITHOUT_REPORT(
-                    context->GetNodeName(), "UB size is insufficient, ubSize=%s, requiredGreaterThan=%s",
+                    context->GetNodeName(), "UB size is insufficient, ubSize=%s bytes, requiredGreaterThan=%s bytes",
                     std::to_string(ubSize).c_str(), std::to_string(DCACHE_SIZE + STATIC_UB_ESTIMATE).c_str()),
                 return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));

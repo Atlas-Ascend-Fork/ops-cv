@@ -46,11 +46,13 @@ static ge::graphStatus ThreeInterpolateTilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     int64_t maxCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(maxCoreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(maxCoreNum == 0, OP_LOGE(context, "coreNum %ld is invalid, must be greater than 0", maxCoreNum),
+                return ge::GRAPH_FAILED);
 
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize %lu is invalid, must be greater than 0", ubSize),
+                return ge::GRAPH_FAILED);
 
     auto featuresInput = context->GetInputShape(IDX_FEATURES);
     OP_CHECK_NULL_WITH_CONTEXT(context, featuresInput);
@@ -238,7 +240,10 @@ static ge::graphStatus ThreeInterpolateTilingFunc(gert::TilingContext* context)
     ws[0] = static_cast<size_t>(sysWorkspaceSize);
 
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "ubSize %lu <= required %lu (DCACHE_SIZE %u + STATIC_UB_ESTIMATE %u)", ubSize,
+                        static_cast<uint64_t>(DCACHE_SIZE) + static_cast<uint64_t>(STATIC_UB_ESTIMATE), DCACHE_SIZE,
+                        STATIC_UB_ESTIMATE),
+                return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
                 OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu, DCACHE_SIZE=%u", ubSize, DCACHE_SIZE),

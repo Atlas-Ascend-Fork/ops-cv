@@ -121,13 +121,16 @@ static ge::graphStatus TilingFuncPointsInPolygons(gert::TilingContext* context)
         // arch35 GM DMA row strides are encoded in 40 bits (in bytes).
         constexpr int64_t maxRowElements = ((1LL << 40) - 1) / sizeof(float);
         if (N > maxElements / 2 || M > maxElements / 8 || N > maxElements / M || M > maxRowElements) {
-            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(opName, "points, polygons",
-                                                      std::to_string(N) + ", " + std::to_string(M),
-                                                      "shape exceeds the supported tensor size or DMA stride range");
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                opName, "points, polygons", std::to_string(N) + ", " + std::to_string(M),
+                ("shape exceeds the supported tensor size or DMA stride range, maxElements=" +
+                 std::to_string(maxElements) + ", maxRowElements=" + std::to_string(maxRowElements))
+                    .c_str());
             return ge::GRAPH_FAILED;
         }
         if (ubSize > std::numeric_limits<uint32_t>::max()) {
-            OP_LOGE(opName, "UB size exceeds the buffer size representation");
+            OP_LOGE(opName, "UB size %lu exceeds the buffer size representation limit %lu", ubSize,
+                    static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()));
             return ge::GRAPH_FAILED;
         }
     }
@@ -203,7 +206,10 @@ static ge::graphStatus TilingFuncPointsInPolygons(gert::TilingContext* context)
             requiredUb = 16ULL * tileN + 64ULL * tileM + 8ULL * tileN * tileM + 24 * scratch + 32;
         }
         if (requiredUb > ubSize || (!useNVec && tileN > std::numeric_limits<uint16_t>::max())) {
-            OP_LOGE(opName, "tile exceeds the UB capacity or DMA block-count range");
+            OP_LOGE(opName,
+                    "tile exceeds the UB capacity or DMA block-count range, requiredUb=%lu, ubSize=%lu, "
+                    "tileN=%ld, tileNMax=%u",
+                    requiredUb, ubSize, tileN, static_cast<uint32_t>(std::numeric_limits<uint16_t>::max()));
             return ge::GRAPH_FAILED;
         }
     }

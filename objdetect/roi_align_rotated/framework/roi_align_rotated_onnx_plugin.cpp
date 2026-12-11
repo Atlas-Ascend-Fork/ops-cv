@@ -38,7 +38,9 @@ namespace {
 static Status SetRoiAlignRotatedByNode(ge::Operator& op_dest, int input_size, int output_size)
 {
     if (input_size != REQ_INPUT_NUM || output_size != REQ_OUTPUT_NUM) {
-        OP_LOGE_WITHOUT_REPORT(GetOpName(op_dest).c_str(), "input num must be 2, output num must be 1.");
+        OP_LOGE_WITHOUT_REPORT(GetOpName(op_dest).c_str(),
+                               "input num must be 2, output num must be 1, but got input num %d, output num %d.",
+                               input_size, output_size);
         return FAILED;
     }
     op_dest.DynamicInputRegister("x", input_size);
@@ -53,7 +55,7 @@ static bool IsRegbasePlatform()
     fe::OptionalInfo optionalInfo;
     if (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) !=
         ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT("RoiAlignRotated", "Get platform info failed, fallback to legacy transposed path.");
+        OP_LOGW("RoiAlignRotated", "Get platform info failed, fallback to legacy transposed path.");
         return false;
     }
     const bool isRegbase = (platformInfo.str_info.short_soc_version == "Ascend950");
@@ -120,8 +122,10 @@ static Status ParseParamsRoiAlignRotated(const ge::Operator& op_src, ge::Operato
     }
 
     if (required_attr_num != REQ_ATTR_NUM) {
-        OP_LOGE_WITHOUT_REPORT(GetOpName(op_dest).c_str(),
-                               "attr output_height, output_width, spatial_scale are required.");
+        OP_LOGE_WITHOUT_REPORT(
+            GetOpName(op_dest).c_str(),
+            "attr output_height, output_width, spatial_scale are required, but got %d of 3 required attrs.",
+            required_attr_num);
         return FAILED;
     }
 
@@ -164,7 +168,7 @@ Status ParseOpToGraphRoiAlignRotated(const ge::Operator& op, ge::Graph& graph)
         op.GetAttr("sampling_ratio", sampling_ratio) != ge::GRAPH_SUCCESS ||
         op.GetAttr("aligned", aligned) != ge::GRAPH_SUCCESS ||
         op.GetAttr("clockwise", clockwise) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(GetOpName(op).c_str(), "get attr failed.");
+        OP_LOGE_WITHOUT_REPORT(GetOpName(op).c_str(), "failed to get attrs sampling_ratio, aligned or clockwise.");
         return FAILED;
     }
 

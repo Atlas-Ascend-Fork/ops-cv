@@ -358,6 +358,34 @@ TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_empty_te
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
+// Empty tensor with UB not above DCACHE_SIZE (128KB) → empty branch reports ubSize too small
+TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_empty_tensor_rejects_small_ub)
+{
+    struct Dilation2DBackpropFilterCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "Dilation2DBackpropFilter",
+        {
+            {{{1, 0, 3, 1}, {1, 0, 3, 1}}, ge::DT_FLOAT, ge::FORMAT_ND}, // x (H=0, empty)
+            {{{2, 2, 1}, {2, 2, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},       // filter
+            {{{1, 0, 3, 1}, {1, 0, 3, 1}}, ge::DT_FLOAT, ge::FORMAT_ND}, // out_backprop
+        },
+        {
+            {{{2, 2, 1}, {2, 2, 1}}, ge::DT_FLOAT, ge::FORMAT_ND}, // y
+        },
+        {
+            gert::TilingContextPara::OpAttr("strides",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+            gert::TilingContextPara::OpAttr("rates", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+            gert::TilingContextPara::OpAttr("padding_mode", Ops::Cv::AnyValue::CreateFrom<std::string>("SAME")),
+            gert::TilingContextPara::OpAttr("pads", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0})),
+            gert::TilingContextPara::OpAttr("ceil_mode", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+            gert::TilingContextPara::OpAttr("data_format", Ops::Cv::AnyValue::CreateFrom<std::string>("NHWC")),
+        },
+        &compileInfo, "Ascend950", 64, 128 * 1024, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
 // Test case 10: dynamic batch, x.N=-1, out_backprop.N=2 (spatial dims legal), tiling adopts
 // out_backprop batch and must succeed
 TEST_F(Dilation2DBackpropFilterTiling, dilation2_d_backprop_filter_fp32_dynamic_batch)

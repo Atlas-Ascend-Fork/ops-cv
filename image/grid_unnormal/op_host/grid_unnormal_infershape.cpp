@@ -60,11 +60,15 @@ static ge::graphStatus CheckInputShape(gert::InferShapeContext* context, const g
     }
     OP_CHECK_IF(
         gridShape->GetDimNum() != kGridRank,
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "grid", "rank is not 4", "grid rank must be 4"),
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "grid",
+            ("rank is " + std::to_string(gridShape->GetDimNum()) + ", expected 4").c_str(), "grid rank must be 4"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(gridShape->GetDim(kLastDimIdx) != ge::UNKNOWN_DIM && gridShape->GetDim(kLastDimIdx) != kCoordDim,
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "grid", "last dim is not 2",
-                                                       "grid last dim must be 2"),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "grid",
+                    ("last dim is " + std::to_string(gridShape->GetDim(kLastDimIdx)) + ", expected 2").c_str(),
+                    "grid last dim must be 2"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(assistShape->GetDimNum() != gridShape->GetDimNum(),
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "assist",
@@ -112,8 +116,10 @@ static ge::graphStatus InferShapeRange4GridUnnormal(gert::InferShapeRangeContext
             return ge::GRAPH_SUCCESS;
         }
         OP_CHECK_IF(shape->GetDimNum() != kGridRank,
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), inputName, "range rank is not 4",
-                                                           "shape range rank must be 4 or unknown"),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), inputName,
+                        ("range rank is " + std::to_string(shape->GetDimNum()) + ", expected 4 or unknown").c_str(),
+                        "shape range rank must be 4 or unknown"),
                     return ge::GRAPH_FAILED);
         return ge::GRAPH_SUCCESS;
     };

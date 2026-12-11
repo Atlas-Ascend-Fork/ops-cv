@@ -269,3 +269,57 @@ TEST_F(ThreeInterpolateTiling, three_interpolate_invalid_rank_weight)
                                               &compileInfo, "Ascend950");
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
 }
+
+// 平台 AIV 核数为 0 → ThreeInterpolateTilingFunc 提前失败
+TEST_F(ThreeInterpolateTiling, three_interpolate_rejects_zero_core_num)
+{
+    struct ThreeInterpolateCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ThreeInterpolate",
+                                              {
+                                                  {{{2, 4, 3}, {2, 4, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_INT32, ge::FORMAT_ND},
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              &compileInfo, "Ascend950", 0, 262144);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
+// 平台 UB 大小为 0 → ThreeInterpolateTilingFunc 提前失败
+TEST_F(ThreeInterpolateTiling, three_interpolate_rejects_zero_ub)
+{
+    struct ThreeInterpolateCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ThreeInterpolate",
+                                              {
+                                                  {{{2, 4, 3}, {2, 4, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_INT32, ge::FORMAT_ND},
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              &compileInfo, "Ascend950", 64, 0);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
+// UB 未超过 DCache 预留（DCACHE_SIZE=128KB）→ SetLocalMemory 阶段失败
+TEST_F(ThreeInterpolateTiling, three_interpolate_rejects_ub_not_above_dcache)
+{
+    struct ThreeInterpolateCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ThreeInterpolate",
+                                              {
+                                                  {{{2, 4, 3}, {2, 4, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_INT32, ge::FORMAT_ND},
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 2, 3}, {2, 2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              &compileInfo, "Ascend950", 64, 128 * 1024);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}

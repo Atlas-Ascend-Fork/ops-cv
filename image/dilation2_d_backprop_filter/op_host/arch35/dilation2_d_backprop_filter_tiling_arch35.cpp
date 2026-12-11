@@ -838,7 +838,9 @@ static ge::graphStatus Dilation2DBackpropFilterTilingFunc(gert::TilingContext* c
         OP_CHECK_IF(FillTilingData(context, fields) != ge::GRAPH_SUCCESS, OP_LOGE(context, "FillTilingData error"),
                     return ge::GRAPH_FAILED);
 
-        OP_CHECK_IF(ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE, OP_LOGE(context, "ubSize too small"),
+        OP_CHECK_IF(ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE,
+                    OP_LOGE(context, "ubSize %lu bytes is too small, which should be greater than %lu bytes", ubSize,
+                            static_cast<uint64_t>(DCACHE_SIZE) + static_cast<uint64_t>(STATIC_UB_ESTIMATE)),
                     return ge::GRAPH_FAILED);
         context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
         return ge::GRAPH_SUCCESS;
