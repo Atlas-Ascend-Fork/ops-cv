@@ -18,3 +18,10 @@ foreach(SUB_DIR ${CURRENT_DIRS})
         add_subdirectory(${SUB_DIR})
     endif()
 endforeach()
+
+add_all_modules_sources(
+    OPTYPE img_raw_decode_post_handle
+    ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT dav_3510
+    TILING_DIR arch35
+)
