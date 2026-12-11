@@ -255,12 +255,15 @@ static ge::graphStatus ROIAlignTilingFunc(gert::TilingContext* context)
                         OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "rois_n",
                                                   Ops::Base::ToString(roisNTensor->GetDataType()).c_str(), "INT32"),
                         return ge::GRAPH_FAILED);
-            OP_CHECK_IF(
-                roisNStorageShape.GetDim(ROIS_DIM_ROIS_N_COUNT) != K,
-                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "rois_n",
-                                          std::to_string(roisNStorageShape.GetDim(ROIS_DIM_ROIS_N_COUNT)).c_str(),
-                                          "rois_n must contain one batch index per rois row (length K)"),
-                return ge::GRAPH_FAILED);
+            OP_CHECK_IF(roisNStorageShape.GetDim(ROIS_DIM_ROIS_N_COUNT) != K,
+                        OP_LOGE_FOR_INVALID_VALUE(
+                            context->GetNodeName(), "rois_n",
+                            std::to_string(roisNStorageShape.GetDim(ROIS_DIM_ROIS_N_COUNT)).c_str(),
+                            ("rois_n must contain one batch index per rois row (length K), but got length " +
+                             std::to_string(roisNStorageShape.GetDim(ROIS_DIM_ROIS_N_COUNT)) +
+                             " and expected K=" + std::to_string(K))
+                                .c_str()),
+                        return ge::GRAPH_FAILED);
             hasRoisN = ROIS_N_PRESENT;
         }
     }

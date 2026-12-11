@@ -97,19 +97,33 @@ static ge::graphStatus InferShapeLut3D(gert::InferShapeContext* context)
             (lutDim0 != ge::UNKNOWN_DIM && lutDim1 != ge::UNKNOWN_DIM && lutDim0 != lutDim1) ||
                 (lutDim0 != ge::UNKNOWN_DIM && lutDim2 != ge::UNKNOWN_DIM && lutDim0 != lutDim2) ||
                 (lutDim1 != ge::UNKNOWN_DIM && lutDim2 != ge::UNKNOWN_DIM && lutDim1 != lutDim2),
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "lut_table", std::to_string(lutDim0).c_str(),
-                                                  "The first three dims of lut_table must be equal"),
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                context->GetNodeName(), "lut_table",
+                (std::to_string(lutDim0) + "," + std::to_string(lutDim1) + "," + std::to_string(lutDim2)).c_str(),
+                ("The first three dims of lut_table must be equal, but got dim0=" + std::to_string(lutDim0) +
+                 ", dim1=" + std::to_string(lutDim1) + ", dim2=" + std::to_string(lutDim2))
+                    .c_str()),
             return GRAPH_FAILED);
         OP_CHECK_IF(
             (lutDim0 != ge::UNKNOWN_DIM && lutDim0 < 1) || (lutDim1 != ge::UNKNOWN_DIM && lutDim1 < 1) ||
                 (lutDim2 != ge::UNKNOWN_DIM && lutDim2 < 1),
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "lut_table", std::to_string(lutDim0).c_str(),
-                                                  "Each of the first three dims of lut_table must be >= 1"),
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                context->GetNodeName(), "lut_table",
+                (std::to_string(lutDim0) + "," + std::to_string(lutDim1) + "," + std::to_string(lutDim2)).c_str(),
+                ("Each of the first three dims of lut_table must be >= 1, but "
+                 "got dim0=" +
+                 std::to_string(lutDim0) + ", dim1=" + std::to_string(lutDim1) + ", dim2=" + std::to_string(lutDim2))
+                    .c_str()),
             return GRAPH_FAILED);
         OP_CHECK_IF(
             lutDim0 > 20 || lutDim1 > 20 || lutDim2 > 20,
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "lut_table", std::to_string(lutDim0).c_str(),
-                                                  "Each of the first three dims of lut_table must be <= 20"),
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                context->GetNodeName(), "lut_table",
+                (std::to_string(lutDim0) + "," + std::to_string(lutDim1) + "," + std::to_string(lutDim2)).c_str(),
+                ("Each of the first three dims of lut_table must be <= 20, but "
+                 "got dim0=" +
+                 std::to_string(lutDim0) + ", dim1=" + std::to_string(lutDim1) + ", dim2=" + std::to_string(lutDim2))
+                    .c_str()),
             return GRAPH_FAILED);
     }
 

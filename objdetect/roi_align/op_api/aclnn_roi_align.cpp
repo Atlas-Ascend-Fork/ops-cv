@@ -65,7 +65,11 @@ static bool CheckFormatValid(const aclTensor* self, const aclTensor* rois, const
         batchIndices->GetStorageFormat() != op::Format::FORMAT_ND ||
         out->GetStorageFormat() != op::Format::FORMAT_NCHW) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Format error. self and out only support NCHW, rois and batchIndices only support ND.");
+                "Format error. self and out only support NCHW, rois and batchIndices only support ND, but got self "
+                "[%s], out [%s], rois [%s], batchIndices [%s].",
+                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString(),
+                op::ToString(rois->GetStorageFormat()).GetString(),
+                op::ToString(batchIndices->GetStorageFormat()).GetString());
         return false;
     }
 

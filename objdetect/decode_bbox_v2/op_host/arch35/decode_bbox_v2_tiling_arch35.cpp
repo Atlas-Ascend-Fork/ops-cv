@@ -65,9 +65,13 @@ ge::graphStatus CheckInputs(gert::TilingContext* ctx, int64_t& dim0, bool& rever
         return ge::GRAPH_FAILED;
     }
     if (dtBoxes != dtAnchors) {
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(nodeName, "boxes, anchors",
-                                               ge::TypeUtils::DataTypeToSerialString(dtAnchors).c_str(),
-                                               "The dtype of anchors must match the dtype of boxes");
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            nodeName, "boxes, anchors", ge::TypeUtils::DataTypeToSerialString(dtAnchors).c_str(),
+            ("The dtype of anchors must match the dtype of boxes, but got boxes [" +
+             std::string(ge::TypeUtils::DataTypeToSerialString(dtBoxes)) + "] and anchors [" +
+             std::string(ge::TypeUtils::DataTypeToSerialString(dtAnchors)) + "]")
+                .c_str());
+
         return ge::GRAPH_FAILED;
     }
 
@@ -144,9 +148,12 @@ ge::graphStatus CheckInputs(gert::TilingContext* ctx, int64_t& dim0, bool& rever
     int64_t a0 = anchorsShape->GetStorageShape().GetDim(0);
     int64_t a1 = anchorsShape->GetStorageShape().GetDim(1);
     if (b0 != a0 || b1 != a1) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "boxes, anchors",
-                                               (std::to_string(b0) + "," + std::to_string(b1)).c_str(),
-                                               "The shape of anchors must match the shape of boxes");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            nodeName, "boxes, anchors", (std::to_string(b0) + "," + std::to_string(b1)).c_str(),
+            ("The shape of anchors must match the shape of boxes, but got boxes (" + std::to_string(b0) + "," +
+             std::to_string(b1) + ") and anchors (" + std::to_string(a0) + "," + std::to_string(a1) + ")")
+                .c_str());
+
         return ge::GRAPH_FAILED;
     }
     if (reversedBox) {

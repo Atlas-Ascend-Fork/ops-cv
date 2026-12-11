@@ -63,7 +63,9 @@ static ge::graphStatus InferShapeROIAlign(gert::InferShapeContext* context)
     const gert::Shape* roisShape = context->GetInputShape(IDX_ROIS);
     gert::Shape* outShape = context->GetOutputShape(IDX_OUTPUT);
     if (featuresShape == nullptr || roisShape == nullptr || outShape == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(opName, "Input or output shape is nullptr");
+        OP_LOGE_WITHOUT_REPORT(opName, "Input or output shape is nullptr, null shapes: %s%s%s",
+                               featuresShape == nullptr ? "features " : "", roisShape == nullptr ? "rois " : "",
+                               outShape == nullptr ? "output" : "");
         return GRAPH_FAILED;
     }
     // UnknownRank: if either input is unknown rank, output rank cannot be determined
