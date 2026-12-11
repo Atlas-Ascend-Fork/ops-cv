@@ -131,7 +131,7 @@ static ge::graphStatus InferShapeScaleAndTranslate(gert::InferShapeContext* cont
     int64_t outputHeight = ge::UNKNOWN_DIM;
     int64_t outputWidth = ge::UNKNOWN_DIM;
     OP_CHECK_IF(ReadSizeValues(context, sizeShape, outputHeight, outputWidth) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "ReadSizeValues failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "ReadSizeValues failed"), return ge::GRAPH_FAILED);
 
     // Construct output: y = [batch, output_height, output_width, channels]
     yShape->SetDimNum(kOutputRank);
