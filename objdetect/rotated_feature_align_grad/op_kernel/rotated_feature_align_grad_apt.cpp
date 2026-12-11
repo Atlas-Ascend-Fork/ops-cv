@@ -27,9 +27,9 @@ __global__ __aicore__ void rotated_feature_align_grad(GM_ADDR dy, GM_ADDR bboxes
     GET_TILING_DATA_WITH_STRUCT(RotatedFeatureAlignGradTilingData, tilingData, tiling);
 
     if constexpr (schMode == ROTATED_FEATURE_ALIGN_GRAD_MODE_POINTS_1) {
-        NsRotatedFeatureAlignGrad::Process<DTYPE_DY, 1>(dy, bboxes, dx, &tilingData);
+        NsRotatedFeatureAlignGrad::Process<DTYPE_DY, 1>(dy, bboxes, dx, workspace, &tilingData);
     } else if constexpr (schMode == ROTATED_FEATURE_ALIGN_GRAD_MODE_POINTS_5) {
-        NsRotatedFeatureAlignGrad::Process<DTYPE_DY, NsRotatedFeatureAlignGrad::MAX_SAMPLE_POINTS>(dy, bboxes, dx,
-                                                                                                   &tilingData);
+        NsRotatedFeatureAlignGrad::Process<DTYPE_DY, NsRotatedFeatureAlignGrad::MAX_SAMPLE_POINTS>(
+            dy, bboxes, dx, workspace, &tilingData);
     }
 }

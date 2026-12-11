@@ -73,9 +73,147 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     return ge::GRAPH_SUCCESS;
 }
 
+// 确定性模式用户 workspace（见 op_kernel/..._simt.h 的确定性模式）：align2048(slices*8*N*H*W*C) 定点累加缓冲
+// （int32 对或 int64，均为 8 字节/元素）+ align2048(平面最大值槽位) + 元素不足时的 160 KB 冲洗区。
+constexpr int64_t DET_WS_ALIGN = 2048;
+constexpr int64_t DET_SLICE_MAX = 8;          // C < 32 时分片数上限，须与 kernel 侧一致
+constexpr int64_t DET_SLICE_MAX_C = 32;       // C 小于该值时启用分片，须与 kernel 侧一致
+constexpr int64_t DET_SLICE_BYTES = 67108864; // 分片累加缓冲预算（64 MB），须与 kernel 侧一致
+constexpr int64_t DET_SEG_MAX = 16;           // C >= 32 时每 32 个平面的最大值段数，须与 kernel 侧一致
+constexpr int64_t DET_SEG_LEN = 64; // C < 32 时求平面最大值的像素段长度，须与 kernel 侧一致
+constexpr int64_t DET_PLANE_SLOT_BYTES = 4;
+constexpr int64_t DET_GATHER_MAX_OPS = 5000000; // 顺序累加的 (N*H*W*C)*(H*W*points) 上限，须与 kernel 侧一致
+constexpr int64_t DET_GATHER_Q_MAX_C = 16; // 顺序累加乘积表按通道存放的通道数上限，须与 kernel 侧一致
+constexpr int64_t DET_GATHER_CHUNK = 2; // 顺序累加每个线程负责的相邻输出像素数，须与 kernel 侧一致
+constexpr int64_t DET_FLUSH_WORDS = 20480; // 多核收尾前流式读取的无关数据量，须与 kernel 侧一致
+constexpr int64_t DET_WARP_SIZE = 32;
+constexpr int64_t DET_SLOTS = 16;    // 每个块的 warp 数（512 线程）
+constexpr int64_t DET_THREADS = 512; // 每个块的线程数，须与 kernel 侧一致
+
+// 确定性模式下 H*W 较小时改用顺序累加：结果与参考实现逐位一致，计算量与 (N*H*W*C)*(H*W*points) 成正比
+static bool UseOrderedAccum(int64_t totalElements, int64_t hw, int64_t points)
+{
+    if (hw <= 0 || points <= 0) {
+        return false;
+    }
+    return totalElements <= DET_GATHER_MAX_OPS / (hw * points);
+}
+
 static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 {
     int64_t userWorkspaceSize = 0;
+    if (context->GetDeterministic() != 0) {
+        auto dyShapePtr = context->GetInputShape(kDyIdx);
+        OP_CHECK_NULL_WITH_CONTEXT(context, dyShapePtr);
+        const auto& dyShape = dyShapePtr->GetStorageShape();
+        int64_t total = 1;
+        bool sizeValid = true;
+        for (size_t i = 0; i < dyShape.GetDimNum(); ++i) {
+            int64_t dim = dyShape.GetDim(i);
+            if (dim <= 0) {
+                total = 0;
+                sizeValid = false;
+                break;
+            }
+            if (total > std::numeric_limits<int64_t>::max() / dim) {
+                sizeValid = false;
+                break;
+            }
+            total *= dim;
+        }
+        if (sizeValid && total > 0) {
+            constexpr int64_t int64Max = std::numeric_limits<int64_t>::max();
+            constexpr int64_t wordBytes = static_cast<int64_t>(sizeof(int64_t));
+            // 分片规则须与 kernel 侧一致：C < 32 时分片数取 2 的幂（上限 DET_SLICE_MAX，元素数不少于 8
+            // 个分片元素）且不超过预算， 否则为 1
+            const bool is4D = dyShape.GetDimNum() == DY_DIM_NUM;
+            const bool smallC = is4D && dyShape.GetDim(DIM_IDX_C) < DET_SLICE_MAX_C;
+            int64_t points = 1;
+            if (is4D) {
+                const gert::RuntimeAttrs* attrs = context->GetAttrs();
+                if (attrs != nullptr) {
+                    const int64_t* pointsPtr = attrs->GetInt(ATTR_POINTS);
+                    points = (pointsPtr != nullptr) ? *pointsPtr : 1;
+                }
+            }
+            const int64_t dimH = is4D ? dyShape.GetDim(DIM_IDX_H) : 0;
+            const int64_t dimW = is4D ? dyShape.GetDim(DIM_IDX_W) : 0;
+            const int64_t dimN = is4D ? dyShape.GetDim(DIM_IDX_N) : 0;
+            const int64_t dimC = is4D ? dyShape.GetDim(DIM_IDX_C) : 0;
+            if (is4D && UseOrderedAccum(total, dimH * dimW, points)) {
+                // 顺序累加：查找表为每个输入位置的每个采样点保存 4 个角点的表项
+                // 查找表 [n][角点][表项] 的目标像素（int32），以及按 [n][通道][角点][表项]
+                // 存放的输入值×权重（float，通道数多时改为不分通道的权重） 其后是跳过位图：每个平面每个角点、每组 16
+                // 个表项占 ceil(像素组数/32) 个字，像素组数向上补齐到 32 的倍数
+                const int64_t jn2 = (dimH * dimW * points + 15) & ~static_cast<int64_t>(15);
+                const int64_t chunks = (dimH * dimW + DET_GATHER_CHUNK - 1) / DET_GATHER_CHUNK;
+                const int64_t rounds = jn2 / 16;
+                const int64_t wordsPerGroup = ((chunks + 31) & ~static_cast<int64_t>(31)) / 32;
+                const int64_t chanT = dimC <= DET_GATHER_Q_MAX_C ? dimC : 1;
+                const int64_t tableInts = dimN * 4 * (jn2 + chanT * jn2 + rounds * wordsPerGroup);
+                if (tableInts > (int64Max - DET_WS_ALIGN) / DET_PLANE_SLOT_BYTES) {
+                    OP_LOGE(context, "RotatedFeatureAlignGrad: deterministic workspace size overflows int64");
+                    return ge::GRAPH_FAILED;
+                }
+                const int64_t tableBytes = tableInts * DET_PLANE_SLOT_BYTES;
+                userWorkspaceSize = (tableBytes + DET_WS_ALIGN - 1) & ~(DET_WS_ALIGN - 1);
+            } else {
+                int64_t slices = 1;
+                if (smallC) {
+                    while (slices < DET_SLICE_MAX && slices * 2 * wordBytes <= DET_SLICE_BYTES / total &&
+                           slices * 2 * wordBytes <= total) {
+                        slices *= 2;
+                    }
+                }
+                // 除式检查必须先于乘法：total*slices*8 先溢出会使后续守卫对负值/回绕值恒不生效
+                if (total > int64Max / (slices * wordBytes) ||
+                    total > (int64Max - DET_WS_ALIGN) / (slices * wordBytes)) {
+                    OP_LOGE(context, "RotatedFeatureAlignGrad: deterministic workspace size overflows int64");
+                    return ge::GRAPH_FAILED;
+                }
+                userWorkspaceSize = (total * slices * wordBytes + DET_WS_ALIGN - 1) & ~(DET_WS_ALIGN - 1);
+                // 平面最大值槽位：C < 32 时每平面 ceil(H*W/DET_SEG_LEN) 个空间段（按平面连续存放，段数向上取整到 32），
+                // 否则按 32 个平面一行的 DET_SEG_MAX 段；形状非 4D 时留给 ValidateShape 拒绝。各维此时均 > 0 且
+                // total = N*H*W*C 不溢出，故 H*W、N*C 均不超过 total。
+                if (is4D) {
+                    const int64_t hw = dimH * dimW;
+                    // C < 32：每平面 1 个槽位（按 512 对齐）+ 各块私有的暂存区 [平面][段]（每平面段数取 2 的幂，每段
+                    // DET_SEG_LEN 像素，每块负责的一段连续的平面向上对齐到 32，暂存区总大小不超过 (平面数 + 32 * 核数)
+                    // * 每平面段数）， 与每核 512 个槽位取较大者；否则 16 段 x ceil(平面数/32) 行
+                    int64_t planeInts = 0;
+                    if (smallC) {
+                        int64_t cores = 0;
+                        {
+                            auto ascendcPlat = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+                            cores = ascendcPlat.GetCoreNumAiv();
+                        }
+                        const int64_t slots = (dimN * dimC + DET_THREADS - 1) / DET_THREADS * DET_THREADS;
+                        int64_t log2Segs = 0;
+                        while ((static_cast<int64_t>(1) << log2Segs) * DET_SEG_LEN < hw) {
+                            ++log2Segs;
+                        }
+                        const int64_t segStaging = (dimN * dimC + 32 * cores) << log2Segs;
+                        planeInts = slots + std::max(cores * DET_THREADS, segStaging);
+                    } else {
+                        const int64_t rowInts = (dimN * dimC + DET_WARP_SIZE - 1) / DET_WARP_SIZE * DET_WARP_SIZE;
+                        planeInts = DET_SEG_MAX * rowInts;
+                    }
+                    if (planeInts > int64Max / DET_PLANE_SLOT_BYTES ||
+                        planeInts * DET_PLANE_SLOT_BYTES > int64Max - userWorkspaceSize - DET_WS_ALIGN) {
+                        OP_LOGE(context, "RotatedFeatureAlignGrad: deterministic workspace size overflows int64");
+                        return ge::GRAPH_FAILED;
+                    }
+                    userWorkspaceSize += (planeInts * DET_PLANE_SLOT_BYTES + DET_WS_ALIGN - 1) & ~(DET_WS_ALIGN - 1);
+                }
+                // 冲洗区始终预留：收尾 VF 的防优化写入固定落在冲洗区末字，不随冲洗数据的来源（dy 或冲洗区）变化
+                if (userWorkspaceSize > int64Max - DET_FLUSH_WORDS * wordBytes) {
+                    OP_LOGE(context, "RotatedFeatureAlignGrad: deterministic workspace size overflows int64");
+                    return ge::GRAPH_FAILED;
+                }
+                userWorkspaceSize += DET_FLUSH_WORDS * wordBytes;
+            }
+        }
+    }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     uint64_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
@@ -263,7 +401,15 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, int32_t N, i
         return ge::GRAPH_FAILED;
     }
     int32_t needCoreNum = 0;
-    if (totalElements > 0) {
+    const bool orderedAccum = context->GetDeterministic() != 0 &&
+                              UseOrderedAccum(totalElements, static_cast<int64_t>(H) * W, points);
+    if (context->GetDeterministic() != 0 && C < DET_SLICE_MAX_C && totalElements > 0 && !orderedAccum) {
+        // 确定性 + 小通道：核数按散射 VF 的工作项数（输入位置 × 平面 × 采样点）推导，须与 kernel 侧一致；
+        // 先除后乘，避免 totalElements 接近 int64 上界时溢出
+        const int64_t detCore = totalElements / DET_THREADS * points +
+                                (totalElements % DET_THREADS * points + DET_THREADS - 1) / DET_THREADS;
+        needCoreNum = static_cast<int32_t>(std::max<int64_t>(1, std::min(maxCoreNum, detCore)));
+    } else if (totalElements > 0) {
         // 溢出安全的向上取整：totalElements 可达 INT64_MAX，先加法会溢出，改为除法+余数判断。
         int64_t blockFactor = totalElements / maxCoreNum;
         if (totalElements % maxCoreNum != 0) {
@@ -295,7 +441,19 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, int32_t N, i
     tiling->needCoreNum = needCoreNum;
     tiling->spatial_scale = spatial_scale;
     tiling->points = points;
+    tiling->isDeterministic = (context->GetDeterministic() != 0) ? 1 : 0;
+    tiling->useOrderedAccum = orderedAccum ? 1 : 0;
     DumpTilingData(context, tiling);
+    // kernel 内阶段间使用 SyncAll 跨核同步，需声明多核同步调度模式
+    // （同 dilation2_d_backprop_input 先例：SyncAll 屏障要求该调度模式，否则阶段间
+    // 排序不成立，初始化/累加/收尾读写的先后不可保证，产生跨 run 不一致的丢失更新）。
+    constexpr int32_t SCHEDULE_MODE_MULTI_CORE_SYNC = 1;
+    // 默认路径的 kernel 不使用 SyncAll，保持原有的调度模式不变
+    if (context->GetDeterministic() != 0 &&
+        context->SetScheduleMode(SCHEDULE_MODE_MULTI_CORE_SYNC) != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context, "RotatedFeatureAlignGrad: SetScheduleMode failed");
+        return ge::GRAPH_FAILED;
+    }
     uint32_t blockDim = (needCoreNum > 0) ? static_cast<uint32_t>(needCoreNum) : DEFAULT_BLOCK_DIM;
     context->SetBlockDim(blockDim);
     return ge::GRAPH_SUCCESS;

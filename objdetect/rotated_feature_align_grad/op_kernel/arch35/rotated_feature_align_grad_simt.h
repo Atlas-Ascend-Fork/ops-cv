@@ -20,8 +20,11 @@
  *     （此前的输出并行 gather 为 O(N*(H*W)^2*C*points)，大特征图不可执行。）
  *   - 两阶段启动：InitDxKernel 先写 dx=dy（自梯度基线），SyncAll 后 ScatterKernel
  *     原子累加各采样点贡献，避免初始化与累加竞争
- *   - 累加顺序由原子操作调度决定（非确定）；浮点比较按 mix_tolerance 容差进行，
- *     顺序差异在最后一个 ULP 量级，由容差吸收
+ *   - 确定性模式（tilingData->isDeterministic，由 TilingContext GetDeterministic 驱动）：
+ *     清零+平面最大值 / 散射 / 收尾三次 VF 之间用 SyncAll 分隔；贡献以逐平面 2^e 刻度定点化后用整数原子
+ *     累加到用户 workspace（C < 32 时累加缓冲按输入位置分片，以分摊同地址的原子加），整数求和与顺序无关，
+ *     收尾统一还原，跨 run 位级一致。
+ *   - 非确定性模式（默认）：float 原子累加顺序随调度变化，末位 ULP 差异由容差吸收
  *   - POINTS as template int32_t, if constexpr eliminates runtime branches
  *   - Simt::UintDiv for NHW index decomposition (chained fast division)
  *   - Unified 512 threads (MDE design: 64 registers/thread)
@@ -37,6 +40,7 @@
 #include "simt_api/math_functions.h"
 #include "simt_api/device_atomic_functions.h"
 #include "simt_api/device_sync_functions.h"
+#include "simt_api/device_warp_functions.h"
 #include "rotated_feature_align_grad_tiling_data.h"
 #include "rotated_feature_align_grad_tiling_key.h"
 
@@ -69,6 +73,64 @@ static constexpr int32_t SAMPLE_SLOT_CORNER_3 = 4;
 // MMCV bilinear_interpolate_gradient 越界语义：采样坐标 < -1 或 > H/W 时四角权重全零
 static constexpr float BILINEAR_OOB_LOW_BOUND = -1.0f;
 static constexpr float HALF_FACTOR = 0.5f;
+
+// 确定性模式：float 原子加的浮点顺序随硬件调度变化，跨 run 输出末位不同（一致性问题）。
+// 改用整数定点原子累加（整数加法可交换/结合，与执行顺序无关），结束后统一还原为 float。
+// 刻度按平面 (n,c) 自适应：e = min(32, bias - exp2(max|dy| of plane))。
+static constexpr int64_t FP_SATURATION = 288230376151711743LL; // INT64_MAX / 32
+static constexpr int64_t DET_PAIR_SATURATION = 1073741823LL;   // 2^30 - 1
+// int32 对累加（q=(c+2^15)>>16，r=c-(q<<16)）在单地址贡献数 K < 2^16 时精确：|Σr| <= K*2^15 < 2^31
+static constexpr int64_t DET_PAIR_LIMIT = 65536;
+static constexpr int32_t DET_PAIR_BIAS = 29;
+static constexpr int32_t DET_MAX_SCALE_EXP = 32;
+static constexpr int32_t DET_WARP_SIZE = 32;
+static constexpr int32_t DET_SLOTS = THREAD_NUM / DET_WARP_SIZE;
+
+union DetFloatBits {
+    uint32_t u;
+    float f;
+};
+
+__simt_callee__ __aicore__ inline int32_t DetAbsBits(float v)
+{
+    DetFloatBits fb;
+    fb.f = v;
+    return static_cast<int32_t>(fb.u & 0x7fffffffu);
+}
+
+__simt_callee__ __aicore__ inline float DetPow2(int32_t e)
+{
+    DetFloatBits fb;
+    fb.u = static_cast<uint32_t>(e + 127) << 23;
+    return fb.f;
+}
+
+__simt_callee__ __aicore__ inline int32_t DetScaleExp(int32_t maxBits, int32_t bias)
+{
+    if (maxBits <= 0) {
+        return DET_MAX_SCALE_EXP;
+    }
+    const int32_t cand = bias - ((maxBits >> 23) - 127);
+    return (cand < DET_MAX_SCALE_EXP) ? cand : DET_MAX_SCALE_EXP;
+}
+
+// pair：int32 对模式，单次贡献饱和在 2^30-1；否则为 int64 回退模式的 INT64_MAX/32
+__simt_callee__ __aicore__ inline int64_t ToFixedPoint(float v, float scale, bool pair)
+{
+    float scaled = v * scale;
+    if (scaled != scaled) { // NaN：非有限输入不在交付范围，置 0 避免未定义行为
+        return 0;
+    }
+    const float satF = pair ? 1073741824.0f : static_cast<float>(FP_SATURATION);
+    const int64_t sat = pair ? DET_PAIR_SATURATION : FP_SATURATION;
+    if (scaled > satF) {
+        return sat;
+    }
+    if (scaled < -satF) {
+        return -sat;
+    }
+    return static_cast<int64_t>(roundf(scaled));
+}
 
 // 一个采样点的四角目标像素与权重（与 golden _mmcv_bilinear_terms 逐项对应：
 // 越界/非有限坐标整点跳过；fy/fx 下限钳 0 后取整；y_low>=H-1 时 y_low=y_high=H-1）
@@ -177,9 +239,7 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpRotatedFeatur
         int64_t inIdx = static_cast<int64_t>(inIdxU);
         uint64_t uIn = inIdxU;
         uint64_t afterW = Simt::UintDiv(uIn, magicW, shiftW);
-        int32_t w = static_cast<int32_t>(uIn - afterW * static_cast<uint64_t>(W));
         uint64_t n_u64 = Simt::UintDiv(afterW, magicH, shiftH);
-        int32_t h = static_cast<int32_t>(afterW - n_u64 * static_cast<uint64_t>(H));
         int32_t n = static_cast<int32_t>(n_u64);
         int64_t bboxBase = inIdx * BBOX_LAST_DIM;
         float roi_y = static_cast<float>(bboxes[bboxBase + BBOX_IDX_Y]) * spatial_scale;
@@ -234,9 +294,1060 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpRotatedFeatur
     }
 }
 
+// ===== 确定性模式：三次 VF + 两次 SyncAll =====
+// SyncAll 在 SetScheduleMode(1) 下保证跨核 VF 完成顺序。累加缓冲每元素 8 字节（int32 对 [Q,R] 或单个 int64），分为
+// slices 个分片以分摊同地址原子，收尾逐元素对各分片求和（整数和与顺序无关）。SIMT 核的 DCache 不具备一致性：普通读取
+// 可能返回本核缓存的旧行（其他核原子更新之前的副本），且同一 block 在不同 VF 中未必落在同一个核上。
+// 因此累加字不多时清零改用原子操作（不在本核留下普通写入的旧副本），收尾直接普通读取；累加字较多时清零用普通写入，
+// 收尾 VF 先流式读取 160 KB 无关数据把旧行全部挤出，再用普通读取取回累加字。
+// 每次 VF 启动的固定开销随该 VF 的代码体积增长，故按 C 是否 >= 32 分别使用独立的 VF。
+static constexpr int32_t DET_SEG_MAX_LOG2 = 4; // C >= 32：平面最大值的空间段数上限（2 的幂），须与 tiling 侧一致
+static constexpr int32_t DET_SEG_LEN = 64; // C < 32：求平面最大值时每个线程负责的像素段长度，须与 tiling 侧一致
+static constexpr int32_t DET_SLICE_MAX_LOG2 = 3;     // C < 32：分片数上限 8，须与 tiling 侧一致
+static constexpr int64_t DET_SLICE_BYTES = 67108864; // 分片累加缓冲预算（64 MB），须与 tiling 侧一致
+static constexpr int64_t DET_ATOMIC_ZERO_MAX_WORDS = 131072; // 采用原子清零的累加字总数上限
+static constexpr int32_t DET_GATHER_Q_MAX_C = 16; // 顺序累加乘积表按通道存放的通道数上限，须与 tiling 侧一致
+static constexpr int32_t DET_GATHER_CHUNK = 2; // 顺序累加每个线程负责的相邻输出像素数，须与 tiling 侧一致
+static constexpr int32_t DET_GATHER_CCHUNK = 16; // 顺序累加建表阶段每个线程负责的通道数
+static constexpr int64_t DET_FLUSH_WORDS = 20480; // 冲洗读取量（160 KB，大于 128 KB 的 DCache），须与 tiling 侧一致
+static constexpr int64_t DET_FLUSH_MIN_E = 65536; // 元素数达到该值时冲洗数据取自 dy，否则取自 workspace 冲洗区
+
+__simt_callee__ __aicore__ inline void DetAccAdd(__gm__ int64_t* acc, bool pair, int64_t idx, int64_t c)
+{
+    if (pair) {
+        __gm__ int32_t* w = reinterpret_cast<__gm__ int32_t*>(acc + idx);
+        const int64_t q = (c + 32768) >> 16;
+        asc_atomic_add(w, static_cast<int32_t>(q));
+        asc_atomic_add(w + 1, static_cast<int32_t>(c - (q << 16)));
+    } else {
+        asc_atomic_add(acc + idx, c);
+    }
+}
+
+// 清零一个累加字。atomicZero 时用原子与：不在本核 DCache 留下普通写入的旧副本，收尾阶段可直接普通读取而无需清缓存
+__simt_callee__ __aicore__ inline void DetZeroAcc(__gm__ int64_t* acc, int64_t idx, bool atomicZero)
+{
+    if (atomicZero) {
+        __gm__ int32_t* w = reinterpret_cast<__gm__ int32_t*>(acc + idx);
+        asc_atomic_max(w, 0);
+        asc_atomic_min(w, 0);
+        asc_atomic_max(w + 1, 0);
+        asc_atomic_min(w + 1, 0);
+    } else {
+        acc[idx] = 0;
+    }
+}
+
+// 写入一个平面最大值槽位（每个槽位只有一个写入者）。用原子操作而不是普通写入：普通写入的数据可能留在本核 DCache 中
+// 尚未写回内存，其他核在下一个 VF 中读到的会是内存中的旧内容。先取最小值再取最大值，结果恒为 val
+__simt_callee__ __aicore__ inline void DetStorePlaneMax(__gm__ int32_t* slot, int32_t val)
+{
+    asc_atomic_min(slot, val);
+    asc_atomic_max(slot, val);
+}
+
+// 多核时先流式读取 160 KB 无关数据，把本核 DCache 中的旧行全部挤出；每轮 16 次相互独立的读取。
+template <typename T>
+__simt_callee__ __aicore__ inline void DetFlushDCache(const __gm__ T* src, __gm__ int64_t* flush, int64_t totalElements)
+{
+    if (gridDim.x <= 1) {
+        return;
+    }
+    const __gm__ int32_t* words = (totalElements >= DET_FLUSH_MIN_E) ? reinterpret_cast<const __gm__ int32_t*>(src) :
+                                                                       reinterpret_cast<const __gm__ int32_t*>(flush);
+    const int64_t step = static_cast<int64_t>(blockDim.x) * 16;
+    int64_t sum = 0;
+    // 最后一组的 16 次读取不得越过冲洗区（每轮读取 base .. base + 15*blockDim.x）
+    for (int64_t base = static_cast<int64_t>(threadIdx.x); base + 15 * blockDim.x < DET_FLUSH_WORDS * 2; base += step) {
+        const int64_t b0 = base;
+        const int64_t b1 = base + blockDim.x;
+        const int64_t b2 = base + 2 * blockDim.x;
+        const int64_t b3 = base + 3 * blockDim.x;
+        const int64_t b4 = base + 4 * blockDim.x;
+        const int64_t b5 = base + 5 * blockDim.x;
+        const int64_t b6 = base + 6 * blockDim.x;
+        const int64_t b7 = base + 7 * blockDim.x;
+        const int64_t b8 = base + 8 * blockDim.x;
+        const int64_t b9 = base + 9 * blockDim.x;
+        const int64_t b10 = base + 10 * blockDim.x;
+        const int64_t b11 = base + 11 * blockDim.x;
+        const int64_t b12 = base + 12 * blockDim.x;
+        const int64_t b13 = base + 13 * blockDim.x;
+        const int64_t b14 = base + 14 * blockDim.x;
+        const int64_t b15 = base + 15 * blockDim.x;
+        sum += words[b0] + words[b1] + words[b2] + words[b3] + words[b4] + words[b5] + words[b6] + words[b7] +
+               words[b8] + words[b9] + words[b10] + words[b11] + words[b12] + words[b13] + words[b14] + words[b15];
+    }
+    if (sum == 0x12345678) {
+        flush[DET_FLUSH_WORDS - 1] = sum; // 不可达：仅防止读取被优化掉；写入冲洗区末字，不触碰平面最大值槽位
+    }
+}
+
+// 平面刻度指数 e = min(32, bias - exp2(max|dy| of plane))；多空间段时对各段槽位取最大
+__simt_callee__ __aicore__ inline int32_t DetPlaneExp(const __gm__ int32_t* planeMax, int64_t slotStride, int32_t segs,
+                                                      int64_t p, int32_t bias)
+{
+    int32_t m = planeMax[p];
+    for (int32_t s = 1; s < segs; ++s) {
+        const int32_t v = planeMax[static_cast<int64_t>(s) * slotStride + p];
+        if (v > m) {
+            m = v;
+        }
+    }
+    return DetScaleExp(m, bias);
+}
+
+// VF1（C >= 32）：warp 工作项 = (平面 tile, 空间段)，lane 对应 tile 内连续平面；遍历段内像素清零累加槽位并求平面
+// max|dy|
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetInitMaxKernel(
+    int64_t hw, int32_t C, int64_t items, int32_t log2Seg, int64_t segLen, uint64_t magicC, uint64_t shiftC,
+    int64_t planeNum, __gm__ T* dy, __gm__ int64_t* acc, __gm__ int32_t* planeMax, bool atomicZero)
+{
+    const int32_t lane = static_cast<int32_t>(threadIdx.x) & (DET_WARP_SIZE - 1);
+    const int32_t warp = static_cast<int32_t>(threadIdx.x) >> 5;
+    const int64_t stride = static_cast<int64_t>(gridDim.x) * DET_SLOTS;
+    const int64_t slotStride = (items >> log2Seg) << 5;
+    const int64_t cStride = static_cast<int64_t>(C);
+    for (int64_t g = static_cast<int64_t>(blockIdx.x) * DET_SLOTS + warp; g < items; g += stride) {
+        const int64_t p = ((g >> log2Seg) << 5) + lane;
+        const int64_t seg = g & ((static_cast<int64_t>(1) << log2Seg) - 1);
+        const int64_t px0 = seg * segLen;
+        const int64_t pxEnd = (px0 + segLen < hw) ? px0 + segLen : hw;
+        int32_t localMax = 0;
+        if (p < planeNum && px0 < hw) {
+            const uint64_t pU = static_cast<uint64_t>(p);
+            const int64_t n = static_cast<int64_t>(Simt::UintDiv(pU, magicC, shiftC));
+            const int64_t base = n * hw * cStride + static_cast<int64_t>(pU - static_cast<uint64_t>(n) * cStride);
+            int64_t px = px0;
+            for (; px + 8 <= pxEnd; px += 8) {
+                const int64_t i0 = base + px * cStride;
+                const int64_t i1 = i0 + cStride;
+                const int64_t i2 = i1 + cStride;
+                const int64_t i3 = i2 + cStride;
+                const int64_t i4 = i3 + cStride;
+                const int64_t i5 = i4 + cStride;
+                const int64_t i6 = i5 + cStride;
+                const int64_t i7 = i6 + cStride;
+                const float v0 = dy[i0];
+                const float v1 = dy[i1];
+                const float v2 = dy[i2];
+                const float v3 = dy[i3];
+                const float v4 = dy[i4];
+                const float v5 = dy[i5];
+                const float v6 = dy[i6];
+                const float v7 = dy[i7];
+                DetZeroAcc(acc, i0, atomicZero);
+                DetZeroAcc(acc, i1, atomicZero);
+                DetZeroAcc(acc, i2, atomicZero);
+                DetZeroAcc(acc, i3, atomicZero);
+                DetZeroAcc(acc, i4, atomicZero);
+                DetZeroAcc(acc, i5, atomicZero);
+                DetZeroAcc(acc, i6, atomicZero);
+                DetZeroAcc(acc, i7, atomicZero);
+                int32_t m = DetAbsBits(v0);
+                m = (DetAbsBits(v1) > m) ? DetAbsBits(v1) : m;
+                m = (DetAbsBits(v2) > m) ? DetAbsBits(v2) : m;
+                m = (DetAbsBits(v3) > m) ? DetAbsBits(v3) : m;
+                m = (DetAbsBits(v4) > m) ? DetAbsBits(v4) : m;
+                m = (DetAbsBits(v5) > m) ? DetAbsBits(v5) : m;
+                m = (DetAbsBits(v6) > m) ? DetAbsBits(v6) : m;
+                m = (DetAbsBits(v7) > m) ? DetAbsBits(v7) : m;
+                localMax = (m > localMax) ? m : localMax;
+            }
+            for (; px < pxEnd; ++px) {
+                const int64_t idx = base + px * cStride;
+                const int32_t bits = DetAbsBits(dy[idx]);
+                DetZeroAcc(acc, idx, atomicZero);
+                if (bits > localMax) {
+                    localMax = bits;
+                }
+            }
+        }
+        DetStorePlaneMax(planeMax + seg * slotStride + p, localMax);
+    }
+}
+
+// VF1（C < 32）：清零各分片累加缓冲；平面最大值分两步求，两步都只在块内进行：每个块负责一段连续的平面，
+// 各段 max|dy| 写入本块私有的暂存区 [平面][段]；块内同步后每个线程对本块的一个平面的各段取最大，写入 planeMax[p]。
+// 每块负责的平面数向上对齐到 32：一个缓存行（128 字节）正好容纳 32 个 planeMax 槽位，同一个缓存行只由一个核写入，
+// 避免不同核用普通写入修改同一缓存行
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetInitSmallKernel(
+    int64_t totalElements, int32_t slices, int64_t hw, int32_t C, uint64_t magicC, uint64_t shiftC, int64_t planeNum,
+    __gm__ T* dy, __gm__ int64_t* acc, __gm__ int32_t* planeMax, __gm__ int32_t* staging, bool atomicZero)
+{
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    const int64_t tid = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const int64_t total = totalElements * slices;
+    // 每轮 8 个字，使同一轮内的原子操作相互独立
+    int64_t i = tid;
+    for (; i + 7 * stride < total; i += 8 * stride) {
+        DetZeroAcc(acc, i, atomicZero);
+        DetZeroAcc(acc, i + stride, atomicZero);
+        DetZeroAcc(acc, i + 2 * stride, atomicZero);
+        DetZeroAcc(acc, i + 3 * stride, atomicZero);
+        DetZeroAcc(acc, i + 4 * stride, atomicZero);
+        DetZeroAcc(acc, i + 5 * stride, atomicZero);
+        DetZeroAcc(acc, i + 6 * stride, atomicZero);
+        DetZeroAcc(acc, i + 7 * stride, atomicZero);
+    }
+    for (; i < total; i += stride) {
+        DetZeroAcc(acc, i, atomicZero);
+    }
+    // 每平面段数取 2 的幂，须与 tiling 侧一致
+    int32_t log2Segs = 0;
+    while ((static_cast<int64_t>(1) << log2Segs) * DET_SEG_LEN < hw) {
+        ++log2Segs;
+    }
+    const int64_t segs = static_cast<int64_t>(1) << log2Segs;
+    // 每块平面数 = ceil(平面数 / 块数) 向上对齐到 32，须与 tiling 侧一致
+    const int64_t perBlock = (((planeNum + gridDim.x - 1) / gridDim.x + DET_WARP_SIZE - 1) & ~(DET_WARP_SIZE - 1));
+    const int64_t pLo = perBlock * blockIdx.x;
+    const int64_t planeCnt = (pLo + perBlock <= planeNum) ? perBlock : ((planeNum > pLo) ? planeNum - pLo : 0);
+    __gm__ int32_t* stage = staging + perBlock * segs * blockIdx.x;
+    const int64_t cStride = static_cast<int64_t>(C);
+    for (int64_t it = threadIdx.x; it < planeCnt * segs; it += blockDim.x) {
+        const int64_t p = pLo + (it >> log2Segs);
+        const int64_t px0 = (it & (segs - 1)) * DET_SEG_LEN;
+        const int64_t pxEnd = (px0 + DET_SEG_LEN < hw) ? px0 + DET_SEG_LEN : hw;
+        const uint64_t pU = static_cast<uint64_t>(p);
+        const int64_t n = static_cast<int64_t>(Simt::UintDiv(pU, magicC, shiftC));
+        const int64_t base = n * hw * cStride +
+                             static_cast<int64_t>(pU - static_cast<uint64_t>(n) * static_cast<uint64_t>(C));
+        int32_t m = 0;
+        int64_t px = px0;
+        for (; px + 8 <= pxEnd; px += 8) {
+            const int64_t i0 = base + px * cStride;
+            const int64_t i1 = i0 + cStride;
+            const int64_t i2 = i1 + cStride;
+            const int64_t i3 = i2 + cStride;
+            const int64_t i4 = i3 + cStride;
+            const int64_t i5 = i4 + cStride;
+            const int64_t i6 = i5 + cStride;
+            const int64_t i7 = i6 + cStride;
+            int32_t t = DetAbsBits(dy[i0]);
+            const int32_t t1 = DetAbsBits(dy[i1]);
+            const int32_t t2 = DetAbsBits(dy[i2]);
+            const int32_t t3 = DetAbsBits(dy[i3]);
+            const int32_t t4 = DetAbsBits(dy[i4]);
+            const int32_t t5 = DetAbsBits(dy[i5]);
+            const int32_t t6 = DetAbsBits(dy[i6]);
+            const int32_t t7 = DetAbsBits(dy[i7]);
+            t = (t1 > t) ? t1 : t;
+            t = (t2 > t) ? t2 : t;
+            t = (t3 > t) ? t3 : t;
+            t = (t4 > t) ? t4 : t;
+            t = (t5 > t) ? t5 : t;
+            t = (t6 > t) ? t6 : t;
+            t = (t7 > t) ? t7 : t;
+            m = (t > m) ? t : m;
+        }
+        for (; px < pxEnd; ++px) {
+            const int32_t bits = DetAbsBits(dy[base + px * cStride]);
+            if (bits > m) {
+                m = bits;
+            }
+        }
+        stage[it] = m;
+    }
+    asc_syncthreads();
+    for (int64_t j = threadIdx.x; j < planeCnt; j += blockDim.x) {
+        const __gm__ int32_t* row = stage + j * segs;
+        int32_t m = row[0];
+        for (int64_t sg = 1; sg < segs; ++sg) {
+            m = (row[sg] > m) ? row[sg] : m;
+        }
+        DetStorePlaneMax(planeMax + pLo + j, m);
+    }
+}
+
+// 一个输入位置的全部采样点贡献（坐标计算与 OpRotatedFeatureAlignGradScatterKernel 相同）；
+// 调用方已把 dy 与 bbox 读入寄存器，贡献以逐平面刻度定点后原子累加到 accBase。
+template <int32_t POINTS>
+__simt_callee__ __aicore__ inline void DetScatterWork(int32_t H, int32_t W, int32_t C, int64_t nBase, int32_t c,
+                                                      float dyVal, float roiY, float roiX, float roiW, float roiH,
+                                                      float roiA, float scale, bool pair, __gm__ int64_t* accBase)
+{
+    float px[MAX_SAMPLE_POINTS] = {roiX, 0, 0, 0, 0};
+    float py[MAX_SAMPLE_POINTS] = {roiY, 0, 0, 0, 0};
+    if constexpr (POINTS > 1) {
+        float w_2 = roiW * HALF_FACTOR;
+        float h_2 = roiH * HALF_FACTOR;
+        float cosa = cosf(roiA);
+        float sina = sinf(roiA);
+        volatile float wx = cosa * w_2, wy = sina * w_2;
+        volatile float hx = -sina * h_2, hy = cosa * h_2;
+        px[SAMPLE_SLOT_CORNER_0] = roiX + wx + hx;
+        py[SAMPLE_SLOT_CORNER_0] = roiY + wy + hy;
+        px[SAMPLE_SLOT_CORNER_1] = roiX - wx + hx;
+        py[SAMPLE_SLOT_CORNER_1] = roiY - wy + hy;
+        px[SAMPLE_SLOT_CORNER_2] = roiX - wx - hx;
+        py[SAMPLE_SLOT_CORNER_2] = roiY - wy - hy;
+        px[SAMPLE_SLOT_CORNER_3] = roiX + wx - hx;
+        py[SAMPLE_SLOT_CORNER_3] = roiY + wy - hy;
+    }
+    for (int32_t p = 0; p < POINTS; p++) {
+        ScatterCorners corners;
+        if (!GetScatterCorners(py[p], px[p], H, W, corners)) {
+            continue;
+        }
+        // 采样点被钳位到边界时多个角点落在同一像素：先合并权重，保证单个地址从每个采样点最多收到一次贡献，
+        // int32 成对累加按采样点数估计的上限才成立
+        int64_t mergeIdx[4];
+        float mergeW[4];
+        int32_t mergeCnt = 0;
+#define DET_CONTRIB(Y, X, WT)                                                                     \
+    if (corners.WT != 0.0f) {                                                                     \
+        const int64_t mergeP = (nBase + static_cast<int64_t>(corners.Y) * W + corners.X) * C + c; \
+        int32_t mergeJ = 0;                                                                       \
+        while (mergeJ < mergeCnt && mergeIdx[mergeJ] != mergeP) {                                 \
+            ++mergeJ;                                                                             \
+        }                                                                                         \
+        if (mergeJ < mergeCnt) {                                                                  \
+            mergeW[mergeJ] += corners.WT;                                                         \
+        } else {                                                                                  \
+            mergeIdx[mergeCnt] = mergeP;                                                          \
+            mergeW[mergeCnt] = corners.WT;                                                        \
+            ++mergeCnt;                                                                           \
+        }                                                                                         \
+    }
+        DET_CONTRIB(yLow, xLow, w1)
+        DET_CONTRIB(yLow, xHigh, w2)
+        DET_CONTRIB(yHigh, xLow, w3)
+        DET_CONTRIB(yHigh, xHigh, w4)
+#undef DET_CONTRIB
+        for (int32_t mj = 0; mj < mergeCnt; ++mj) {
+            DetAccAdd(accBase, pair, mergeIdx[mj], ToFixedPoint(dyVal * mergeW[mj], scale, pair));
+        }
+    }
+}
+
+// VF2（C >= 32）：工作项为 (输入位置, 通道)，与 OpRotatedFeatureAlignGradScatterKernel 的扁平分发相同，直接原子累加。
+// info：低 8 位为刻度偏置，位 8..11 为 log2(空间段数)，位 12 为 int32 对模式标志，位 16..22 / 23..29 为 hw、C 两个
+// 魔数除法的移位量。
+template <typename T, int32_t POINTS>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetFlatScatterKernel(
+    int64_t totalWork, int32_t H, int32_t W, int32_t C, float spatial_scale, uint64_t magicHW, uint64_t magicC,
+    int64_t slotStride, int32_t info, __gm__ T* dy, __gm__ T* bboxes, __gm__ int64_t* acc, __gm__ int32_t* planeMax)
+{
+    const int32_t bias = info & 0xFF;
+    const int32_t segs = 1 << ((info >> 8) & 0xF);
+    const bool pair = ((info >> 12) & 1) != 0;
+    const uint64_t shiftHW = static_cast<uint64_t>((info >> 16) & 0x7F);
+    const uint64_t shiftC = static_cast<uint64_t>((info >> 23) & 0x7F);
+    const int64_t hw = static_cast<int64_t>(H) * W;
+    const int64_t cStride = static_cast<int64_t>(C);
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    for (int64_t workIdx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; workIdx < totalWork;
+         workIdx += stride) {
+        const uint64_t uWork = static_cast<uint64_t>(workIdx);
+        const uint64_t inIdxU = Simt::UintDiv(uWork, magicC, shiftC);
+        const int32_t c = static_cast<int32_t>(uWork - inIdxU * static_cast<uint64_t>(C));
+        const int64_t inIdx = static_cast<int64_t>(inIdxU);
+        const int64_t n = static_cast<int64_t>(Simt::UintDiv(inIdxU, magicHW, shiftHW));
+        const int64_t bboxBase = inIdx * BBOX_LAST_DIM;
+        const float dyVal = dy[workIdx];
+        const float by = bboxes[bboxBase + BBOX_IDX_Y];
+        const float bx = bboxes[bboxBase + BBOX_IDX_X];
+        const float scale = DetPow2(DetPlaneExp(planeMax, slotStride, segs, n * cStride + c, bias));
+        if constexpr (POINTS > 1) {
+            const float bw = bboxes[bboxBase + BBOX_IDX_W];
+            const float bh = bboxes[bboxBase + BBOX_IDX_H];
+            const float ba = bboxes[bboxBase + BBOX_IDX_A];
+            DetScatterWork<POINTS>(H, W, C, n * hw, c, dyVal, by * spatial_scale, bx * spatial_scale,
+                                   bw * spatial_scale, bh * spatial_scale, ba, scale, pair, acc);
+        } else {
+            DetScatterWork<POINTS>(H, W, C, n * hw, c, dyVal, by * spatial_scale, bx * spatial_scale, 0.0f, 0.0f, 0.0f,
+                                   scale, pair, acc);
+        }
+    }
+}
+
+// VF2（C < 32）：线程工作项 = (平面内 1 个输入位置, 采样点)。
+// 同一采样点四个角点中目标像素重合的贡献先在寄存器求和，每个目标像素只发一次原子加。
+#define DET_BLK_POINT(Q, PT)                                                                             \
+    {                                                                                                    \
+        ScatterCorners corners;                                                                          \
+        if (GetScatterCorners(spy[PT], spx[PT], H, W, corners)) {                                        \
+            const int64_t v0 = (corners.w1 != 0.0f) ? ToFixedPoint(dyVal * corners.w1, scale, pair) : 0; \
+            const int64_t v1 = (corners.w2 != 0.0f) ? ToFixedPoint(dyVal * corners.w2, scale, pair) : 0; \
+            const int64_t v2 = (corners.w3 != 0.0f) ? ToFixedPoint(dyVal * corners.w3, scale, pair) : 0; \
+            const int64_t v3 = (corners.w4 != 0.0f) ? ToFixedPoint(dyVal * corners.w4, scale, pair) : 0; \
+            const bool xe = corners.xLow != corners.xHigh;                                               \
+            const bool ye = corners.yLow != corners.yHigh;                                               \
+            const int64_t s0 = v0 + (xe ? 0 : v1) + (ye ? 0 : v2) + ((xe || ye) ? 0 : v3);               \
+            const int64_t s1 = (xe ? v1 : 0) + ((xe && !ye) ? v3 : 0);                                   \
+            const int64_t s2 = (ye ? v2 : 0) + ((ye && !xe) ? v3 : 0);                                   \
+            const int64_t s3 = (xe && ye) ? v3 : 0;                                                      \
+            const bool own = ryl[Q] < 0 || (corners.yLow == ryl[Q] && corners.xLow == rxl[Q] &&          \
+                                            corners.yHigh == ryh[Q] && corners.xHigh == rxh[Q]);         \
+            if (own) {                                                                                   \
+                ryl[Q] = corners.yLow;                                                                   \
+                rxl[Q] = corners.xLow;                                                                   \
+                ryh[Q] = corners.yHigh;                                                                  \
+                rxh[Q] = corners.xHigh;                                                                  \
+                sum[Q][0] += s0;                                                                         \
+                sum[Q][1] += s1;                                                                         \
+                sum[Q][2] += s2;                                                                         \
+                sum[Q][3] += s3;                                                                         \
+            } else {                                                                                     \
+                DET_BLK_ADD(corners.yLow, corners.xLow, s0)                                              \
+                DET_BLK_ADD(corners.yLow, corners.xHigh, s1)                                             \
+                DET_BLK_ADD(corners.yHigh, corners.xLow, s2)                                             \
+                DET_BLK_ADD(corners.yHigh, corners.xHigh, s3)                                            \
+            }                                                                                            \
+        }                                                                                                \
+    }
+#define DET_BLK_ADD(Y, X, V)                                                                    \
+    if (V != 0) {                                                                               \
+        DetAccAdd(accBase, pair, (nBase + static_cast<int64_t>(Y) * W + (X)) * cStride + c, V); \
+    }
+#define DET_BLK_INPUT()                                                       \
+    {                                                                         \
+        const int64_t bboxBase = (nBase + px) * BBOX_LAST_DIM;                \
+        const float roiY = bboxes[bboxBase + BBOX_IDX_Y] * spatial_scale;     \
+        const float roiX = bboxes[bboxBase + BBOX_IDX_X] * spatial_scale;     \
+        float spx[MAX_SAMPLE_POINTS];                                         \
+        float spy[MAX_SAMPLE_POINTS];                                         \
+        spx[0] = roiX;                                                        \
+        spy[0] = roiY;                                                        \
+        if constexpr (POINTS > 1) {                                           \
+            const float roiW = bboxes[bboxBase + BBOX_IDX_W] * spatial_scale; \
+            const float roiH = bboxes[bboxBase + BBOX_IDX_H] * spatial_scale; \
+            const float roiA = bboxes[bboxBase + BBOX_IDX_A];                 \
+            float w_2 = roiW * HALF_FACTOR;                                   \
+            float h_2 = roiH * HALF_FACTOR;                                   \
+            float cosa = cosf(roiA);                                          \
+            float sina = sinf(roiA);                                          \
+            volatile float wx = cosa * w_2, wy = sina * w_2;                  \
+            volatile float hx = -sina * h_2, hy = cosa * h_2;                 \
+            spx[SAMPLE_SLOT_CORNER_0] = roiX + wx + hx;                       \
+            spy[SAMPLE_SLOT_CORNER_0] = roiY + wy + hy;                       \
+            spx[SAMPLE_SLOT_CORNER_1] = roiX - wx + hx;                       \
+            spy[SAMPLE_SLOT_CORNER_1] = roiY - wy + hy;                       \
+            spx[SAMPLE_SLOT_CORNER_2] = roiX - wx - hx;                       \
+            spy[SAMPLE_SLOT_CORNER_2] = roiY - wy - hy;                       \
+            spx[SAMPLE_SLOT_CORNER_3] = roiX + wx - hx;                       \
+            spy[SAMPLE_SLOT_CORNER_3] = roiY + wy - hy;                       \
+        }                                                                     \
+        const float dyVal = dy[(nBase + px) * cStride + c];                   \
+        if (ptSel == 0) {                                                     \
+            DET_BLK_POINT(0, 0)                                               \
+        }                                                                     \
+        if constexpr (POINTS > 1) {                                           \
+            if (ptSel == 1) {                                                 \
+                DET_BLK_POINT(1, 1)                                           \
+            }                                                                 \
+            if (ptSel == 2) {                                                 \
+                DET_BLK_POINT(2, 2)                                           \
+            }                                                                 \
+            if (ptSel == 3) {                                                 \
+                DET_BLK_POINT(3, 3)                                           \
+            }                                                                 \
+            if (ptSel == 4) {                                                 \
+                DET_BLK_POINT(4, 4)                                           \
+            }                                                                 \
+        }                                                                     \
+    }
+template <typename T, int32_t POINTS>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetBlockScatterKernel(
+    int64_t hw, int32_t H, int32_t W, int32_t C, float spatial_scale, int64_t planeNum, uint64_t magicP,
+    uint64_t magicC, int32_t slices, int64_t totalElements, int32_t info, __gm__ T* dy, __gm__ T* bboxes,
+    __gm__ int64_t* acc, __gm__ int32_t* planeMax)
+{
+    const int32_t bias = info & 0xFF;
+    const bool pair = ((info >> 12) & 1) != 0;
+    const uint64_t shiftP = static_cast<uint64_t>((info >> 16) & 0x7F);
+    const uint64_t shiftC = static_cast<uint64_t>((info >> 23) & 0x7F);
+    const int64_t cStride = static_cast<int64_t>(C);
+    const int64_t items = hw * planeNum * POINTS; // 线程项 = (输入位置, 平面, 采样点)
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    for (int64_t item = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; item < items; item += stride) {
+        const int64_t itemIn = item / POINTS;
+        const int32_t ptSel = static_cast<int32_t>(item - itemIn * POINTS);
+        const uint64_t uItem = static_cast<uint64_t>(itemIn);
+        const uint64_t blkU = Simt::UintDiv(uItem, magicP, shiftP);
+        const int64_t p = static_cast<int64_t>(uItem - blkU * static_cast<uint64_t>(planeNum));
+        const int64_t px = static_cast<int64_t>(blkU);
+        // 分片号取输入位置对分片数取模：工作项按 (输入位置, 平面) 排列，同一 warp
+        // 内属于同一平面的线程对应的输入位置互不相同， 因此同一条 warp
+        // 指令内各线程的原子加地址互不相同；分片数可以取得较小，以减少清零与收尾的数据量
+        __gm__ int64_t* accBase = acc + static_cast<int64_t>(blkU % static_cast<uint64_t>(slices)) * totalElements;
+        const uint64_t pU = static_cast<uint64_t>(p);
+        const int64_t n = static_cast<int64_t>(Simt::UintDiv(pU, magicC, shiftC));
+        const int32_t c = static_cast<int32_t>(pU - static_cast<uint64_t>(n) * static_cast<uint64_t>(C));
+        const int64_t nBase = n * hw;
+        const float scale = DetPow2(DetScaleExp(planeMax[p], bias));
+        int32_t ryl[POINTS];
+        int32_t rxl[POINTS];
+        int32_t ryh[POINTS];
+        int32_t rxh[POINTS];
+        int64_t sum[POINTS][4];
+        for (int32_t q = 0; q < POINTS; ++q) {
+            ryl[q] = -1;
+            sum[q][0] = 0;
+            sum[q][1] = 0;
+            sum[q][2] = 0;
+            sum[q][3] = 0;
+        }
+        DET_BLK_INPUT()
+        for (int32_t q = 0; q < POINTS; ++q) {
+            if (ryl[q] >= 0) {
+                DET_BLK_ADD(ryl[q], rxl[q], sum[q][0])
+                DET_BLK_ADD(ryl[q], rxh[q], sum[q][1])
+                DET_BLK_ADD(ryh[q], rxl[q], sum[q][2])
+                DET_BLK_ADD(ryh[q], rxh[q], sum[q][3])
+            }
+        }
+    }
+}
+#undef DET_BLK_POINT
+#undef DET_BLK_ADD
+#undef DET_BLK_INPUT
+
+// 各分片的累加字先各自解码为整数再求和（打包的 [Q,R] 字不能直接相加：Q 为负时低 32 位会向 R 进位）
+__simt_callee__ __aicore__ inline int64_t DetSliceValue(int64_t word, bool pair)
+{
+    if (!pair) {
+        return word;
+    }
+    const uint64_t v = static_cast<uint64_t>(word);
+    const int64_t q = static_cast<int32_t>(static_cast<uint32_t>(v));
+    const int64_t r = static_cast<int32_t>(static_cast<uint32_t>(v >> 32));
+    return (q << 16) + r;
+}
+
+// 每轮 8 次相互独立的读取
+__simt_callee__ __aicore__ inline int64_t DetSliceSum(const __gm__ int64_t* acc, int64_t idx, int32_t slices,
+                                                      int64_t totalElements, bool pair)
+{
+    const __gm__ int64_t* accElem = acc + idx;
+    int64_t sum = 0;
+    int32_t s = 0;
+    for (; s + 8 <= slices; s += 8) {
+        const int64_t a0 = accElem[static_cast<int64_t>(s) * totalElements];
+        const int64_t a1 = accElem[static_cast<int64_t>(s + 1) * totalElements];
+        const int64_t a2 = accElem[static_cast<int64_t>(s + 2) * totalElements];
+        const int64_t a3 = accElem[static_cast<int64_t>(s + 3) * totalElements];
+        const int64_t a4 = accElem[static_cast<int64_t>(s + 4) * totalElements];
+        const int64_t a5 = accElem[static_cast<int64_t>(s + 5) * totalElements];
+        const int64_t a6 = accElem[static_cast<int64_t>(s + 6) * totalElements];
+        const int64_t a7 = accElem[static_cast<int64_t>(s + 7) * totalElements];
+        sum += DetSliceValue(a0, pair) + DetSliceValue(a1, pair) + DetSliceValue(a2, pair) + DetSliceValue(a3, pair) +
+               DetSliceValue(a4, pair) + DetSliceValue(a5, pair) + DetSliceValue(a6, pair) + DetSliceValue(a7, pair);
+    }
+    for (; s < slices; ++s) {
+        sum += DetSliceValue(accElem[static_cast<int64_t>(s) * totalElements], pair);
+    }
+    return sum;
+}
+
+// VF3（C >= 32）：dx = dy + 定点和 * 2^-e。warp 工作项 = (像素, 平面 tile)，逐元素运算，顺序固定
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetFinalizeKernel(
+    int64_t items, int32_t C, int32_t slices, int64_t totalElements, int32_t info, uint64_t magicT, uint64_t shiftT,
+    uint64_t magicHW, uint64_t shiftHW, int64_t slotStride, __gm__ T* dy, __gm__ int64_t* acc, __gm__ int32_t* planeMax,
+    __gm__ int64_t* flush, __gm__ T* dx, bool atomicZero)
+{
+    if (!atomicZero) {
+        DetFlushDCache<T>(dy, flush, totalElements);
+    }
+    const int32_t lane = static_cast<int32_t>(threadIdx.x) & (DET_WARP_SIZE - 1);
+    const int32_t warp = static_cast<int32_t>(threadIdx.x) >> 5;
+    const int32_t bias = info & 0xFF;
+    const int32_t segs = 1 << ((info >> 8) & 0xF);
+    const bool pair = ((info >> 12) & 1) != 0;
+    const int64_t stride = static_cast<int64_t>(gridDim.x) * DET_SLOTS;
+    const int64_t cTiles = (static_cast<int64_t>(C) + DET_WARP_SIZE - 1) / DET_WARP_SIZE;
+    const int64_t cStride = static_cast<int64_t>(C);
+    for (int64_t g = static_cast<int64_t>(blockIdx.x) * DET_SLOTS + warp; g < items; g += stride) {
+        const uint64_t gU = static_cast<uint64_t>(g);
+        const uint64_t pxU = Simt::UintDiv(gU, magicT, shiftT);
+        const int64_t tile = g - static_cast<int64_t>(pxU) * cTiles;
+        const int64_t c = tile * DET_WARP_SIZE + lane;
+        if (c < cStride) {
+            const int64_t n = static_cast<int64_t>(Simt::UintDiv(pxU, magicHW, shiftHW));
+            const int64_t idx = static_cast<int64_t>(pxU) * cStride + c;
+            const float dyVal = dy[idx];
+            const int64_t sum = (slices == 1) ? DetSliceValue(acc[idx], pair) :
+                                                DetSliceSum(acc, idx, slices, totalElements, pair);
+            const int32_t e = DetPlaneExp(planeMax, slotStride, segs, n * cStride + c, bias);
+            dx[idx] = dyVal + static_cast<float>(sum) * DetPow2(-e);
+        }
+    }
+}
+
+// VF3（C < 32）：逐元素扁平分发，先对各分片的累加字求和，再按平面刻度还原
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetFinalizeSmallKernel(
+    int64_t totalElements, int32_t C, int32_t slices, int32_t info, uint64_t magicC, uint64_t magicHW, __gm__ T* dy,
+    __gm__ int64_t* acc, __gm__ int32_t* planeMax, __gm__ int64_t* flush, __gm__ T* dx, bool atomicZero)
+{
+    if (!atomicZero) {
+        DetFlushDCache<T>(dy, flush, totalElements);
+    }
+    const int32_t bias = info & 0xFF;
+    const bool pair = ((info >> 12) & 1) != 0;
+    const uint64_t shiftHW = static_cast<uint64_t>((info >> 16) & 0x7F);
+    const uint64_t shiftC = static_cast<uint64_t>((info >> 23) & 0x7F);
+    const int64_t cStride = static_cast<int64_t>(C);
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    for (int64_t idx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; idx < totalElements;
+         idx += stride) {
+        const uint64_t uIdx = static_cast<uint64_t>(idx);
+        const uint64_t pxU = Simt::UintDiv(uIdx, magicC, shiftC);
+        const int32_t c = static_cast<int32_t>(uIdx - pxU * static_cast<uint64_t>(C));
+        const int64_t n = static_cast<int64_t>(Simt::UintDiv(pxU, magicHW, shiftHW));
+        const float dyVal = dy[idx];
+        const int64_t sum = (slices == 1) ? DetSliceValue(acc[idx], pair) :
+                                            DetSliceSum(acc, idx, slices, totalElements, pair);
+        dx[idx] = dyVal + static_cast<float>(sum) * DetPow2(-DetScaleExp(planeMax[n * cStride + c], bias));
+    }
+}
+
+// ===== 确定性模式（顺序累加）：结果与参考实现逐位一致 =====
+// 参考实现对每个输出元素用 float32 按固定顺序逐项累加：先加所有输入落在左上角点的贡献，再依次加右上、左下、右下角点，
+// 同一角点内按输入位置的先后。输入取值范围很大时，相加顺序不同，结果就不同，整数精确累加或乱序 float 累加都无法与参考
+// 实现对齐。本路径按同样的顺序用 float32 累加，不使用原子操作，计算量与 (N*H*W*C)*(H*W*points) 成正比，只在 H*W 较小时
+// 由 tiling 启用。各块数据都只由一个线程用普通写入产生，其他核在之后的 VF 中普通读取。
+// 查找表按 [n][角点][输入位置 * 采样点 + 采样点序号] 存放每个输入位置每个采样点 4 个角点的目标像素（slots，无
+// 贡献时为 -1）。通道数不超过 DET_GATHER_Q_MAX_C 时，输入值与角点权重的乘积按 [n][通道][角点][表项] 存放
+// （qtab）；通道数更多时只存不分通道的权重，累加时再读输入值。每个角点的表项数向上补齐到 16 的倍数。
+// 位图 bits[n][角点][表项组][像素组]：第 (r, g) 位为 1 表示第 r 组 16 个表项中有命中第 g 组像素的表项，
+// 为 0 的组在累加时整组跳过。像素组数向上补齐到 32 的倍数，使每一组的位图恰好占整数个 32 位字。
+
+// 位图生成：像素组 s 落在本字（第 base..base+31 组）内则置位
+#define DET_GATHER_BIT(s)                       \
+    {                                           \
+        const int32_t rel = (s) - base;         \
+        if (static_cast<uint32_t>(rel) < 32u) { \
+            acc |= 1 << rel;                    \
+        }                                       \
+    }
+
+// 把一次贡献累加到本线程负责的 2 个像素之一（rel 为相对本组起点的像素序号）
+#define DET_GATHER_ADD(rel, val)                \
+    {                                           \
+        const float pv = (val);                 \
+        acc0 = ((rel) == 0) ? acc0 + pv : acc0; \
+        acc1 = ((rel) == 1) ? acc1 + pv : acc1; \
+    }
+
+// 通道数较少时（输入值×权重按通道存放）：读入并累加一组 16 个表项，命中本组像素的贡献按表项顺序逐个以 float32
+// 累加，与参考实现的舍入顺序一致。目标像素（每两个表项一个 64 位字）和乘积连续读出，读取之间不插入其他运算
+#define DET_GATHER_ENTRY(N)            \
+    {                                  \
+        if (h##N) {                    \
+            DET_GATHER_ADD(r##N, v##N) \
+        }                              \
+    }
+
+#define DET_GATHER_ROUND(sk2, qk, jp, slotBase, ucnt)                                           \
+    {                                                                                           \
+        const int64_t j = (jp);                                                                 \
+        const int64_t q0 = (sk2)[((j) >> 1) + 0];                                               \
+        const int64_t q1 = (sk2)[((j) >> 1) + 1];                                               \
+        const int64_t q2 = (sk2)[((j) >> 1) + 2];                                               \
+        const int64_t q3 = (sk2)[((j) >> 1) + 3];                                               \
+        const int64_t q4 = (sk2)[((j) >> 1) + 4];                                               \
+        const int64_t q5 = (sk2)[((j) >> 1) + 5];                                               \
+        const int64_t q6 = (sk2)[((j) >> 1) + 6];                                               \
+        const int64_t q7 = (sk2)[((j) >> 1) + 7];                                               \
+        const float v0 = (qk)[(j) + 0];                                                         \
+        const float v1 = (qk)[(j) + 1];                                                         \
+        const float v2 = (qk)[(j) + 2];                                                         \
+        const float v3 = (qk)[(j) + 3];                                                         \
+        const float v4 = (qk)[(j) + 4];                                                         \
+        const float v5 = (qk)[(j) + 5];                                                         \
+        const float v6 = (qk)[(j) + 6];                                                         \
+        const float v7 = (qk)[(j) + 7];                                                         \
+        const float v8 = (qk)[(j) + 8];                                                         \
+        const float v9 = (qk)[(j) + 9];                                                         \
+        const float v10 = (qk)[(j) + 10];                                                       \
+        const float v11 = (qk)[(j) + 11];                                                       \
+        const float v12 = (qk)[(j) + 12];                                                       \
+        const float v13 = (qk)[(j) + 13];                                                       \
+        const float v14 = (qk)[(j) + 14];                                                       \
+        const float v15 = (qk)[(j) + 15];                                                       \
+        const int32_t r0 = static_cast<int32_t>(q0) - (slotBase);                               \
+        const int32_t r1 = static_cast<int32_t>(static_cast<uint64_t>(q0) >> 32) - (slotBase);  \
+        const int32_t r2 = static_cast<int32_t>(q1) - (slotBase);                               \
+        const int32_t r3 = static_cast<int32_t>(static_cast<uint64_t>(q1) >> 32) - (slotBase);  \
+        const int32_t r4 = static_cast<int32_t>(q2) - (slotBase);                               \
+        const int32_t r5 = static_cast<int32_t>(static_cast<uint64_t>(q2) >> 32) - (slotBase);  \
+        const int32_t r6 = static_cast<int32_t>(q3) - (slotBase);                               \
+        const int32_t r7 = static_cast<int32_t>(static_cast<uint64_t>(q3) >> 32) - (slotBase);  \
+        const int32_t r8 = static_cast<int32_t>(q4) - (slotBase);                               \
+        const int32_t r9 = static_cast<int32_t>(static_cast<uint64_t>(q4) >> 32) - (slotBase);  \
+        const int32_t r10 = static_cast<int32_t>(q5) - (slotBase);                              \
+        const int32_t r11 = static_cast<int32_t>(static_cast<uint64_t>(q5) >> 32) - (slotBase); \
+        const int32_t r12 = static_cast<int32_t>(q6) - (slotBase);                              \
+        const int32_t r13 = static_cast<int32_t>(static_cast<uint64_t>(q6) >> 32) - (slotBase); \
+        const int32_t r14 = static_cast<int32_t>(q7) - (slotBase);                              \
+        const int32_t r15 = static_cast<int32_t>(static_cast<uint64_t>(q7) >> 32) - (slotBase); \
+        const bool h0 = static_cast<uint32_t>(r0) < (ucnt);                                     \
+        const bool h1 = static_cast<uint32_t>(r1) < (ucnt);                                     \
+        const bool h2 = static_cast<uint32_t>(r2) < (ucnt);                                     \
+        const bool h3 = static_cast<uint32_t>(r3) < (ucnt);                                     \
+        const bool h4 = static_cast<uint32_t>(r4) < (ucnt);                                     \
+        const bool h5 = static_cast<uint32_t>(r5) < (ucnt);                                     \
+        const bool h6 = static_cast<uint32_t>(r6) < (ucnt);                                     \
+        const bool h7 = static_cast<uint32_t>(r7) < (ucnt);                                     \
+        const bool h8 = static_cast<uint32_t>(r8) < (ucnt);                                     \
+        const bool h9 = static_cast<uint32_t>(r9) < (ucnt);                                     \
+        const bool h10 = static_cast<uint32_t>(r10) < (ucnt);                                   \
+        const bool h11 = static_cast<uint32_t>(r11) < (ucnt);                                   \
+        const bool h12 = static_cast<uint32_t>(r12) < (ucnt);                                   \
+        const bool h13 = static_cast<uint32_t>(r13) < (ucnt);                                   \
+        const bool h14 = static_cast<uint32_t>(r14) < (ucnt);                                   \
+        const bool h15 = static_cast<uint32_t>(r15) < (ucnt);                                   \
+        DET_GATHER_ENTRY(0)                                                                     \
+        DET_GATHER_ENTRY(1)                                                                     \
+        DET_GATHER_ENTRY(2)                                                                     \
+        DET_GATHER_ENTRY(3)                                                                     \
+        DET_GATHER_ENTRY(4)                                                                     \
+        DET_GATHER_ENTRY(5)                                                                     \
+        DET_GATHER_ENTRY(6)                                                                     \
+        DET_GATHER_ENTRY(7)                                                                     \
+        DET_GATHER_ENTRY(8)                                                                     \
+        DET_GATHER_ENTRY(9)                                                                     \
+        DET_GATHER_ENTRY(10)                                                                    \
+        DET_GATHER_ENTRY(11)                                                                    \
+        DET_GATHER_ENTRY(12)                                                                    \
+        DET_GATHER_ENTRY(13)                                                                    \
+        DET_GATHER_ENTRY(14)                                                                    \
+        DET_GATHER_ENTRY(15)                                                                    \
+    }
+
+// 通道数较多时（只存不分通道的权重）：读入并累加一组 16 个表项，命中本组像素的贡献按表项顺序逐个以 float32 相乘后累加，
+// 与参考实现的舍入顺序一致。目标像素、权重和输入值一次并行读入（输入值的下标只由表项序号决定，补齐的表项改读第 0 个
+// 输入位置）
+#define DET_GATHER_W_ENTRY(N)           \
+    {                                   \
+        const float q##N = d##N * w##N; \
+        if (h##N) {                     \
+            DET_GATHER_ADD(r##N, q##N)  \
+        }                               \
+    }
+
+#define DET_GATHER_W_ROUND(sk2, wk, dyv, jp, dyPlane, cStride, jn, slotBase, ucnt)                      \
+    {                                                                                                   \
+        const int64_t j = (jp);                                                                         \
+        const int64_t q0 = (sk2)[((j) >> 1) + 0];                                                       \
+        const int64_t q1 = (sk2)[((j) >> 1) + 1];                                                       \
+        const int64_t q2 = (sk2)[((j) >> 1) + 2];                                                       \
+        const int64_t q3 = (sk2)[((j) >> 1) + 3];                                                       \
+        const int64_t q4 = (sk2)[((j) >> 1) + 4];                                                       \
+        const int64_t q5 = (sk2)[((j) >> 1) + 5];                                                       \
+        const int64_t q6 = (sk2)[((j) >> 1) + 6];                                                       \
+        const int64_t q7 = (sk2)[((j) >> 1) + 7];                                                       \
+        const float d0 = (dyv)[(dyPlane) + (((j) + 0 < (jn)) ? ((j) + 0) : 0) / POINTS * (cStride)];    \
+        const float d1 = (dyv)[(dyPlane) + (((j) + 1 < (jn)) ? ((j) + 1) : 0) / POINTS * (cStride)];    \
+        const float d2 = (dyv)[(dyPlane) + (((j) + 2 < (jn)) ? ((j) + 2) : 0) / POINTS * (cStride)];    \
+        const float d3 = (dyv)[(dyPlane) + (((j) + 3 < (jn)) ? ((j) + 3) : 0) / POINTS * (cStride)];    \
+        const float d4 = (dyv)[(dyPlane) + (((j) + 4 < (jn)) ? ((j) + 4) : 0) / POINTS * (cStride)];    \
+        const float d5 = (dyv)[(dyPlane) + (((j) + 5 < (jn)) ? ((j) + 5) : 0) / POINTS * (cStride)];    \
+        const float d6 = (dyv)[(dyPlane) + (((j) + 6 < (jn)) ? ((j) + 6) : 0) / POINTS * (cStride)];    \
+        const float d7 = (dyv)[(dyPlane) + (((j) + 7 < (jn)) ? ((j) + 7) : 0) / POINTS * (cStride)];    \
+        const float d8 = (dyv)[(dyPlane) + (((j) + 8 < (jn)) ? ((j) + 8) : 0) / POINTS * (cStride)];    \
+        const float d9 = (dyv)[(dyPlane) + (((j) + 9 < (jn)) ? ((j) + 9) : 0) / POINTS * (cStride)];    \
+        const float d10 = (dyv)[(dyPlane) + (((j) + 10 < (jn)) ? ((j) + 10) : 0) / POINTS * (cStride)]; \
+        const float d11 = (dyv)[(dyPlane) + (((j) + 11 < (jn)) ? ((j) + 11) : 0) / POINTS * (cStride)]; \
+        const float d12 = (dyv)[(dyPlane) + (((j) + 12 < (jn)) ? ((j) + 12) : 0) / POINTS * (cStride)]; \
+        const float d13 = (dyv)[(dyPlane) + (((j) + 13 < (jn)) ? ((j) + 13) : 0) / POINTS * (cStride)]; \
+        const float d14 = (dyv)[(dyPlane) + (((j) + 14 < (jn)) ? ((j) + 14) : 0) / POINTS * (cStride)]; \
+        const float d15 = (dyv)[(dyPlane) + (((j) + 15 < (jn)) ? ((j) + 15) : 0) / POINTS * (cStride)]; \
+        const float w0 = (wk)[(j) + 0];                                                                 \
+        const float w1 = (wk)[(j) + 1];                                                                 \
+        const float w2 = (wk)[(j) + 2];                                                                 \
+        const float w3 = (wk)[(j) + 3];                                                                 \
+        const float w4 = (wk)[(j) + 4];                                                                 \
+        const float w5 = (wk)[(j) + 5];                                                                 \
+        const float w6 = (wk)[(j) + 6];                                                                 \
+        const float w7 = (wk)[(j) + 7];                                                                 \
+        const float w8 = (wk)[(j) + 8];                                                                 \
+        const float w9 = (wk)[(j) + 9];                                                                 \
+        const float w10 = (wk)[(j) + 10];                                                               \
+        const float w11 = (wk)[(j) + 11];                                                               \
+        const float w12 = (wk)[(j) + 12];                                                               \
+        const float w13 = (wk)[(j) + 13];                                                               \
+        const float w14 = (wk)[(j) + 14];                                                               \
+        const float w15 = (wk)[(j) + 15];                                                               \
+        const int32_t r0 = static_cast<int32_t>(q0) - (slotBase);                                       \
+        const int32_t r1 = static_cast<int32_t>(static_cast<uint64_t>(q0) >> 32) - (slotBase);          \
+        const int32_t r2 = static_cast<int32_t>(q1) - (slotBase);                                       \
+        const int32_t r3 = static_cast<int32_t>(static_cast<uint64_t>(q1) >> 32) - (slotBase);          \
+        const int32_t r4 = static_cast<int32_t>(q2) - (slotBase);                                       \
+        const int32_t r5 = static_cast<int32_t>(static_cast<uint64_t>(q2) >> 32) - (slotBase);          \
+        const int32_t r6 = static_cast<int32_t>(q3) - (slotBase);                                       \
+        const int32_t r7 = static_cast<int32_t>(static_cast<uint64_t>(q3) >> 32) - (slotBase);          \
+        const int32_t r8 = static_cast<int32_t>(q4) - (slotBase);                                       \
+        const int32_t r9 = static_cast<int32_t>(static_cast<uint64_t>(q4) >> 32) - (slotBase);          \
+        const int32_t r10 = static_cast<int32_t>(q5) - (slotBase);                                      \
+        const int32_t r11 = static_cast<int32_t>(static_cast<uint64_t>(q5) >> 32) - (slotBase);         \
+        const int32_t r12 = static_cast<int32_t>(q6) - (slotBase);                                      \
+        const int32_t r13 = static_cast<int32_t>(static_cast<uint64_t>(q6) >> 32) - (slotBase);         \
+        const int32_t r14 = static_cast<int32_t>(q7) - (slotBase);                                      \
+        const int32_t r15 = static_cast<int32_t>(static_cast<uint64_t>(q7) >> 32) - (slotBase);         \
+        const bool h0 = static_cast<uint32_t>(r0) < (ucnt);                                             \
+        const bool h1 = static_cast<uint32_t>(r1) < (ucnt);                                             \
+        const bool h2 = static_cast<uint32_t>(r2) < (ucnt);                                             \
+        const bool h3 = static_cast<uint32_t>(r3) < (ucnt);                                             \
+        const bool h4 = static_cast<uint32_t>(r4) < (ucnt);                                             \
+        const bool h5 = static_cast<uint32_t>(r5) < (ucnt);                                             \
+        const bool h6 = static_cast<uint32_t>(r6) < (ucnt);                                             \
+        const bool h7 = static_cast<uint32_t>(r7) < (ucnt);                                             \
+        const bool h8 = static_cast<uint32_t>(r8) < (ucnt);                                             \
+        const bool h9 = static_cast<uint32_t>(r9) < (ucnt);                                             \
+        const bool h10 = static_cast<uint32_t>(r10) < (ucnt);                                           \
+        const bool h11 = static_cast<uint32_t>(r11) < (ucnt);                                           \
+        const bool h12 = static_cast<uint32_t>(r12) < (ucnt);                                           \
+        const bool h13 = static_cast<uint32_t>(r13) < (ucnt);                                           \
+        const bool h14 = static_cast<uint32_t>(r14) < (ucnt);                                           \
+        const bool h15 = static_cast<uint32_t>(r15) < (ucnt);                                           \
+        DET_GATHER_W_ENTRY(0)                                                                           \
+        DET_GATHER_W_ENTRY(1)                                                                           \
+        DET_GATHER_W_ENTRY(2)                                                                           \
+        DET_GATHER_W_ENTRY(3)                                                                           \
+        DET_GATHER_W_ENTRY(4)                                                                           \
+        DET_GATHER_W_ENTRY(5)                                                                           \
+        DET_GATHER_W_ENTRY(6)                                                                           \
+        DET_GATHER_W_ENTRY(7)                                                                           \
+        DET_GATHER_W_ENTRY(8)                                                                           \
+        DET_GATHER_W_ENTRY(9)                                                                           \
+        DET_GATHER_W_ENTRY(10)                                                                          \
+        DET_GATHER_W_ENTRY(11)                                                                          \
+        DET_GATHER_W_ENTRY(12)                                                                          \
+        DET_GATHER_W_ENTRY(13)                                                                          \
+        DET_GATHER_W_ENTRY(14)                                                                          \
+        DET_GATHER_W_ENTRY(15)                                                                          \
+    }
+
+// VF1：建表。线程工作项 = (平面, 输入位置, 通道)：为每个采样点求 4 个角点的目标像素，写出目标像素表，
+// 以及输入值×权重表（或通道数较多时的权重表）。末尾补位的表项由每个平面的第 0 个输入位置对应的线程写出
+template <typename T, int32_t POINTS>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetGatherTableKernel(
+    int32_t H, int32_t W, int64_t hw, int32_t C, int64_t inputs, float spatial_scale, uint64_t magicHC,
+    uint64_t shiftHC, uint64_t magicC, uint64_t shiftC, __gm__ T* bboxes, __gm__ T* dy, __gm__ int32_t* slots,
+    __gm__ float* qtab)
+{
+    const int64_t jn = hw * POINTS;
+    const int64_t jn2 = (jn + 15) & ~static_cast<int64_t>(15);
+    // C 为 0 表示只写不分通道的权重表，此时线程工作项不含通道
+    const bool qMode = C > 0;
+    const int64_t chan = qMode ? static_cast<int64_t>(C) : 1;
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    for (int64_t item = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; item < inputs; item += stride) {
+        const uint64_t itemU = static_cast<uint64_t>(item);
+        const uint64_t nU = Simt::UintDiv(itemU, magicHC, shiftHC);
+        const int64_t n = static_cast<int64_t>(nU);
+        const uint64_t hcU = itemU - nU * static_cast<uint64_t>(hw * chan);
+        const uint64_t hwU = Simt::UintDiv(hcU, magicC, shiftC);
+        const int64_t hwIdx = static_cast<int64_t>(hwU);
+        const int64_t c = qMode ? static_cast<int64_t>(hcU - hwU * static_cast<uint64_t>(chan)) : 0;
+        const int64_t bboxBase = (n * hw + hwIdx) * BBOX_LAST_DIM;
+        const float dyv = qMode ? static_cast<float>(dy[item]) : 0.0f;
+        const float roi_y = static_cast<float>(bboxes[bboxBase + BBOX_IDX_Y]) * spatial_scale;
+        const float roi_x = static_cast<float>(bboxes[bboxBase + BBOX_IDX_X]) * spatial_scale;
+        float px[MAX_SAMPLE_POINTS] = {roi_x, 0, 0, 0, 0};
+        float py[MAX_SAMPLE_POINTS] = {roi_y, 0, 0, 0, 0};
+        if constexpr (POINTS > 1) {
+            const float roi_w = static_cast<float>(bboxes[bboxBase + BBOX_IDX_W]) * spatial_scale;
+            const float roi_h = static_cast<float>(bboxes[bboxBase + BBOX_IDX_H]) * spatial_scale;
+            const float roi_a = static_cast<float>(bboxes[bboxBase + BBOX_IDX_A]);
+            const float w_2 = roi_w * HALF_FACTOR;
+            const float h_2 = roi_h * HALF_FACTOR;
+            const float cosa = cosf(roi_a);
+            const float sina = sinf(roi_a);
+            volatile float wx = cosa * w_2, wy = sina * w_2;
+            volatile float hx = -sina * h_2, hy = cosa * h_2;
+            px[SAMPLE_SLOT_CORNER_0] = roi_x + wx + hx;
+            py[SAMPLE_SLOT_CORNER_0] = roi_y + wy + hy;
+            px[SAMPLE_SLOT_CORNER_1] = roi_x - wx + hx;
+            py[SAMPLE_SLOT_CORNER_1] = roi_y - wy + hy;
+            px[SAMPLE_SLOT_CORNER_2] = roi_x - wx - hx;
+            py[SAMPLE_SLOT_CORNER_2] = roi_y - wy - hy;
+            px[SAMPLE_SLOT_CORNER_3] = roi_x + wx - hx;
+            py[SAMPLE_SLOT_CORNER_3] = roi_y + wy - hy;
+        }
+        const int64_t table = (n * chan + c) * 4;
+        const int64_t stable = n * 4;
+        for (int32_t pt = 0; pt < POINTS; ++pt) {
+            ScatterCorners corners;
+            int32_t s[BBOX_LAST_DIM - 1] = {-1, -1, -1, -1};
+            float wv[BBOX_LAST_DIM - 1] = {0.0f, 0.0f, 0.0f, 0.0f};
+            if (GetScatterCorners(py[pt], px[pt], H, W, corners)) {
+                if (corners.w1 != 0.0f) {
+                    s[0] = corners.yLow * W + corners.xLow;
+                    wv[0] = corners.w1;
+                }
+                if (corners.w2 != 0.0f) {
+                    s[1] = corners.yLow * W + corners.xHigh;
+                    wv[1] = corners.w2;
+                }
+                if (corners.w3 != 0.0f) {
+                    s[2] = corners.yHigh * W + corners.xLow;
+                    wv[2] = corners.w3;
+                }
+                if (corners.w4 != 0.0f) {
+                    s[3] = corners.yHigh * W + corners.xHigh;
+                    wv[3] = corners.w4;
+                }
+            }
+            const int64_t j = hwIdx * POINTS + pt;
+            for (int32_t k = 0; k < 4; ++k) {
+                if (c == 0) {
+                    slots[(stable + k) * jn2 + j] = s[k];
+                }
+                qtab[(table + k) * jn2 + j] = qMode ? dyv * wv[k] : wv[k];
+            }
+        }
+        if (hwIdx == 0) {
+            for (int64_t jp = jn; jp < jn2; ++jp) {
+                for (int32_t k = 0; k < 4; ++k) {
+                    if (c == 0) {
+                        slots[(stable + k) * jn2 + jp] = -1;
+                    }
+                    qtab[(table + k) * jn2 + jp] = 0.0f;
+                }
+            }
+        }
+    }
+}
+
+// VF2：生成位图。线程工作项 = (平面, 角点, 表项组)：读入该组 16 个表项的目标像素，
+// 为每个像素组写出一个 32 位字，第 g 位表示本组是否有表项命中第 g 组像素
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetGatherBitsKernel(
+    int64_t jn2, int32_t rounds, int32_t wordsPerGroup, uint64_t magicRounds, uint64_t shiftRounds, int64_t total,
+    __gm__ int32_t* slots, __gm__ int32_t* bits)
+{
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    for (int64_t item = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; item < total; item += stride) {
+        const uint64_t itemU = static_cast<uint64_t>(item);
+        const uint64_t krU = Simt::UintDiv(itemU, magicRounds, shiftRounds);
+        const int32_t r = static_cast<int32_t>(itemU - krU * static_cast<uint64_t>(rounds));
+        const int64_t kr = static_cast<int64_t>(krU);
+        const __gm__ int64_t* sk2 = reinterpret_cast<const __gm__ int64_t*>(slots + kr * jn2) + r * 8;
+        const int64_t q0 = sk2[0];
+        const int64_t q1 = sk2[1];
+        const int64_t q2 = sk2[2];
+        const int64_t q3 = sk2[3];
+        const int64_t q4 = sk2[4];
+        const int64_t q5 = sk2[5];
+        const int64_t q6 = sk2[6];
+        const int64_t q7 = sk2[7];
+        const int32_t s0 = static_cast<int32_t>(q0) >> 1;
+        const int32_t s1 = static_cast<int32_t>(static_cast<uint64_t>(q0) >> 32) >> 1;
+        const int32_t s2 = static_cast<int32_t>(q1) >> 1;
+        const int32_t s3 = static_cast<int32_t>(static_cast<uint64_t>(q1) >> 32) >> 1;
+        const int32_t s4 = static_cast<int32_t>(q2) >> 1;
+        const int32_t s5 = static_cast<int32_t>(static_cast<uint64_t>(q2) >> 32) >> 1;
+        const int32_t s6 = static_cast<int32_t>(q3) >> 1;
+        const int32_t s7 = static_cast<int32_t>(static_cast<uint64_t>(q3) >> 32) >> 1;
+        const int32_t s8 = static_cast<int32_t>(q4) >> 1;
+        const int32_t s9 = static_cast<int32_t>(static_cast<uint64_t>(q4) >> 32) >> 1;
+        const int32_t s10 = static_cast<int32_t>(q5) >> 1;
+        const int32_t s11 = static_cast<int32_t>(static_cast<uint64_t>(q5) >> 32) >> 1;
+        const int32_t s12 = static_cast<int32_t>(q6) >> 1;
+        const int32_t s13 = static_cast<int32_t>(static_cast<uint64_t>(q6) >> 32) >> 1;
+        const int32_t s14 = static_cast<int32_t>(q7) >> 1;
+        const int32_t s15 = static_cast<int32_t>(static_cast<uint64_t>(q7) >> 32) >> 1;
+        __gm__ int32_t* out = bits + kr * rounds * wordsPerGroup + static_cast<int64_t>(r) * wordsPerGroup;
+        for (int32_t wg = 0; wg < wordsPerGroup; ++wg) {
+            const int32_t base = wg << 5;
+            int32_t acc = 0;
+            DET_GATHER_BIT(s0)
+            DET_GATHER_BIT(s1)
+            DET_GATHER_BIT(s2)
+            DET_GATHER_BIT(s3)
+            DET_GATHER_BIT(s4)
+            DET_GATHER_BIT(s5)
+            DET_GATHER_BIT(s6)
+            DET_GATHER_BIT(s7)
+            DET_GATHER_BIT(s8)
+            DET_GATHER_BIT(s9)
+            DET_GATHER_BIT(s10)
+            DET_GATHER_BIT(s11)
+            DET_GATHER_BIT(s12)
+            DET_GATHER_BIT(s13)
+            DET_GATHER_BIT(s14)
+            DET_GATHER_BIT(s15)
+            out[wg] = acc;
+        }
+    }
+}
+
+// VF3：按参考实现的顺序累加。线程工作项 = (平面, 像素块, 通道)，每个线程负责同一通道的 2 个相邻输出像素：
+// 依次处理 4 个角点，每个角点按表项顺序累加命中这 8 个像素的贡献，位图为 0 的表项组整组跳过
+template <typename T, int32_t POINTS>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetGatherKernel(
+    int32_t C, int64_t hw, int64_t chunks, int64_t totalWork, uint64_t magicChunks, uint64_t shiftChunks,
+    uint64_t magicC, uint64_t shiftC, int64_t roundsWords, __gm__ T* dy, __gm__ int32_t* slots, __gm__ float* qtab,
+    __gm__ int32_t* bits, __gm__ T* dx)
+{
+    // 参数须不超过 14 个：表项组数与每组位图字数合并为 roundsWords
+    const int32_t rounds = static_cast<int32_t>((roundsWords >> 32) & 0xffffu);
+    const int32_t wordsPerGroup = static_cast<int32_t>(roundsWords & 0xffffffff);
+    // 参数须不超过 14 个：表项组数、每组位图字数和乘积表标志合并为 roundsWords
+    const bool qMode = ((roundsWords >> 62) & 1) != 0;
+    const int64_t jn = hw * POINTS;
+    const int64_t jn2 = (hw * POINTS + 15) & ~static_cast<int64_t>(15);
+    const int64_t cStride = static_cast<int64_t>(C);
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    for (int64_t work = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; work < totalWork; work += stride) {
+        const uint64_t workU = static_cast<uint64_t>(work);
+        const uint64_t planeU = Simt::UintDiv(workU, magicC, shiftC);
+        const int64_t c = static_cast<int64_t>(workU - planeU * static_cast<uint64_t>(C));
+        const uint64_t nU = Simt::UintDiv(planeU, magicChunks, shiftChunks);
+        const int64_t n = static_cast<int64_t>(nU);
+        const int64_t chunk = static_cast<int64_t>(planeU - nU * static_cast<uint64_t>(chunks));
+        const int32_t slotBase = static_cast<int32_t>(chunk * DET_GATHER_CHUNK);
+        const int32_t cnt = (slotBase + DET_GATHER_CHUNK <= hw) ? DET_GATHER_CHUNK :
+                                                                  static_cast<int32_t>(hw - slotBase);
+        const int64_t outBase = (n * hw + slotBase) * cStride + c;
+        float acc0 = dy[outBase];
+        float acc1 = (cnt > 1) ? dy[outBase + cStride] : 0.0f;
+        const uint32_t ucnt = static_cast<uint32_t>(cnt);
+        const int32_t group = static_cast<int32_t>(chunk);
+        const int32_t wordOfGroup = group >> 5;
+        const int32_t bitInWord = group & 31;
+        const int64_t dyPlane = (n * hw) * cStride + c;
+        for (int32_t k = 0; k < 4; ++k) {
+            const __gm__ int32_t* bw = bits + (n * 4 + k) * rounds * wordsPerGroup + wordOfGroup;
+            const __gm__ int32_t* sk = slots + (n * 4 + k) * jn2;
+            const __gm__ float* wk = qtab + (n * 4 + k) * jn2;
+            const __gm__ float* qk = qtab + ((n * C + c) * 4 + k) * jn2;
+            const __gm__ int64_t* sk2 = reinterpret_cast<const __gm__ int64_t*>(sk);
+            for (int32_t r = 0; r < rounds; ++r) {
+                if (((bw[static_cast<int64_t>(r) * wordsPerGroup] >> bitInWord) & 1) == 0) {
+                    continue;
+                }
+                if (qMode) {
+                    DET_GATHER_ROUND(sk2, qk, static_cast<int64_t>(r) * 16, slotBase, ucnt)
+                } else {
+                    DET_GATHER_W_ROUND(sk2, wk, dy, static_cast<int64_t>(r) * 16, dyPlane, cStride, jn, slotBase, ucnt)
+                }
+            }
+        }
+        dx[outBase] = acc0;
+        if (cnt > 1) {
+            dx[outBase + cStride] = acc1;
+        }
+    }
+}
+
+#undef DET_GATHER_BIT
+#undef DET_GATHER_ADD
+#undef DET_GATHER_ENTRY
+#undef DET_GATHER_W_ENTRY
+#undef DET_GATHER_ROUND
+#undef DET_GATHER_W_ROUND
+
 // Process entry: compute UintDiv params and launch the two-phase scatter pipeline
 template <typename T, int32_t POINTS>
-__aicore__ inline void Process(GM_ADDR dy, GM_ADDR bboxes, GM_ADDR dx,
+__aicore__ inline void Process(GM_ADDR dy, GM_ADDR bboxes, GM_ADDR dx, GM_ADDR workspace,
                                const RotatedFeatureAlignGradTilingData* tilingData)
 {
     __gm__ T* dy_gm = (__gm__ T*)dy;
@@ -256,6 +1367,144 @@ __aicore__ inline void Process(GM_ADDR dy, GM_ADDR bboxes, GM_ADDR dx,
     GetUintDivMagicAndShift(magicH, shiftH, static_cast<uint64_t>(tilingData->H));
     GetUintDivMagicAndShift(magicC, shiftC, static_cast<uint64_t>(tilingData->C));
     int64_t totalElements = totalNHW * static_cast<int64_t>(tilingData->C);
+    if (tilingData->isDeterministic == 1) {
+        // 确定性模式：平面最大值 / 散射 / 收尾三次 VF，阶段间由 SyncAll 分隔。累加缓冲与平面最大值槽位位于用户
+        // workspace （用户区须经 GetUserWorkspace 取址，同 dilation2_d_backprop_input 先例）。
+        __gm__ int64_t* acc_gm = (__gm__ int64_t*)GetUserWorkspace(workspace);
+        if (acc_gm == nullptr) {
+            return;
+        }
+        const int64_t hw = static_cast<int64_t>(tilingData->H) * tilingData->W;
+        if (tilingData->useOrderedAccum == 1) {
+            // 顺序累加：workspace 依次存放目标像素表、输入值×权重表（或权重表）和跳过位图
+            const int64_t jn2 = (hw * POINTS + 15) & ~static_cast<int64_t>(15);
+            const int64_t chunks = (hw + DET_GATHER_CHUNK - 1) / DET_GATHER_CHUNK;
+            const int32_t rounds = static_cast<int32_t>(jn2 / 16);
+            const int32_t wordsPerGroup = static_cast<int32_t>(((chunks + 31) & ~static_cast<int64_t>(31)) / 32);
+            const int64_t batch = static_cast<int64_t>(tilingData->N);
+            const int64_t chan = static_cast<int64_t>(tilingData->C);
+            // 通道数不超过 DET_GATHER_Q_MAX_C 时乘积按通道存放，否则只存不分通道的权重
+            const bool qMode = chan <= DET_GATHER_Q_MAX_C;
+            const int64_t chanT = qMode ? chan : 1;
+            __gm__ int32_t* slots = (__gm__ int32_t*)acc_gm;
+            __gm__ float* qtab = (__gm__ float*)(slots + batch * 4 * jn2);
+            __gm__ int32_t* bits = (__gm__ int32_t*)(qtab + batch * chanT * 4 * jn2);
+            uint64_t gMagicHC = 0, gShiftHC = 0;
+            GetUintDivMagicAndShift(gMagicHC, gShiftHC, static_cast<uint64_t>(hw * chanT));
+            uint64_t gMagicCT = 0, gShiftCT = 0;
+            GetUintDivMagicAndShift(gMagicCT, gShiftCT, static_cast<uint64_t>(chanT));
+            uint64_t gMagicChunks = 0, gShiftChunks = 0;
+            GetUintDivMagicAndShift(gMagicChunks, gShiftChunks, static_cast<uint64_t>(chunks));
+            uint64_t gMagicRounds = 0, gShiftRounds = 0;
+            GetUintDivMagicAndShift(gMagicRounds, gShiftRounds, static_cast<uint64_t>(rounds));
+            asc_vf_call<DetGatherTableKernel<T, POINTS>>(
+                dim3(THREAD_NUM), tilingData->H, tilingData->W, hw, qMode ? tilingData->C : 0, batch * hw * chanT,
+                tilingData->spatial_scale, gMagicHC, gShiftHC, gMagicCT, gShiftCT, bboxes_gm, dy_gm, slots, qtab);
+            SyncAll();
+            asc_vf_call<DetGatherBitsKernel<T>>(dim3(THREAD_NUM), jn2, rounds, wordsPerGroup, gMagicRounds,
+                                                gShiftRounds, batch * 4 * rounds, slots, bits);
+            SyncAll();
+            const int64_t roundsWords = (static_cast<int64_t>(rounds) << 32) | wordsPerGroup |
+                                        (qMode ? (static_cast<int64_t>(1) << 62) : 0);
+            asc_vf_call<DetGatherKernel<T, POINTS>>(dim3(THREAD_NUM), tilingData->C, hw, chunks, batch * chunks * chan,
+                                                    gMagicChunks, gShiftChunks, magicC, shiftC, roundsWords, dy_gm,
+                                                    slots, qtab, bits, dx_gm);
+            return;
+        }
+        const int64_t planeNum = static_cast<int64_t>(tilingData->N) * tilingData->C;
+        const int64_t perPlane = static_cast<int64_t>(POINTS) * hw;
+        int32_t bias = DET_PAIR_BIAS;
+        int32_t pairMode = 1;
+        if (perPlane >= DET_PAIR_LIMIT) {
+            // 单地址贡献数过多：回退 int64 刻度，偏置 60 - ceilLog2(POINTS*H*W) 保证和不出 int64
+            bias = 60;
+            for (int64_t bound = perPlane; bound > 1; bound >>= 1) {
+                --bias;
+            }
+            pairMode = 0;
+        }
+        const bool smallC = tilingData->C < DET_WARP_SIZE;
+        int32_t slices = 1;
+        if (smallC) {
+            // 分片数取 2 的幂（上限 8，元素数不少于分片数的 16 倍）以分摊同地址原子，
+            // 且分片缓冲不超过预算
+            while (slices < (1 << DET_SLICE_MAX_LOG2) &&
+                   static_cast<int64_t>(slices) * 2 * static_cast<int64_t>(sizeof(int64_t)) <=
+                       DET_SLICE_BYTES / totalElements &&
+                   static_cast<int64_t>(slices) * 16 <= totalElements) {
+                slices *= 2;
+            }
+        }
+        const int64_t slotStride = (planeNum + DET_WARP_SIZE - 1) / DET_WARP_SIZE * DET_WARP_SIZE;
+        int32_t log2Seg = 0;
+        if (!smallC) {
+            // 空间段数取 2 的幂：让 warp 工作项铺满全部核的 warp，且每段不少于 64 个像素
+            const int64_t tiles = (planeNum + DET_WARP_SIZE - 1) / DET_WARP_SIZE;
+            while (log2Seg < DET_SEG_MAX_LOG2 &&
+                   (static_cast<int64_t>(1) << log2Seg) * tiles < DET_SLOTS * tilingData->needCoreNum) {
+                ++log2Seg;
+            }
+            while (log2Seg > 0 && hw < (static_cast<int64_t>(1) << log2Seg) * 64) {
+                --log2Seg;
+            }
+        }
+        const int64_t segs = static_cast<int64_t>(1) << log2Seg;
+        __gm__ int32_t* planeMax = (__gm__ int32_t*)(acc_gm +
+                                                     ((totalElements * slices + 255) & ~static_cast<int64_t>(255)));
+        __gm__ int32_t* staging = planeMax + ((planeNum + THREAD_NUM - 1) & ~static_cast<int64_t>(THREAD_NUM - 1));
+        // 暂存区大小须与 tiling 侧一致：C < 32 时为 max(核数 * 512, (平面数 + 32 * 核数) * 每平面段数) 个 int32，否则为
+        // 0
+        int64_t stagingInts = 0;
+        if (smallC) {
+            int32_t log2Segs = 0;
+            while ((static_cast<int64_t>(1) << log2Segs) * DET_SEG_LEN < hw) {
+                ++log2Segs;
+            }
+            const int64_t coreInts = static_cast<int64_t>(tilingData->needCoreNum) * THREAD_NUM;
+            // 每块私有暂存区的大小之和不超过 (平面数 + 32 * 块数) * 每平面段数
+            const int64_t segInts = (planeNum + 32 * tilingData->needCoreNum) << log2Segs;
+            stagingInts = (segInts > coreInts) ? segInts : coreInts;
+        }
+        __gm__ int64_t* flush = (__gm__ int64_t*)(staging + stagingInts);
+        uint64_t magicHW = 0, shiftHW = 0, magicT = 0, shiftT = 0, magicP = 0, shiftP = 0;
+        GetUintDivMagicAndShift(magicHW, shiftHW, static_cast<uint64_t>(hw));
+        GetUintDivMagicAndShift(magicP, shiftP, static_cast<uint64_t>(planeNum));
+        const int32_t info = bias | (log2Seg << 8) | (pairMode << 12) | (static_cast<int32_t>(shiftHW) << 16) |
+                             (static_cast<int32_t>(shiftC) << 23);
+        const int32_t infoP = bias | (pairMode << 12) | (static_cast<int32_t>(shiftP) << 16) |
+                              (static_cast<int32_t>(shiftC) << 23);
+        // 待清零的累加字总数不多时用原子清零，收尾阶段不再清缓存；字数多时原子操作总量过大，改为普通写入并在收尾前清缓存
+        const bool atomicZero = totalElements * slices <= DET_ATOMIC_ZERO_MAX_WORDS;
+        if (!smallC) {
+            const int64_t tiles = (planeNum + DET_WARP_SIZE - 1) / DET_WARP_SIZE;
+            GetUintDivMagicAndShift(magicT, shiftT,
+                                    static_cast<uint64_t>((tilingData->C + DET_WARP_SIZE - 1) / DET_WARP_SIZE));
+            asc_vf_call<DetInitMaxKernel<T>>(dim3(THREAD_NUM), hw, tilingData->C, tiles * segs, log2Seg,
+                                             (hw + segs - 1) / segs, magicC, shiftC, planeNum, dy_gm, acc_gm, planeMax,
+                                             atomicZero);
+            SyncAll();
+            asc_vf_call<DetFlatScatterKernel<T, POINTS>>(dim3(THREAD_NUM), totalElements, tilingData->H, tilingData->W,
+                                                         tilingData->C, tilingData->spatial_scale, magicHW, magicC,
+                                                         slotStride, info, dy_gm, bboxes_gm, acc_gm, planeMax);
+            SyncAll();
+            const int64_t finalizeItems = static_cast<int64_t>(tilingData->N) * hw *
+                                          ((static_cast<int64_t>(tilingData->C) + DET_WARP_SIZE - 1) / DET_WARP_SIZE);
+            asc_vf_call<DetFinalizeKernel<T>>(dim3(THREAD_NUM), finalizeItems, tilingData->C, slices, totalElements,
+                                              info, magicT, shiftT, magicHW, shiftHW, slotStride, dy_gm, acc_gm,
+                                              planeMax, flush, dx_gm, atomicZero);
+        } else {
+            asc_vf_call<DetInitSmallKernel<T>>(dim3(THREAD_NUM), totalElements, slices, hw, tilingData->C, magicC,
+                                               shiftC, planeNum, dy_gm, acc_gm, planeMax, staging, atomicZero);
+            SyncAll();
+            asc_vf_call<DetBlockScatterKernel<T, POINTS>>(
+                dim3(THREAD_NUM), hw, tilingData->H, tilingData->W, tilingData->C, tilingData->spatial_scale, planeNum,
+                magicP, magicC, slices, totalElements, infoP, dy_gm, bboxes_gm, acc_gm, planeMax);
+            SyncAll();
+            asc_vf_call<DetFinalizeSmallKernel<T>>(dim3(THREAD_NUM), totalElements, tilingData->C, slices, info, magicC,
+                                                   magicHW, dy_gm, acc_gm, planeMax, flush, dx_gm, atomicZero);
+        }
+        return;
+    }
     // 阶段 1：自梯度基线 dx = dy；阶段 2：原子累加采样点贡献（工作项按 (输入,通道) 扁平分发）
     asc_vf_call<InitDxKernel<T>>(dim3(THREAD_NUM), totalElements, dy_gm, dx_gm);
     SyncAll();
