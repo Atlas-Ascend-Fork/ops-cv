@@ -59,7 +59,13 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void FfTwoSum(f
 __simt_callee__ __aicore__ __attribute__((always_inline)) inline void FfTwoProdFma(float a, float b, float& p, float& e)
 {
     float prod = a * b;
-    float err = fmaf(a, b, -prod);
+    // Non-finite product (±Inf/NaN from extreme inputs): residual fmaf(a,b,-prod)
+    // degenerates to Inf-Inf=NaN and would poison the compensated sum; keep err=0 so
+    // the accumulator propagates Inf/NaN exactly like the uncompensated reference.
+    float err = 0.0f;
+    if (prod - prod == 0.0f) {
+        err = fmaf(a, b, -prod);
+    }
     p = prod;
     e = err;
 }
@@ -77,7 +83,12 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void FfMulPair(
 {
     float prod, err;
     FfTwoProdFma(p, t0, prod, err);
-    float lo = err + (p * t1 + pe * t0);
+    float lo = err + (p * t1 + pe * t0) + pe * t1;
+    // Non-finite product: low part may pick up Inf*0=NaN; zero it so (q, qe) keeps
+    // propagating Inf/NaN exactly like the uncompensated reference.
+    if (prod - prod != 0.0f) {
+        lo = 0.0f;
+    }
     q = prod;
     qe = lo;
 }

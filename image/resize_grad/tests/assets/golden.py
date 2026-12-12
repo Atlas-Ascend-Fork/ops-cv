@@ -132,16 +132,24 @@ def _resize_grad_compute(
     cubic_coeff_a=-0.75,
     data_format="NCHW",
     acc_mode="scatter",
+    acc_dtype=None,
 ):
     """Shared compute core (Tensor -> Tensor).
 
-    ``acc_mode`` selects the cubic accumulation strategy:
+    ``acc_mode`` selects the accumulation strategy:
 
-    * ``"scatter"`` (default): two ``index_add_`` passes, used by the
-      two-sided ``golden`` (high-precision reference).
+    * ``"scatter"`` (default): two ``index_add_`` passes; allocation-time
+      default, currently unused by callers.
     * ``"gather"``: output-driven gather-add matching the NPU kernel's
-      per-output traversal order, used by the third-party impl so the
-      cross-check (NPU vs torch) aligns to ~0.
+      per-output traversal order, used by both the golden (fp64
+      accumulation, true value) and the third-party impl (default fp32
+      accumulation).
+
+    ``acc_dtype`` overrides the accumulation dtype (default: input dtype,
+    fp32 for fp16/bf16 inputs). The golden passes ``torch.float64`` so the
+    reference is the correctly-rounded true value; the third-party impl
+    keeps the default so the cross-check ratio denominator carries
+    realistic fp32 noise.
     """
     if isinstance(original_size, torch.Tensor):
         original_size = [int(v) for v in original_size.flatten().tolist()]
@@ -156,7 +164,10 @@ def _resize_grad_compute(
     hwnc = data_format == "HWNC"
     g = grads.permute(2, 3, 0, 1).contiguous() if (hwnc and mode == "cubic") else grads
     n, c = int(g.shape[0]), int(g.shape[1])
-    acc_dtype = torch.float32 if g.dtype in (torch.float16, torch.bfloat16) else g.dtype
+    if acc_dtype is None:
+        acc_dtype = (
+            torch.float32 if g.dtype in (torch.float16, torch.bfloat16) else g.dtype
+        )
 
     if mode == "cubic":
         assert len(original_size) == 4, "cubic mode requires 4-element original_size"
@@ -306,7 +317,16 @@ class ResizeGradTestSpec:
             # The device accumulates per output in gather order. Using the same order here
             # avoids the two-pass scatter intermediate overflowing for inputs near the
             # float32 upper bound, which is a reference-construction artefact.
+            # The golden accumulates in float64: an fp32-accumulated reference carries
+            # ~1e-6..8e-6 rounding noise at O(1) partial sums, which (a) exceeds the fp16
+            # output grid at deep-cancellation elements and (b) is bit-shared by the
+            # third-party (same gather code, fp32), collapsing the cross_check ratio
+            # denominator to pure fp16 rounding and making mare structurally unpassable
+            # (an exactly-accumulated kernel still scores ~10.7 at L1=5.0). fp64 makes the
+            # golden the true value; the third party keeps fp32 so the ratio denominator
+            # reflects realistic fp32 noise instead.
             acc_mode="gather",
+            acc_dtype=torch.float64,
         )
         return [result.detach().cpu().numpy()]
 
