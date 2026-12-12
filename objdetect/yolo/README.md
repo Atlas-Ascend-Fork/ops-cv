@@ -51,28 +51,28 @@ $$
     <td>输入</td>
     <td>卷积层输出特征图，shape为(N, boxes*(coords+1+classes), H, W)，通道维度C=boxes*(coords+1+classes)，按(elem, box)排列。支持NCHW数据排布。</td>
     <td>float16、float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>coord_data</td>
     <td>输出</td>
     <td>检测框坐标，shape为(N, boxes*coords, CeilX(H*W*2+32,32)/2)，通道排列为(x, y, h, w)。输出最后一维使用ceilx内存对齐，有效数据为前H*W个元素。</td>
     <td>float16、float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>obj_prob</td>
     <td>输出</td>
     <td>目标置信度，shape为(N, CeilX(boxes*H*W*2+32,32)/2)。输出最后一维使用ceilx内存对齐，有效数据为前boxes*H*W个元素。</td>
     <td>float16、float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>classes_prob</td>
     <td>输出</td>
     <td>类别概率，shape为(N, classes, CeilX(boxes*H*W*2+32,32)/2)。输出最后一维使用ceilx内存对齐，有效数据为前boxes*H*W个元素。</td>
     <td>float16、float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>boxes</td>
@@ -127,7 +127,7 @@ $$
 
 ## 约束说明
 
-- 输入x必须为4维NCHW格式，shape为(N, boxes*(coords+1+classes), H, W)。
+- 输入x必须为4维NCHW格式，shape为(N, boxes*(coords+1+classes), H, W)。数据格式支持ND和NCHW（二者均按NCHW线性排布解释），不支持NHWC等其他排布。
 - 通道维度C必须满足C = boxes*(coords+1+classes)，否则结果未定义。
 - coords固定为4，对应x, y, w, h四个坐标值。
 - boxes必须大于0。
