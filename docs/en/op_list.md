@@ -900,16 +900,6 @@ All operator categories and operators provided by the project are as follows:
    </tr>
   <tr>
     <td>image</td>
-    <td><a href="../../image/img_raw_decode_post_handle/README.md">img_raw_decode_post_handle</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>Converts 4-channel YUV image data to RAW Bayer format output, and simultaneously performs gamma correction and black level compensation. Supports both binning and quad Bayer arrangement modes.</td>
-  </tr>
-  <tr>
-    <td>image</td>
     <td><a href="../../objdetect/check_valid/README.md">check_valid</a></td>
     <td>&check;</td>
     <td>&check;</td>
