@@ -36,10 +36,6 @@ constexpr uint64_t kMaxDimension = 4096U;
 constexpr uint64_t kFindicesBytesPerPixel = sizeof(int32_t);
 constexpr uint64_t kBarycentricBytesPerPixel = 3U * sizeof(float);
 constexpr uint64_t kWorkspacePlaneCount = 5U;
-// Task 26/28 freeze Rasterizer's reviewed Ascend 950 scheduling model at 20
-// AIV workers. Keep the platform query as the hardware upper bound, then apply
-// the operator-specific budget so Host tiling and the workspace ABI stay stable.
-constexpr uint32_t kReviewedAivCoreBudget = 20U;
 
 const char* RasterizerPublicTilingStatusName(RasterizerPublicTilingStatus status)
 {
@@ -798,7 +794,9 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     if (platformInfo != nullptr) {
         platform_ascendc::PlatformAscendC platform(platformInfo);
-        inputs.availableAivCores = std::min(platform.GetCoreNumAiv(), kReviewedAivCoreBudget);
+        // Ascend 950 dispatches only the workspace-free PixelDirect branch, so
+        // pixel tiles spread over every vector core the platform reports.
+        inputs.availableAivCores = platform.GetCoreNumAiv();
         inputs.aivCoreQuerySucceeded = true;
         platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, inputs.ubBytes);
         inputs.ubQuerySucceeded = true;

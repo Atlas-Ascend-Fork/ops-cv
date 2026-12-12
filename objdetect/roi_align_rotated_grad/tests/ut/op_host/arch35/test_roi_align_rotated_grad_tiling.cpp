@@ -21,12 +21,35 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "any_value.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
 #include "../../../../op_kernel/arch35/roi_align_rotated_grad_tiling_data.h"
 
 using namespace std;
 using namespace ge;
+
+namespace errmsg_test {
+// 取走并丢弃已累积的上报记录，保证后续断言只包含本次调用的上报
+inline void ClearErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+
+// 一次故障只有一个首错：错误码与第一现场消息均需符合预期
+inline void ExpectFirstError(const std::string& expectedCode, const std::string& expectedMsgFragment)
+{
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1UL);
+    EXPECT_EQ(errors.front().error_id, expectedCode);
+    EXPECT_NE(errors.front().error_message.find(expectedMsgFragment), std::string::npos)
+        << errors.front().error_message;
+}
+
+// 成功路径不得产生任何上报
+inline void ExpectNoError()
+{
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    EXPECT_TRUE(errors.empty());
+}
+} // namespace errmsg_test
 
 class RoiAlignRotatedGradTiling : public testing::Test {
 protected:
@@ -75,7 +98,9 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_0)
     uint64_t expectTilingKey = 0;
     string expectTilingData = "64 5 8 8 6 10 2 2 1 1 320 5326766080 1 ";
     std::vector<size_t> expectWorkspaces = {16777216};
+    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+    errmsg_test::ExpectNoError();
 }
 
 // 用例2：稠密采样 + aligned/clockwise 关闭
@@ -113,7 +138,9 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_1)
     uint64_t expectTilingKey = 0;
     string expectTilingData = "32 2 4 4 4 3 1 1 0 1 32 1065353216 0 ";
     std::vector<size_t> expectWorkspaces = {16777216};
+    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+    errmsg_test::ExpectNoError();
 }
 
 // 用例3：空 ROI 边界（N=0，totalUnits 正常，roiNum=0）
@@ -146,7 +173,9 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_2)
     uint64_t expectTilingKey = 0;
     string expectTilingData = "64 5 8 8 6 0 2 2 1 1 320 5326766080 1 ";
     std::vector<size_t> expectWorkspaces = {16777216};
+    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+    errmsg_test::ExpectNoError();
 }
 
 // 用例4：约束校验失败场景——x_grad 与 pooled_h/pooled_w 不匹配（C4 违反，期望 GRAPH_FAILED）
@@ -177,7 +206,10 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_invalid_shape)
     uint64_t expectTilingKey = 0;
     string expectTilingData = "";
     std::vector<size_t> expectWorkspaces = {};
+    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, expectTilingKey, expectTilingData, expectWorkspaces);
+    // 用户输入非法仍上报用户段正式错误码 EZ0009，外层透传（OP_LOGE_WITHOUT_REPORT）不得再追加内部错误码
+    errmsg_test::ExpectFirstError("EZ0009", "Parameter x_grad of RoiAlignRotatedGrad has incorrect shape");
 }
 
 // 用例0 的合法输入，平台参数可调（coreNum / ubSize / tiling data 容量），用于构造 host 侧内部失败场景
@@ -207,21 +239,35 @@ static gert::TilingContextPara MakeTilingPara(uint64_t coreNum, uint64_t ubSize,
         &compileInfo, "Ascend950", coreNum, ubSize, tilingDataSize);
 }
 
-// 用例5：平台信息 AIV 核数为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
+// 用例5：平台信息 AIV 核数为 0——host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_core_num_zero_fails)
 {
+    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(0, 262144, 4096), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ9999", "coreNum is 0, must be > 0");
 }
 
-// 用例6：平台信息 UB 大小为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
+// 用例6：平台信息 UB 大小为 0——host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_size_zero_fails)
 {
+    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(64, 0, 4096), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ9999", "ubSize is 0, must be > 0");
 }
 
 // 用例7：tiling data 容量小于 RoiAlignRotatedGradTilingData——GetTilingData 返回空，
-// host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
+// host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_tiling_data_too_small_fails)
 {
+    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(64, 262144, 8), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ9999", "tiling is nullptr");
+}
+
+// 用例8：UB 大小不超过 DCache 预留（32KB）——host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_too_small_for_dcache_fails)
+{
+    errmsg_test::ClearErrorMessages();
+    ExecuteTestCase(MakeTilingPara(64, 4096, 4096), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ9999", "ubSize is not large enough for DCACHE_SIZE");
 }

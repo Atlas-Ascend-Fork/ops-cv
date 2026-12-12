@@ -282,6 +282,51 @@ __simt_callee__ __attribute__((noinline)) inline uint64_t Div(uint64_t lhsBits, 
     return Pack(sign, exponent, quotient);
 }
 
+// Round a binary64 value to the nearest binary32 (ties to even), matching a
+// hardware f64->f32 narrowing conversion. Overflow yields +/-Inf, NaN keeps its
+// sign and quiets. Used to write refined binary64 barycentric weights back into
+// the double-single float32 planes.
+__simt_callee__ __attribute__((noinline)) inline uint32_t Float64ToFloat32Bits(uint64_t bits)
+{
+    const uint32_t sign = static_cast<uint32_t>(bits >> 63U) << 31U;
+    const uint32_t rawExponent = static_cast<uint32_t>((bits >> 52U) & 0x7ffU);
+    uint64_t fraction = bits & kFracMask;
+    if (rawExponent == 0x7ffU) {
+        return sign | 0x7f800000U | (fraction != 0U ? 0x007fffffU : 0U);
+    }
+    if (rawExponent == 0U) {
+        return sign;
+    }
+    int32_t exponent = static_cast<int32_t>(rawExponent) - 1023;
+    uint64_t significand = kImplicitBit | fraction;
+    if (exponent < -126) {
+        // Subnormal binary32 target: rescale onto the 2^-149 integer grid.
+        const uint32_t shift = static_cast<uint32_t>(-(exponent + 97));
+        if (shift > 60U) {
+            return sign;
+        }
+        const uint64_t kept = significand >> shift;
+        const uint64_t dropped = significand & ((1ULL << shift) - 1U);
+        const uint64_t half = 1ULL << (shift - 1U);
+        uint64_t rounded = kept + ((dropped > half || (dropped == half && (kept & 1U) != 0U)) ? 1U : 0U);
+        if (rounded >= (1ULL << 24U)) {
+            return sign | 0x3f800000U;
+        }
+        return sign | static_cast<uint32_t>(rounded);
+    }
+    uint64_t kept = significand >> 29U;
+    const uint64_t dropped = significand & ((1ULL << 29U) - 1U);
+    kept += (dropped > (1ULL << 28U) || (dropped == (1ULL << 28U) && (kept & 1U) != 0U)) ? 1U : 0U;
+    if (kept == (1ULL << 24U)) {
+        kept >>= 1U;
+        exponent += 1;
+    }
+    if (exponent > 127) {
+        return sign | 0x7f800000U;
+    }
+    return sign | (static_cast<uint32_t>(exponent + 127) << 23U) | (static_cast<uint32_t>(kept) & 0x7fffffU);
+}
+
 __simt_callee__ __attribute__((noinline)) inline uint64_t Float32ToDoubleBits(uint32_t bits)
 {
     const uint32_t sign = bits >> 31U;
