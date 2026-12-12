@@ -2,6 +2,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -256,8 +259,8 @@ aclnnStatus aclnnUpsampleNearest2d(
     - C represents the C axis of the input and output.
     - dtype represents the data type of the input tensor.
 <!-- end id8 -->
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960" id9 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
   The operator does not validate the constraints "The value of each dimension is less than or equal to 2^20" or "The memory usage must be less than 60 GB". The shape scale that can actually be processed is guaranteed by the caller and is subject to the available device memory.
 <!-- end id9 -->

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id13 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id13 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -239,8 +242,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
     - The data types of parameters `gradOut` and `out` do not support BFLOAT16.
     - The data type of `out` must be the same as that of `gradOut`.
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - When the data type of `gradOut` is not FLOAT, the data type of `out` must be the same as that of `gradOut`.
     - When the data type of `gradOut` is FLOAT, the data type of `out` can be FLOAT32, FLOAT16, or BFLOAT16.
   <!-- end id8 -->
@@ -388,8 +391,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
     \end{cases}
     $$
   <!-- end id9 -->
-  <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT products</term>: scalesH and scalesW take effect. For the formulas of scaleH and scaleW, see the formulas in [Function](#function). When alignCorners is false and scalesH and scalesW are finite positive values, scaleH and scaleW are fixed to 1/scalesH and 1/scalesW, and the interface does not check whether scalesH, scalesW, inputSize and outputSize satisfy the recommended relationship above. If they do not, the interface does not return an error and the result may differ from the one obtained when scaleH and scaleW are derived from inputSize and outputSize; this input combination is undefined behavior, the result is not guaranteed, and callers must not rely on it.
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: scalesH and scalesW take effect. For the formulas of scaleH and scaleW, see the formulas in [Function](#function). When alignCorners is false and scalesH and scalesW are finite positive values, scaleH and scaleW are fixed to 1/scalesH and 1/scalesW, and the interface does not check whether scalesH, scalesW, inputSize and outputSize satisfy the recommended relationship above. If they do not, the interface does not return an error and the result may differ from the one obtained when scaleH and scaleW are derived from inputSize and outputSize; this input combination is undefined behavior, the result is not guaranteed, and callers must not rely on it.
   <!-- end id10 -->
 
 - Deterministic computation:
@@ -397,8 +400,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
   <!-- npu="A3,910b,910,310p" id11 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: aclnnUpsampleBilinear2dBackward defaults to a deterministic implementation.
   <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnUpsampleBilinear2dBackward defaults to a non-deterministic implementation. Determinism can be enabled through aclrtSetSysParamOpt.
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnUpsampleBilinear2dBackward defaults to a non-deterministic implementation. Determinism can be enabled through aclrtSetSysParamOpt.
   <!-- end id12 -->
 
 ## Examples

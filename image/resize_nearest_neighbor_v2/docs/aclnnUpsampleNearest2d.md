@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -257,8 +260,8 @@ aclnnStatus aclnnUpsampleNearest2d(
     - C代表输入和输出的C轴。
     - dtype代表输入张量的数据类型。
 <!-- end id8 -->
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="950,960" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
   算子不校验“每个维度的取值小于等于2^20”与“内存占用需小于60GB”约束；实际可处理的shape规模由调用者保证，并受设备可用内存限制。
 <!-- end id9 -->

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -237,8 +240,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
     - 参数`gradOut`、`out`的数据类型不支持BFLOAT16。
     - 参数`out`的数据类型与`gradOut`的数据类型保持一致。
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - 当`gradOut`的数据类型不是FLOAT32时，`out`的数据类型与`gradOut`的数据类型保持一致。
     - 当`gradOut`的数据类型是FLOAT32时，`out`的数据类型可以是FLOAT32、FLOAT16和BFLOAT16。
   <!-- end id8 -->
@@ -388,8 +391,8 @@ aclnnStatus aclnnUpsampleBilinear2dBackward(
     \end{cases}
     $$
   <!-- end id9 -->
-  <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：scalesH和scalesW生效，scaleH和scaleW的计算公式参见[功能说明](#功能说明)中的计算公式。alignCorners为false且scalesH、scalesW为有限正值时，scaleH、scaleW固定取1/scalesH、1/scalesW，接口不检查scalesH、scalesW与inputSize、outputSize是否满足上述建议关系。不满足时接口不报错，计算结果可能与scaleH、scaleW按inputSize、outputSize推导时的结果不同；该入参组合属于未定义行为，资料不保证计算结果，调用方不应依赖。
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：scalesH和scalesW生效，scaleH和scaleW的计算公式参见[功能说明](#功能说明)中的计算公式。alignCorners为false且scalesH、scalesW为有限正值时，scaleH、scaleW固定取1/scalesH、1/scalesW，接口不检查scalesH、scalesW与inputSize、outputSize是否满足上述建议关系。不满足时接口不报错，计算结果可能与scaleH、scaleW按inputSize、outputSize推导时的结果不同；该入参组合属于未定义行为，资料不保证计算结果，调用方不应依赖。
   <!-- end id10 -->
 
 - 确定性计算：

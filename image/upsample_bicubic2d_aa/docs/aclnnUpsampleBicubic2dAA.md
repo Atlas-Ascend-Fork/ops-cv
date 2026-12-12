@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -366,8 +369,8 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
 
 - 动态shape：
   - 本接口的shape由aclTensor携带，必须为确定的4维取值，不支持-1/-2动态占位。
-  <!-- npu="950" id9 -->
-  - 本算子在<term>Ascend 950PR&950DT系列产品</term>上声明支持动态shape与动态rank；GE图模式当前不可用，-1/-2动态占位场景不支持。
+  <!-- npu="950,960" id9 -->
+  - 本算子在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上声明支持动态shape与动态rank；GE图模式当前不可用，-1/-2动态占位场景不支持。
   <!-- end id9 -->
 
 - 数值范围：

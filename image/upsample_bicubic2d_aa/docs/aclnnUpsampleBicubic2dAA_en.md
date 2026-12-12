@@ -2,6 +2,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -360,8 +363,8 @@ $$
 
 - Dynamic shape:
   - The shapes of this API are carried by aclTensor and must be concrete 4-dimensional values. The -1/-2 dynamic placeholders are not supported.
-  <!-- npu="950" id9 -->
-  - This operator declares dynamic shape and dynamic rank support on <term>Ascend 950PR&950DT products</term>. The GE graph mode is currently unavailable, so the -1/-2 dynamic placeholder scenarios are not supported.
+  <!-- npu="950,960" id9 -->
+  - This operator declares dynamic shape and dynamic rank support on <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>. The GE graph mode is currently unavailable, so the -1/-2 dynamic placeholder scenarios are not supported.
   <!-- end id9 -->
 
 - Numerical range:
