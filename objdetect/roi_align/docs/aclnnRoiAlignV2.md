@@ -1,9 +1,11 @@
 # aclnnRoiAlignV2
 
+[📄 查看源码](https://gitcode.com/cann/ops-cv/tree/9.2.0/objdetect/roi_align)
+
 ## 产品支持情况
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+- <term>Ascend 950PR&950DT系列产品</term>：不支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3系列产品</term>：支持
@@ -74,7 +76,7 @@ aclnnStatus aclnnRoiAlignV2(
       <th class="tg-0pky">数据类型</th>
       <th class="tg-0pky">数据格式</th>
       <th class="tg-0pky">维度(shape)</th>
-      <th class="tg-0pky">非连续Tensor</th>
+      <th class="tg-0pky">非连续tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -84,7 +86,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0pky">必须与boxes、out数据类型一致。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">NCHW</td>
-      <td class="tg-0pky">4维，为（B，C，inputHeight，inputWidth）<br>表示输入张量一个batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、C、inputHeight、inputWidth不支持0维。</td>
+      <td class="tg-0pky">4维，为（B, C, inputHeight, inputWidth）<br>表示输入张量一个batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、inputHeight、inputWidth不支持0维。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -94,14 +96,14 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0pky">必须与self、out数据类型一致。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">2维，为（K，5）<br>5代表box相关信息（image_id，x1，y1，x2，y2）<br>K需要与out第0维保持一致。<br>image_id取值范围[0, B)，向下取整到图像id，B为self第0维大小。坐标满足0 &lt;= x1 &lt;= x2 &lt;= inputWidth/spatialScale、0 &lt;= y1 &lt;= y2 &lt;= inputHeight/spatialScale。</td>
+      <td class="tg-0pky">2维，为（K, 5）<br>5代表box相关信息（image_id, x1, y1, x2, y2）<br>K需要与out第0维保持一致。<br>image_id取值范围[0, B)，向下取整到图像id，B为self第0维大小。坐标满足0 &lt;= x1 &lt;= x2 &lt;= inputWidth/spatialScale、0 <= y1 <= y2 <= inputHeight/spatialScale。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0lax">pooledHeight（int64_t）</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">池化后输出图像的高度。</td>
-      <td class="tg-0lax">需小于等于INT32_MAX（2147483647）。</td>
+      <td class="tg-0lax">-</td>
       <td class="tg-0lax">INT64</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">-</td>
@@ -111,7 +113,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0lax">pooledWidth（int64_t）</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">池化后输出图像的宽度。</td>
-      <td class="tg-0lax">需小于等于INT32_MAX（2147483647）。</td>
+      <td class="tg-0lax">-</td>
       <td class="tg-0lax">INT64</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">-</td>
@@ -131,7 +133,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0lax">samplingRatio（int64_t）</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">用于计算每个输出元素在H和W方向上的采样频率。</td>
-      <td class="tg-0lax">需大于等于0且不超过46340（即floor(sqrt(INT32_MAX))）。</td>
+      <td class="tg-0lax">需大于等于0。</td>
       <td class="tg-0lax">INT64</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">-</td>
@@ -202,18 +204,15 @@ aclnnStatus aclnnRoiAlignV2(
       <td>传入的self、boxes、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="3">161002</td>
       <td>self、boxes和out的数据类型和数据格式不在支持的范围内。</td>
     </tr>
     <tr>
       <td>self、boxes、out的shape不满足约束限制。</td>
     </tr>
     <tr>
-      <td>pooledHeight或pooledWidth超过INT32_MAX（2147483647）。</td>
-    </tr>
-    <tr>
-      <td>spatialScale需大于0，samplingRatio需大于等于0且不超过46340（floor(sqrt(INT32_MAX))）。</td>
+      <td>spatialScale需大于0，samplingRatio需大于等于0。</td>
     </tr>
   </tbody>
   </table>
@@ -265,11 +264,6 @@ aclnnStatus aclnnRoiAlignV2(
 
 - 确定性计算：
   - aclnnRoiAlignV2默认确定性实现。
-- 空Tensor处理：
-  - self或boxes为空Tensor时，将out填充为0并返回成功。
-- self：B、C、inputHeight、inputWidth均不支持0维。
-- pooledHeight 和 pooledWidth 需小于等于 INT32_MAX（2147483647）。
-- samplingRatio：需满足 `0 <= 值 <= 46340`（即 floor(sqrt(INT32_MAX))）。
 
 ## 调用示例
 
@@ -381,8 +375,8 @@ int main() {
   aclTensor* out = nullptr;
 
   std::vector<float> selfHostData = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36};
-  std::vector<float> boxesHostData = {0.0, 0.0, 0.0, 24.0, 24.0};
-  std::vector<float> outHostData = {8.0, 10.0, 11.75, 20.0, 22.0, 23.75, 30.5, 32.5, 34.25};
+  std::vector<float> boxesHostData = {0.0, -2.0, -2.0, 22.0, 22.0};
+  std::vector<float> outHostData = {4.5, 6.5, 8.5, 16.5, 18.5, 20.5, 28.5, 30.5, 32.5};
 
   // 创建self aclTensor
   ret = CreateAclNchTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
@@ -410,7 +404,7 @@ int main() {
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
   }
   // 调用aclnnRoiAlignV2第二段接口
   ret = aclnnRoiAlignV2(workspaceAddr, workspaceSize, executor, stream);

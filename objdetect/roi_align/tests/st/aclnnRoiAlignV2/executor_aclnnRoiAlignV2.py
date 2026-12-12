@@ -306,7 +306,7 @@ class AsceneRoiAlignV2Api(BaseApi):
 
 
 @register("pyaclnn_aclnn_roi_align_v2_aclnnbase")
-class RoiAlignV2AclnnApi(AclnnBaseApi):
+class AsceneRoiAlignV2AclnnBaseApi(AclnnBaseApi):
     def init_by_input_data(self, input_data: InputDataset):
         input_args, output_packages = super().init_by_input_data(input_data)
         input_args[4] = ctypes.c_float(input_args[4].value)

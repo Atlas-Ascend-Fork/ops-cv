@@ -1,9 +1,11 @@
 # aclnnRoiAlign
 
+[📄 查看源码](https://gitcode.com/cann/ops-cv/tree/9.2.0/objdetect/roi_align)
+
 ## 产品支持情况
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+- <term>Ascend 950PR&950DT系列产品</term>：不支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3系列产品</term>：支持
@@ -79,9 +81,9 @@ aclnnStatus aclnnRoiAlign(
     </tr></thead>
   <tbody>
     <tr>
-      <td class="tg-0pky">self(aclTensor*)</td>
+      <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">输入Tensor。</td>
+      <td class="tg-0pky">输入tensor。</td>
       <td class="tg-0pky">必须与rois/out数据类型一致。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">NCHW</td>
@@ -89,29 +91,29 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
-      <td class="tg-0pky">rois(aclTensor*)</td>
+      <td class="tg-0pky">rois（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">感兴趣区域。</td>
-      <td class="tg-0pky"><ul><li>必须与self/out数据类型一致。</li><li>坐标格式为(x1, y1, x2, y2)，且满足0 <= x1 <= x2 <= W/spatialScale、0 <= y1 <= y2 <= H/spatialScale，由调用方保证。</li></ul></td>
+      <td class="tg-0pky"><ul><li>必须与self/out数据类型一致。</li><li>坐标格式为(x1, y1, x2, y2)，且满足0 <= x1 <= x2 <= W/spatialScale、0 <= y1 <= y2 <= H/spatialScale。</li></ul></td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">2维，为(numRois, 4)</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
-      <td class="tg-0lax">batchIndices(aclTensor*)</td>
+      <td class="tg-0lax">batchIndices（aclTensor*）</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">表示每batch对应图像的索引。</td>
-      <td class="tg-0lax">元素需满足 0 &lt;= v &lt; self.shape[0]，由调用方保证；算子不对索引取值做运行时校验。</td>
+      <td class="tg-0lax">-</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1维，为(numRois,)</td>
       <td class="tg-0lax">√</td>
     </tr>
     <tr>
-      <td class="tg-0lax">mode(const char*)</td>
+      <td class="tg-0lax">mode（char*）</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">池化模式，支持"avg"和"max"。</td>
+      <td class="tg-0lax">支持"avg"和"max"。池化模式。</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">String</td>
       <td class="tg-0lax">-</td>
@@ -119,9 +121,9 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">-</td>
     </tr>
     <tr>
-      <td class="tg-0lax">outputHeight(int)</td>
+      <td class="tg-0lax">outputHeight（int）</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">输出图像的高度。取值范围[1, INT32_MAX]。</td>
+      <td class="tg-0lax">输出图像的高度。</td>
       <td class="tg-0lax">建议传值1。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">-</td>
@@ -129,9 +131,9 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">-</td>
     </tr>
     <tr>
-      <td class="tg-0lax">outputWidth(int)</td>
+      <td class="tg-0lax">outputWidth（int）</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">输出图像的宽度。取值范围[1, INT32_MAX]。</td>
+      <td class="tg-0lax">输出图像的宽度。</td>
       <td class="tg-0lax">建议传值1。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">-</td>
@@ -139,9 +141,9 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">-</td>
     </tr>
     <tr>
-      <td class="tg-0lax">samplingRatio(int)</td>
+      <td class="tg-0lax">samplingRatio（int）</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">用于计算每个输出元素在H和W方向上的采样频率。取值范围：大于等于0的整数；建议传值0；取值小于0时接口返回ACLNN_ERR_PARAM_INVALID（161002）。取值范围[0, 46340]（即floor(sqrt(INT32_MAX))）。</td>
+      <td class="tg-0lax">用于计算每个输出元素在H和W方向上的采样频率。</td>
       <td class="tg-0lax">建议传值0。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">-</td>
@@ -149,7 +151,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">-</td>
     </tr>
     <tr>
-      <td class="tg-0lax">spatialScale(float)</td>
+      <td class="tg-0lax">spatialScale（float）</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">乘法空间尺度因子，将ROI坐标从其输入空间尺度转换为池化时使用的尺度，即输入特征图X相对于输入图像的空间尺度。</td>
       <td class="tg-0lax">建议传值1.0。</td>
@@ -159,9 +161,9 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">-</td>
     </tr>
     <tr>
-      <td class="tg-0lax">out(aclTensor*)</td>
+      <td class="tg-0lax">out（aclTensor*）</td>
       <td class="tg-0lax">输出</td>
-      <td class="tg-0lax">输出Tensor。</td>
+      <td class="tg-0lax">输出Tensor</td>
       <td class="tg-0lax">必须与self/rois数据类型一致。</td>
       <td class="tg-0lax">FLOAT、FLOAT16</td>
       <td class="tg-0lax">NCHW</td>
@@ -169,7 +171,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">√</td>
     </tr>
     <tr>
-      <td class="tg-0pky">workspaceSize(uint64_t*)</td>
+      <td class="tg-0pky">workspaceSize（uint64_t*）</td>
       <td class="tg-0pky">输出</td>
       <td class="tg-0pky">返回需要在Device侧申请的workspace大小。</td>
       <td class="tg-0pky">-</td>
@@ -179,9 +181,9 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0pky">-</td>
     </tr>
     <tr>
-      <td class="tg-0pky">executor(aclOpExecutor**)</td>
+      <td class="tg-0pky">executor（aclOpExecutor**）</td>
       <td class="tg-0pky">输出</td>
-      <td class="tg-0pky">返回op执行器，包含了算子计算流程。</td>
+      <td class="tg-0pky">返回op执行器，包括了算子计算流程。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -242,13 +244,10 @@ aclnnStatus aclnnRoiAlign(
       <td>mode仅支持"avg"和"max"两种取值。</td>
     </tr>
     <tr>
-      <td>outputHeight和outputWidth需大于等于1且不超过INT32_MAX。</td>
+      <td>samplingRatio需大于等于0。</td>
     </tr>
     <tr>
-      <td>samplingRatio需大于等于0且不超过46340（floor(sqrt(INT32_MAX))）。</td>
-    </tr>
-    <tr>
-      <td>spatialScale需为有限值且大于0。</td>
+      <td>spatialScale需大于0。</td>
     </tr>
   </tbody>
   </table>
@@ -300,13 +299,6 @@ aclnnStatus aclnnRoiAlign(
 
 - 确定性计算：
   - aclnnRoiAlign默认确定性实现。
-- 空Tensor处理：
-  - self或rois为空Tensor时，将out填充为0并返回成功。
-- batchIndices：每个元素需满足 `0 <= v < self.shape[0]`，由调用方保证合法；算子不对索引取值做运行时校验。
-- rois：坐标需满足 `0 <= x1 <= x2 <= W/spatialScale`、`0 <= y1 <= y2 <= H/spatialScale`，由调用方保证；坐标超出W/spatialScale、H/spatialScale上界时算子不报错，换算到特征图尺度后落在采样窗口`[-1, W]×[-1, H]`之外的采样点不参与插值（贡献为0）。
-- outputHeight/outputWidth：需满足 `1 <= 值 <= INT32_MAX`。
-- samplingRatio：需满足 `0 <= 值 <= 46340`（即 floor(sqrt(INT32_MAX))）。
-- spatialScale：需为有限值且大于 0。
 
 ## 调用示例
 
@@ -421,9 +413,9 @@ int main() {
   aclTensor* out = nullptr;
 
   std::vector<float> selfHostData = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36};
-  std::vector<float> roisHostData = {0.0, 0.0, 24.0, 24.0};
+  std::vector<float> roisHostData = {-2.0, -2.0, 22.0, 22.0};
   std::vector<int32_t> batchIndicesHostData = {0};
-  std::vector<float> outHostData = {8.0, 10.0, 11.75, 20.0, 22.0, 23.75, 30.5, 32.5, 34.25};
+  std::vector<float> outHostData = {4.5, 6.5, 8.5, 16.5, 18.5, 20.5, 28.5, 30.5, 32.5};
 
   // 创建self aclTensor
   ret = CreateAclNchTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
@@ -441,7 +433,7 @@ int main() {
   int outputHeight = 3;
   int outputWidth = 3;
   int samplingRatio = 0;
-  float spatialScale = 0.25f;
+  float spatialScale = 1.0f;
 
   // 3. 调用CANN算子库API
   uint64_t workspaceSize = 0;
@@ -453,7 +445,7 @@ int main() {
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
   }
   // 调用aclnnRoiAlign第二段接口
   ret = aclnnRoiAlign(workspaceAddr, workspaceSize, executor, stream);

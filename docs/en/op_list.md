@@ -120,16 +120,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
-    <td><a href="../../image/extract_image_patches/README.md">extract_image_patches</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>Extracts sliding local blocks (patches) from the input image according to the specified ksizes, strides, rates, and padding. Flattens each patch into the channel dimension for output.</td>
-  </tr>
-  <tr>
-    <td>image</td>
     <td><a href="../../image/grid_sample/README.md">grid_sample</a></td>
     <td>&check;</td>
     <td>&check;</td>

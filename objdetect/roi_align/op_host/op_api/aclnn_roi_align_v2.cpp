@@ -8,9 +8,6 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#include <cmath>
-#include <limits>
-
 #include "aclnn_roi_align_v2.h"
 #include "roi_align.h"
 #include "aclnn_kernels/contiguous.h"
@@ -19,7 +16,6 @@
 #include "level0/concat.h"
 #include "level0/fill.h"
 #include "aclnn_kernels/reshape.h"
-#include "aclnn_kernels/slice.h"
 #include "opdev/op_log.h"
 #include "opdev/op_dfx.h"
 #include "opdev/common_types.h"
@@ -27,7 +23,6 @@
 #include "opdev/make_op_executor.h"
 #include "opdev/platform.h"
 #include "aclnn_kernels/common/op_error_check.h"
-#include "op_api/aclnn_check.h"
 
 using namespace op;
 
@@ -41,7 +36,6 @@ static constexpr size_t DIM_TWO = 2;
 static constexpr size_t DIM_THREE = 3;
 static constexpr size_t DIM_FOUR = 4;
 static constexpr size_t DIM_FIVE = 5;
-static constexpr int64_t MAX_POOLED_SIZE = std::numeric_limits<int32_t>::max();
 
 static const std::initializer_list<DataType> FLOAT_DTYPE_SUPPORT_LIST = {DataType::DT_FLOAT, DataType::DT_FLOAT16};
 
@@ -77,16 +71,6 @@ static bool CheckFormatValid(const aclTensor* self, const aclTensor* boxes, cons
     return true;
 }
 
-static bool CheckPooledSizeValid(int64_t pooledHeight, int64_t pooledWidth)
-{
-    if (pooledHeight > MAX_POOLED_SIZE || pooledWidth > MAX_POOLED_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "pooledHeight [%ld] and pooledWidth [%ld] must not exceed INT32_MAX [%ld]",
-                pooledHeight, pooledWidth, MAX_POOLED_SIZE);
-        return false;
-    }
-    return true;
-}
-
 static bool CheckShape(const aclTensor* self, const aclTensor* boxes, const aclTensor* out, int64_t pooledHeight,
                        int64_t pooledWidth)
 {
@@ -97,11 +81,10 @@ static bool CheckShape(const aclTensor* self, const aclTensor* boxes, const aclT
     auto const& selfShape = self->GetViewShape();
     auto const& boxesShape = boxes->GetViewShape();
     auto const& outShape = out->GetViewShape();
-    if (selfShape.GetDim(DIM_ZERO) == DIM_ZERO || selfShape.GetDim(DIM_ONE) == DIM_ZERO ||
-        selfShape.GetDim(DIM_TWO) == DIM_ZERO || selfShape.GetDim(DIM_THREE) == DIM_ZERO) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self shape [%ld,%ld,%ld,%ld] contains 0 in N/C/H/W",
-                selfShape.GetDim(DIM_ZERO), selfShape.GetDim(DIM_ONE), selfShape.GetDim(DIM_TWO),
-                selfShape.GetDim(DIM_THREE));
+    if (selfShape.GetDim(DIM_ZERO) == DIM_ZERO || selfShape.GetDim(DIM_TWO) == DIM_ZERO ||
+        selfShape.GetDim(DIM_THREE) == DIM_ZERO) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self shape [%ld,%ld,%ld,%ld] contains 0 in N/H/W", selfShape.GetDim(DIM_ZERO),
+                selfShape.GetDim(DIM_ONE), selfShape.GetDim(DIM_TWO), selfShape.GetDim(DIM_THREE));
         return false;
     }
     if (boxesShape.GetDim(DIM_ONE) != DIM_FIVE) { // 5: boxes dim 1
@@ -138,8 +121,8 @@ static bool CheckAttr(int64_t samplingRatio, float spatialScale)
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "samplingRatio [%ld] should be greater than or equal to 0", samplingRatio);
         return false;
     }
-    if (!std::isfinite(spatialScale) || spatialScale <= 0.0f) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "spatialScale [%f] should be finite and greater than 0", spatialScale);
+    if (spatialScale <= std::numeric_limits<float>::min()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "spatialScale [%f] should be greater than 0", spatialScale);
         return false;
     }
     return true;
@@ -157,13 +140,10 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* boxes, co
     // 3. 检查输入、输出的数据格式是否支持
     CHECK_RET(CheckFormatValid(self, boxes, out), ACLNN_ERR_PARAM_INVALID);
 
-    // 4. 检查池化尺寸是否能安全传递给 int32 表示的执行链路
-    CHECK_RET(CheckPooledSizeValid(pooledHeight, pooledWidth), ACLNN_ERR_PARAM_INVALID);
-
-    // 5. 检查输入tensor的shape
+    // 4. 检查输入tensor的shape
     CHECK_RET(CheckShape(self, boxes, out, pooledHeight, pooledWidth), ACLNN_ERR_PARAM_INVALID);
 
-    // 6. 检查属性
+    // 5. 检查属性
     CHECK_RET(CheckAttr(samplingRatio, spatialScale), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;
@@ -216,63 +196,25 @@ aclnnStatus aclnnRoiAlignV2GetWorkspaceSize(const aclTensor* self, const aclTens
     auto boxesContiguous = l0op::Contiguous(boxes, uniqueExecutor.get());
     CHECK_RET(boxesContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
+    // 将self转为私有格式NC1HWC0
+    auto selfTransData = l0op::TransDataSpecial(selfContiguous, op::Format::FORMAT_NC1HWC0, 0, uniqueExecutor.get());
+    CHECK_RET(selfTransData != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
     // 基于aligned判断roiEndMode取值
     int64_t roiEndMode = aligned ? DIM_TWO : DIM_ZERO; // roiEndMode = 2 for torch aligned = true
 
-    // Ascend950 SIMT kernel直接处理ND/NCHW格式，无需TransData到NC1HWC0
-    const aclTensor* selfForCompute = nullptr;
-    const aclTensor* roiAlignOut = nullptr;
-    if (IsRegBase()) {
-        // Ascend950: 直接使用连续tensor，无需格式转换
-        selfForCompute = selfContiguous;
+    // 进行计算
+    auto roiAlignOut = l0op::ROIAlignV2(selfTransData, boxesContiguous, spatialScale, pooledHeight, pooledWidth,
+                                        samplingRatio, "avg", roiEndMode, uniqueExecutor.get());
+    CHECK_RET(roiAlignOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-        // boxes每行为[batch_idx, x1, y1, x2, y2]，切出第0列并转为int32作为rois_n输入
-        int64_t kRois = boxesContiguous->GetViewShape().GetDim(DIM_ZERO);
-        int64_t batchSliceOffsets[DIM_TWO] = {0, 0};
-        int64_t batchSliceSize[DIM_TWO] = {kRois, 1};
-        auto batchOffsets = uniqueExecutor->AllocIntArray(batchSliceOffsets, DIM_TWO);
-        auto batchSize = uniqueExecutor->AllocIntArray(batchSliceSize, DIM_TWO);
-        CHECK_RET(batchOffsets != nullptr && batchSize != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        auto batchIndicesF = l0op::Slice(boxesContiguous, batchOffsets, batchSize, uniqueExecutor.get());
-        CHECK_RET(batchIndicesF != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    // 将roiAlignOut的私有格式数据转为NCHW
+    auto outTransData = l0op::TransDataSpecial(roiAlignOut, out->GetOriginalFormat(), 0, uniqueExecutor.get());
+    CHECK_RET(outTransData != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-        int64_t batchIndicesShape[1] = {kRois};
-        auto batchIndicesDim = uniqueExecutor->AllocIntArray(batchIndicesShape, DIM_ONE);
-        CHECK_RET(batchIndicesDim != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        auto batchIndicesReshape = l0op::Reshape(batchIndicesF, batchIndicesDim, uniqueExecutor.get());
-        CHECK_RET(batchIndicesReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-        auto batchIndices = l0op::Cast(batchIndicesReshape, op::DataType::DT_INT32, uniqueExecutor.get());
-        CHECK_RET(batchIndices != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-        // 进行计算
-        roiAlignOut = l0op::ROIAlignV2(selfForCompute, boxesContiguous, batchIndices, spatialScale, pooledHeight,
-                                       pooledWidth, samplingRatio, "avg", roiEndMode, uniqueExecutor.get());
-        CHECK_RET(roiAlignOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-        // 固定写法，将计算结果拷贝到输出out上，out可能是非连续的tensor
-        auto viewCopyResult = l0op::ViewCopy(roiAlignOut, out, uniqueExecutor.get());
-        CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    } else {
-        // 老平台: 转为NC1HWC0格式
-        auto selfTransData = l0op::TransDataSpecial(selfContiguous, op::Format::FORMAT_NC1HWC0, 0,
-                                                    uniqueExecutor.get());
-        CHECK_RET(selfTransData != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        selfForCompute = selfTransData;
-
-        // 进行计算
-        roiAlignOut = l0op::ROIAlignV2(selfForCompute, boxesContiguous, spatialScale, pooledHeight, pooledWidth,
-                                       samplingRatio, "avg", roiEndMode, uniqueExecutor.get());
-        CHECK_RET(roiAlignOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-        // 将roiAlignOut的私有格式数据转为NCHW
-        auto outTransData = l0op::TransDataSpecial(roiAlignOut, out->GetOriginalFormat(), 0, uniqueExecutor.get());
-        CHECK_RET(outTransData != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-        // 固定写法，将计算结果拷贝到输出out上，out可能是非连续的tensor
-        auto viewCopyResult = l0op::ViewCopy(outTransData, out, uniqueExecutor.get());
-        CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    }
+    // 固定写法，将计算结果拷贝到输出out上，out可能是非连续的tensor
+    auto viewCopyResult = l0op::ViewCopy(outTransData, out, uniqueExecutor.get());
+    CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 固定写法，获取计算过程中需要使用的workspace大小
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
