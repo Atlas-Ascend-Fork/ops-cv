@@ -83,6 +83,10 @@ constexpr int64_t DET_SEG_MAX = 16;           // C >= 32 时每 32 个平面的�
 constexpr int64_t DET_SEG_LEN = 64; // C < 32 时求平面最大值的像素段长度，须与 kernel 侧一致
 constexpr int64_t DET_PLANE_SLOT_BYTES = 4;
 constexpr int64_t DET_GATHER_MAX_OPS = 5000000; // 顺序累加的 (N*H*W*C)*(H*W*points) 上限，须与 kernel 侧一致
+constexpr int64_t DET_GATHER_EXT_THREADS = 4000; // v2：小线程数(不限 C)走顺序累加，护住 C<32 的小通道大 hw 用例
+constexpr int64_t DET_GATHER_EXT_ROUNDS = 1024;      // v2：表项组数上限
+constexpr int64_t DET_GATHER_EXT32_THREADS = 800000; // C>=32 时才放宽的大线程数上限
+constexpr int64_t DET_GATHER_EXT32_WORK = 40000000;  // C>=32 时线程数*轮数上限，限制保序耗时
 constexpr int64_t DET_GATHER_Q_MAX_C = 16; // 顺序累加乘积表按通道存放的通道数上限，须与 kernel 侧一致
 constexpr int64_t DET_GATHER_CHUNK = 2; // 顺序累加每个线程负责的相邻输出像素数，须与 kernel 侧一致
 constexpr int64_t DET_FLUSH_WORDS = 20480; // 多核收尾前流式读取的无关数据量，须与 kernel 侧一致
@@ -91,12 +95,22 @@ constexpr int64_t DET_SLOTS = 16;    // 每个块的 warp 数（512 线程）
 constexpr int64_t DET_THREADS = 512; // 每个块的线程数，须与 kernel 侧一致
 
 // 确定性模式下 H*W 较小时改用顺序累加：结果与参考实现逐位一致，计算量与 (N*H*W*C)*(H*W*points) 成正比
-static bool UseOrderedAccum(int64_t totalElements, int64_t hw, int64_t points)
+// 计算量较小时启用；计算量较大但线程数和每个线程检查的表项组数都不多时也启用
+static bool UseOrderedAccum(int64_t totalElements, int64_t hw, int64_t points, int64_t dimN, int64_t dimC)
 {
     if (hw <= 0 || points <= 0) {
         return false;
     }
-    return totalElements <= DET_GATHER_MAX_OPS / (hw * points);
+    if (totalElements <= DET_GATHER_MAX_OPS / (hw * points)) {
+        return true;
+    }
+    const int64_t chunks = (hw + DET_GATHER_CHUNK - 1) / DET_GATHER_CHUNK;
+    const int64_t rounds = ((hw * points + 15) & ~static_cast<int64_t>(15)) / 16;
+    const int64_t threads = dimN * dimC * chunks;
+    if (threads <= DET_GATHER_EXT_THREADS && rounds <= DET_GATHER_EXT_ROUNDS) {
+        return true;
+    }
+    return dimC >= DET_SLICE_MAX_C && threads <= DET_GATHER_EXT32_THREADS && threads * rounds <= DET_GATHER_EXT32_WORK;
 }
 
 static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
@@ -140,7 +154,7 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
             const int64_t dimW = is4D ? dyShape.GetDim(DIM_IDX_W) : 0;
             const int64_t dimN = is4D ? dyShape.GetDim(DIM_IDX_N) : 0;
             const int64_t dimC = is4D ? dyShape.GetDim(DIM_IDX_C) : 0;
-            if (is4D && UseOrderedAccum(total, dimH * dimW, points)) {
+            if (is4D && UseOrderedAccum(total, dimH * dimW, points, dimN, dimC)) {
                 // 顺序累加：查找表为每个输入位置的每个采样点保存 4 个角点的表项
                 // 查找表 [n][角点][表项] 的目标像素（int32），以及按 [n][通道][角点][表项]
                 // 存放的输入值×权重（float，通道数多时改为不分通道的权重） 其后是跳过位图：每个平面每个角点、每组 16
@@ -150,7 +164,8 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
                 const int64_t rounds = jn2 / 16;
                 const int64_t wordsPerGroup = ((chunks + 31) & ~static_cast<int64_t>(31)) / 32;
                 const int64_t chanT = dimC <= DET_GATHER_Q_MAX_C ? dimC : 1;
-                const int64_t tableInts = dimN * 4 * (jn2 + chanT * jn2 + rounds * wordsPerGroup);
+                // 位图后追加 coarse active 位图：每平面每角点 wordsPerGroup 个字，故位图按 (rounds+1) 份分配
+                const int64_t tableInts = dimN * 4 * (jn2 + chanT * jn2 + (rounds + 1) * wordsPerGroup);
                 if (tableInts > (int64Max - DET_WS_ALIGN) / DET_PLANE_SLOT_BYTES) {
                     OP_LOGE(context, "RotatedFeatureAlignGrad: deterministic workspace size overflows int64");
                     return ge::GRAPH_FAILED;
@@ -401,8 +416,8 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, int32_t N, i
         return ge::GRAPH_FAILED;
     }
     int32_t needCoreNum = 0;
-    const bool orderedAccum = context->GetDeterministic() != 0 &&
-                              UseOrderedAccum(totalElements, static_cast<int64_t>(H) * W, points);
+    const bool orderedAccum = UseOrderedAccum(totalElements, static_cast<int64_t>(H) * W, points, N, C) &&
+                              context->GetDeterministic() != 0;
     if (context->GetDeterministic() != 0 && C < DET_SLICE_MAX_C && totalElements > 0 && !orderedAccum) {
         // 确定性 + 小通道：核数按散射 VF 的工作项数（输入位置 × 平面 × 采样点）推导，须与 kernel 侧一致；
         // 先除后乘，避免 totalElements 接近 int64 上界时溢出

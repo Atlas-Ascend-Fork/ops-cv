@@ -321,3 +321,52 @@ TEST_F(TilingForRotatedFeatureAlignGrad, rotated_feature_align_grad_tiling_fail_
     TilingInfo tilingInfo;
     EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
 }
+
+// 计算量超过 500 万的 shape：覆盖顺序累加启用条件中对线程数和表项组数的判断
+TEST_F(TilingForRotatedFeatureAlignGrad, rotated_feature_align_grad_tiling_large_many_threads)
+{
+    struct RotatedFeatureAlignGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RotatedFeatureAlignGrad",
+        {{{{1, 44, 56, 6}, {1, 44, 56, 6}}, ge::DT_FLOAT, ge::FORMAT_ND},
+         {{{1, 44, 56, 5}, {1, 44, 56, 5}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{1, 44, 56, 6}, {1, 44, 56, 6}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5f)),
+         gert::TilingContextPara::OpAttr("points", Ops::Cv::AnyValue::CreateFrom<int64_t>(1))},
+        {1, 1}, {1}, &compileInfo, "Ascend950", 64, 262144, 4096);
+    TilingInfo tilingInfo;
+    EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+TEST_F(TilingForRotatedFeatureAlignGrad, rotated_feature_align_grad_tiling_large_few_threads)
+{
+    struct RotatedFeatureAlignGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RotatedFeatureAlignGrad",
+        {{{{2, 58, 56, 1}, {2, 58, 56, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+         {{{2, 58, 56, 5}, {2, 58, 56, 5}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{2, 58, 56, 1}, {2, 58, 56, 1}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5f)),
+         gert::TilingContextPara::OpAttr("points", Ops::Cv::AnyValue::CreateFrom<int64_t>(5))},
+        {1, 1}, {1}, &compileInfo, "Ascend950", 64, 262144, 4096);
+    TilingInfo tilingInfo;
+    EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+TEST_F(TilingForRotatedFeatureAlignGrad, rotated_feature_align_grad_tiling_large_many_rounds)
+{
+    struct RotatedFeatureAlignGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RotatedFeatureAlignGrad",
+        {{{{1, 1, 4000, 1}, {1, 1, 4000, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+         {{{1, 1, 4000, 5}, {1, 1, 4000, 5}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{1, 1, 4000, 1}, {1, 1, 4000, 1}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.25f)),
+         gert::TilingContextPara::OpAttr("points", Ops::Cv::AnyValue::CreateFrom<int64_t>(5))},
+        {1, 1}, {1}, &compileInfo, "Ascend950", 64, 262144, 4096);
+    TilingInfo tilingInfo;
+    EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
+}

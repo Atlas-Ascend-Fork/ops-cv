@@ -82,7 +82,7 @@ static constexpr int64_t DET_PAIR_SATURATION = 1073741823LL;   // 2^30 - 1
 // int32 对累加（q=(c+2^15)>>16，r=c-(q<<16)）在单地址贡献数 K < 2^16 时精确：|Σr| <= K*2^15 < 2^31
 static constexpr int64_t DET_PAIR_LIMIT = 65536;
 static constexpr int32_t DET_PAIR_BIAS = 29;
-static constexpr int32_t DET_MAX_SCALE_EXP = 32;
+static constexpr int32_t DET_MAX_SCALE_EXP = 100; // 刻度指数上限：保证 2^-e 和 2^e 都在 float 的表示范围内
 static constexpr int32_t DET_WARP_SIZE = 32;
 static constexpr int32_t DET_SLOTS = THREAD_NUM / DET_WARP_SIZE;
 
@@ -806,6 +806,21 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetBlockScatter
 #undef DET_BLK_ADD
 #undef DET_BLK_INPUT
 
+// 整数和乘以 2^-e 并转成 float：按 2^40、2^20 拆成三段分别转换，每段都能被 float 精确表示，
+// 舍入只发生在最后相加时，误差相对结果本身
+// 整数和乘以 2^-e 并转成 float：取绝对值后按 2^40、2^20 拆成三段分别转换，每段都能被 float 精确表示，
+// 各段同号不相消，舍入只发生在最后相加时，误差相对结果本身
+__simt_callee__ __aicore__ inline float DetScaledSum(int64_t sum, int32_t e)
+{
+    const int64_t abs = (sum < 0) ? -sum : sum;
+    const int64_t hi = abs >> 40;
+    const int64_t mi = (abs >> 20) - (hi << 20);
+    const int64_t lo = abs - ((abs >> 20) << 20);
+    const float rest = (static_cast<float>(mi) + static_cast<float>(lo) * DetPow2(-20)) * DetPow2(20 - e);
+    const float val = static_cast<float>(hi) * DetPow2(40 - e) + rest;
+    return (sum < 0) ? -val : val;
+}
+
 // 各分片的累加字先各自解码为整数再求和（打包的 [Q,R] 字不能直接相加：Q 为负时低 32 位会向 R 进位）
 __simt_callee__ __aicore__ inline int64_t DetSliceValue(int64_t word, bool pair)
 {
@@ -873,7 +888,7 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetFinalizeKern
             const int64_t sum = (slices == 1) ? DetSliceValue(acc[idx], pair) :
                                                 DetSliceSum(acc, idx, slices, totalElements, pair);
             const int32_t e = DetPlaneExp(planeMax, slotStride, segs, n * cStride + c, bias);
-            dx[idx] = dyVal + static_cast<float>(sum) * DetPow2(-e);
+            dx[idx] = dyVal + DetScaledSum(sum, e);
         }
     }
 }
@@ -902,7 +917,7 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetFinalizeSmal
         const float dyVal = dy[idx];
         const int64_t sum = (slices == 1) ? DetSliceValue(acc[idx], pair) :
                                             DetSliceSum(acc, idx, slices, totalElements, pair);
-        dx[idx] = dyVal + static_cast<float>(sum) * DetPow2(-DetScaleExp(planeMax[n * cStride + c], bias));
+        dx[idx] = dyVal + DetScaledSum(sum, DetScaleExp(planeMax[n * cStride + c], bias));
     }
 }
 
@@ -1279,6 +1294,26 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetGatherBitsKe
     }
 }
 
+// VF2.5：生成 coarse active 位图。线程工作项 = (平面, 角点, 像素组字)。把该像素组字在全部轮次上的命中位做按位或，
+// 得到“该像素组整段是否有任何命中”。VF3 据此让冷像素组一次判断即跳过全部轮次扫描。只做跳过，不改累加顺序。
+template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetGatherActiveKernel(
+    int32_t rounds, int32_t wordsPerGroup, int64_t total, __gm__ int32_t* bits, __gm__ int32_t* active)
+{
+    const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    const int64_t perPlane = static_cast<int64_t>(rounds) * wordsPerGroup;
+    for (int64_t item = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; item < total; item += stride) {
+        const int64_t kr = item / wordsPerGroup;
+        const int32_t wg = static_cast<int32_t>(item - kr * static_cast<int64_t>(wordsPerGroup));
+        const __gm__ int32_t* b = bits + kr * perPlane + wg;
+        int32_t acc = 0;
+        for (int32_t r = 0; r < rounds; ++r) {
+            acc |= b[static_cast<int64_t>(r) * wordsPerGroup];
+        }
+        active[item] = acc;
+    }
+}
+
 // VF3：按参考实现的顺序累加。线程工作项 = (平面, 像素块, 通道)，每个线程负责同一通道的 2 个相邻输出像素：
 // 依次处理 4 个角点，每个角点按表项顺序累加命中这 8 个像素的贡献，位图为 0 的表项组整组跳过
 template <typename T, int32_t POINTS>
@@ -1296,6 +1331,9 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetGatherKernel
     const int64_t jn2 = (hw * POINTS + 15) & ~static_cast<int64_t>(15);
     const int64_t cStride = static_cast<int64_t>(C);
     const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+    // active 位图紧跟在 bits 之后：每平面 4 个角点、每角点 wordsPerGroup 个字。N 可由 totalWork/(chunks*C) 还原
+    const int64_t planes = (C > 0 && chunks > 0) ? (totalWork / (chunks * static_cast<int64_t>(C))) : 0;
+    const int64_t activeOff = planes * 4 * static_cast<int64_t>(rounds) * static_cast<int64_t>(wordsPerGroup);
     for (int64_t work = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x; work < totalWork; work += stride) {
         const uint64_t workU = static_cast<uint64_t>(work);
         const uint64_t planeU = Simt::UintDiv(workU, magicC, shiftC);
@@ -1320,6 +1358,11 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void DetGatherKernel
             const __gm__ float* wk = qtab + (n * 4 + k) * jn2;
             const __gm__ float* qk = qtab + ((n * C + c) * 4 + k) * jn2;
             const __gm__ int64_t* sk2 = reinterpret_cast<const __gm__ int64_t*>(sk);
+            const int32_t
+                activeWord = bits[activeOff + (n * 4 + k) * static_cast<int64_t>(wordsPerGroup) + wordOfGroup];
+            if (((static_cast<uint32_t>(activeWord) >> bitInWord) & 1u) == 0u) {
+                continue;
+            }
             for (int32_t r = 0; r < rounds; ++r) {
                 if (((bw[static_cast<int64_t>(r) * wordsPerGroup] >> bitInWord) & 1) == 0) {
                     continue;
@@ -1389,6 +1432,7 @@ __aicore__ inline void Process(GM_ADDR dy, GM_ADDR bboxes, GM_ADDR dx, GM_ADDR w
             __gm__ int32_t* slots = (__gm__ int32_t*)acc_gm;
             __gm__ float* qtab = (__gm__ float*)(slots + batch * 4 * jn2);
             __gm__ int32_t* bits = (__gm__ int32_t*)(qtab + batch * chanT * 4 * jn2);
+            __gm__ int32_t* active = bits + batch * 4 * rounds * wordsPerGroup;
             uint64_t gMagicHC = 0, gShiftHC = 0;
             GetUintDivMagicAndShift(gMagicHC, gShiftHC, static_cast<uint64_t>(hw * chanT));
             uint64_t gMagicCT = 0, gShiftCT = 0;
@@ -1403,6 +1447,9 @@ __aicore__ inline void Process(GM_ADDR dy, GM_ADDR bboxes, GM_ADDR dx, GM_ADDR w
             SyncAll();
             asc_vf_call<DetGatherBitsKernel<T>>(dim3(THREAD_NUM), jn2, rounds, wordsPerGroup, gMagicRounds,
                                                 gShiftRounds, batch * 4 * rounds, slots, bits);
+            SyncAll();
+            asc_vf_call<DetGatherActiveKernel<T>>(dim3(THREAD_NUM), rounds, wordsPerGroup, batch * 4 * wordsPerGroup,
+                                                  bits, active);
             SyncAll();
             const int64_t roundsWords = (static_cast<int64_t>(rounds) << 32) | wordsPerGroup |
                                         (qMode ? (static_cast<int64_t>(1) << 62) : 0);
