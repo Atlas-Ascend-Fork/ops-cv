@@ -14,31 +14,46 @@
  * \file three_interpolate_backward_tiling_data.h
  * \brief Tiling data struct for three_interpolate_backward operator
  *
- * TilingData 结构（确定性行私有方案）：
- *   - int64_t 字段前置，5 个 int32_t 紧随其后
- *   - 总大小 = 1×8 + 5×4 = 28 bytes，对齐到 8 → 32 bytes（尾部 4B padding）
+ * TilingData 结构（route=0 旧路径 + route=1 UB 常驻向量路径）：
+ *   - 2 个 int64_t 字段前置，16 个 int32_t 紧随其后：16 + 64 = 80 bytes
  *   - static_assert 编译期校验，确保 host/device 结构体大小一致
- *   - totalElements 语义为工作项数 b*c（每线程独占一行 (b,c)，行内 fp32 串行累加，
- *     任意核数下结果确定，无需确定性单核分支、无原子操作；user workspace 为
- *     b*c*m 个 float 的 fp32 行累加器）
+ *   - route=0：totalElements/needCoreNum/mChunk 语义与旧路径完全一致
+ *     （工作项 b*c 行，user workspace 为 fp32 行累加器）
+ *   - route=1：UB 常驻 c-lane 向量精确累加（cb/strideCb/chunkLen/chunks/cTiles/
+ *     gxWin/idxWin/gxFull/groups 由 host 按平台 UB 容量求解，不写死平台容量）
  */
 
 #ifndef THREE_INTERPOLATE_BACKWARD_TILING_DATA_H_
 #define THREE_INTERPOLATE_BACKWARD_TILING_DATA_H_
 
+// 路由标志：0=legacy SIMT 行私有路径，1=UB 常驻 c-lane 向量路径（arch35 私有）
+constexpr int32_t THREE_INTERPOLATE_BACKWARD_ROUTE_LEGACY = 0;
+constexpr int32_t THREE_INTERPOLATE_BACKWARD_ROUTE_UBVEC = 1;
+constexpr int32_t THREE_INTERPOLATE_BACKWARD_ROUTE_MASKSCAN = 3;
+
 struct ThreeInterpolateBackwardTilingData {
-    int64_t totalElements = 0; // 总工作项数 = b * c（(b,c) 行数，前置消除 padding）
-    int32_t needCoreNum = 0;   // 实际启动核数（两步法切分，任意核数均确定）
+    int64_t totalElements = 0; // 总工作项数 = b * c（legacy 前置消除 padding）
+    int64_t groups = 0;        // UB 向量路径 group 总数 = b * cTiles * chunks
+    int32_t needCoreNum = 0;   // 实际启动核数
     int32_t b = 0;             // batch size（grad_x.shape[0]）
     int32_t c = 0;             // channel（grad_x.shape[1]）
     int32_t n = 0;             // 点数（grad_x.shape[2]）
     int32_t m = 0;             // 输出点数（属性 m）
-    int32_t mChunk = 0;        // 每线程 fp32 累加槽长度 = min(m, ACC_CHUNK_ELEMS)
+    int32_t mChunk = 0;        // legacy：每线程 fp32 累加槽长度
+    int32_t route = 0;         // 0=legacy SIMT，1=UB 常驻向量路径
+    int32_t cb = 0;            // UB 向量路径实际 c-lane 数（8 的倍数）
+    int32_t strideCb = 0;      // acc 行 stride（= cb，8 的倍数，32B 对齐）
+    int32_t chunkLen = 0;      // 每个 group 覆盖的目标区间长度 L
+    int32_t chunks = 0;        // ceil(m / chunkLen)
+    int32_t cTiles = 0;        // ceil(c / cb)
+    int32_t gxWin = 0;         // gx n 窗口（gxFull=1 时为 n，否则为窗口长度）
+    int32_t idxWin = 0;        // idx/weight 分段长度（<= gxWin 或独立的 n 窗口）
+    int32_t gxFull = 0;        // 1=grad_x 全 N 驻留 UB（一次转置复用 3 个 k pass）
+    int32_t reserved = 0;      // 对齐预留，保持 80B
 };
 
-// 编译期校验：确保 host 和 device 侧结构体大小一致（32 bytes = 8 × int32）
-// int64_t 字段前置（1×8=8B），int32_t 字段紧随其后（5×4=20B），总 28B，8 字节对齐尾部补 4B
-static_assert(sizeof(ThreeInterpolateBackwardTilingData) == 32,
-              "ThreeInterpolateBackwardTilingData size must be 32 bytes (1 int64 + 6 int32)");
+// 编译期校验：2×int64 + 16×int32 = 80 bytes
+static_assert(sizeof(ThreeInterpolateBackwardTilingData) == 80,
+              "ThreeInterpolateBackwardTilingData size must be 80 bytes (2 int64 + 16 int32)");
 
 #endif // THREE_INTERPOLATE_BACKWARD_TILING_DATA_H_
