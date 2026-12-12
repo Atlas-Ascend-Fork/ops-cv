@@ -19,14 +19,16 @@
 #define _ROTATED_FEATURE_ALIGN_GRAD_TILING_DATA_H_
 
 struct RotatedFeatureAlignGradTilingData {
-    int32_t N;           // batch 维度
-    int32_t H;           // 特征图高度
-    int32_t W;           // 特征图宽度
-    int32_t C;           // 通道数
-    int32_t needCoreNum; // 实际启动核数
-    float spatial_scale; // 特征图到原图的缩放比例（属性）
-    int32_t points;      // 采样点数量（属性，1 或 5，用于 TilingKey 选择）
-    int32_t isEmpty;     // 空输入标志：1=dy或bboxes为空，kernel需零填输出
+    int32_t N;               // batch 维度
+    int32_t H;               // 特征图高度
+    int32_t W;               // 特征图宽度
+    int32_t C;               // 通道数
+    int32_t needCoreNum;     // 实际启动核数
+    float spatial_scale;     // 特征图到原图的缩放比例（属性）
+    int32_t points;          // 采样点数量（属性，1 或 5，用于 TilingKey 选择）
+    int32_t isEmpty;         // 空输入标志：1=dy或bboxes为空，kernel需零填输出
+    int32_t isDeterministic; // 1=确定性模式（跨 run 位级一致）
+    int32_t useOrderedAccum; // 1=确定性模式采用顺序累加（H*W 较小时，结果与参考实现逐位一致）
 };
 
 #endif // _ROTATED_FEATURE_ALIGN_GRAD_TILING_DATA_H_
