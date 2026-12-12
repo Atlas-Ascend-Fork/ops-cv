@@ -59,6 +59,8 @@ public:
             .ExtendCfgInfo("opFile.value", "grid_sampler2_d_apt")
             .ExtendCfgInfo("opInterface.value", "grid_sampler2_d");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 OP_ADD(GridSampler2D);

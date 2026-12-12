@@ -73,13 +73,13 @@ static bool CheckDtypeValid(const aclTensor* grad_x, const aclTensor* idx, const
 }
 static bool CheckFormat(const aclTensor* grad_x, const aclTensor* idx, const aclTensor* weight, const aclTensor* grad_y)
 {
-    // 文档：Ascend 950 仅支持 ND（3D）；910b/910_93 支持 ND、NCHW；idx/weight 仅支持 ND。
-    // 950 路径 kernel 原生 ND 且 aclnn 直连，NCHW 等格式组合不在 950 支持范围内，
+    // 文档：Ascend 950/960 仅支持 ND（3D）；910b/910_93 支持 ND、NCHW；idx/weight 仅支持 ND。
+    // 950/960 路径 kernel 原生 ND 且 aclnn 直连，NCHW 等格式组合不在其支持范围内，
     // 必须在首段接口拒绝，避免落入后续 TransData/ViewCopy 的内部错误路径。
     const auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     const auto gradXFormat = grad_x->GetStorageFormat();
     const auto gradYFormat = grad_y->GetStorageFormat();
-    if (curArch == Ops::Base::DAV_3510) {
+    if (curArch == Ops::Base::DAV_3510 || curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202) {
         if (gradXFormat != op::Format::FORMAT_ND) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad_x format must be ND on Ascend950.");
             return false;
@@ -259,8 +259,8 @@ aclnnStatus aclnnThreeInterpolateBackwardGetWorkspaceSize(const aclTensor* grad_
     CHECK_RET(weight_contiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch == Ops::Base::DAV_3510) {
-        // 950(arch35)：def.cpp 该芯片 format=ND，kernel 原生 ND，跳过 5HD 转换直连
+    if (curArch == Ops::Base::DAV_3510 || curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202) {
+        // 950/960(arch35)：def.cpp 该芯片 format=ND，kernel 原生 ND，跳过 5HD 转换直连
         auto outNd = l0op::ThreeInterpolateBackwardNd(grad_x_contiguous, idx_contiguous, weight_contiguous, m,
                                                       uniqueExecutor.get());
         CHECK_RET(outNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
