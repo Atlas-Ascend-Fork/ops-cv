@@ -151,7 +151,7 @@ English | [简体中文](./README.md)
       <td>boxes</td>
       <td>Input</td>
       <td>A two-dimensional Tensor. Its shape is (num_boxes, 4). Row i specifies the position of a box in the image corresponding to box_index[i], represented by normalized coordinates [y1, x1, y2, x2]. bilinear/nearest maps the normalized y coordinate to the image coordinate through y*(image_height - 1). bilinear_v2 computes the window endpoints using the preceding map formula (the exact coordinate 1 maps to the last valid pixel). y1 > y2 is allowed. In this case, the sampled crop region is the vertically flipped version of the original image. The width dimension is processed in a similar way. When the normalized coordinate values are out of the range [0, 1], the extrapolation_value is used to fill in the extrapolated values.</td>
-      <td>FLOAT, FLOAT16</td>
+      <td>FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -186,29 +186,14 @@ English | [简体中文](./README.md)
       <td>y</td>
       <td>Output</td>
       <td>Returns a four-dimensional Tensor with the shape (num_boxes, crop_height, crop_width, depth). It corresponds to the `output y` in the computation formula description.</td>
-      <td>FLOAT, FLOAT16</td>
+      <td>FLOAT</td>
       <td>NHWC</td>
     </tr>
   </tbody></table>
 
 ## Constraints
 
-This operator provides two implementations: **AiCore** and **AiCpu**. In graph mode, the GE engine performs automatic routing. When the inputs satisfy the AiCore constraints, AiCore executes the operator preferentially. When the inputs do not satisfy the AiCore constraints, execution automatically falls back to AiCpu.
-
-**AiCore implementation constraints:**
-
-- Data types: x supports only FLOAT16/FLOAT. boxes supports FLOAT/FLOAT16 (the data type of y is the same as that of boxes).
-- The input shape must be static. Dynamic shapes are executed by AiCpu.
-- method supports only bilinear.
-- Neither crop_height nor crop_width exceeds 16, and crop_height × crop_width ≤ 32765.
-- num_boxes (boxes.shape[0]) must satisfy 50 < num_boxes ≤ 4000.
-- depth (the number of channels, x.shape[3]) must satisfy 256 ≤ depth ≤ 2048.
-- image_height × image_width ≤ 65530 (when x is FLOAT16) / 32765 (when x is FLOAT).
-
-**AiCpu implementation capabilities:**
-
-- Data types: x supports UINT8/INT8/UINT16/INT16/INT32/INT64/FLOAT16/FLOAT/DOUBLE. boxes supports only FLOAT. y is FLOAT.
-- method supports bilinear/nearest/bilinear_v2.
+None
 
 ## Invocation Description
 
