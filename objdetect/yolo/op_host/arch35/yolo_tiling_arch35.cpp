@@ -182,43 +182,47 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-// Validate input and output storage formats: must be ND (kernel reads/writes linear ND layout)
+// Validate input and output storage formats: accept ND and NCHW, both of which carry the
+// linear NCHW layout (N, C, H, W) the kernel reads/writes. Other layouts (e.g. NHWC) are
+// rejected explicitly so the channel dimension is never silently misinterpreted.
+static bool IsNchwOrNdFormat(const ge::Format format) { return format == ge::FORMAT_ND || format == ge::FORMAT_NCHW; }
+
 static ge::graphStatus ValidateFormat(gert::TilingContext* context)
 {
     const char* opName = context->GetNodeName();
     auto xDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     const ge::Format xFormat = xDesc->GetStorageFormat();
-    OP_CHECK_IF(xFormat != ge::FORMAT_ND,
+    OP_CHECK_IF(!IsNchwOrNdFormat(xFormat),
                 OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
-                    opName, "x", std::to_string(static_cast<int32_t>(xFormat)).c_str(), "x format must be ND"),
+                    opName, "x", std::to_string(static_cast<int32_t>(xFormat)).c_str(), "x format must be ND or NCHW"),
                 return ge::GRAPH_FAILED);
 
     auto coordDataDesc = context->GetOutputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, coordDataDesc);
     const ge::Format coordDataFormat = coordDataDesc->GetStorageFormat();
-    OP_CHECK_IF(coordDataFormat != ge::FORMAT_ND,
+    OP_CHECK_IF(!IsNchwOrNdFormat(coordDataFormat),
                 OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName, "coord_data",
                                                         std::to_string(static_cast<int32_t>(coordDataFormat)).c_str(),
-                                                        "coord_data format must be ND"),
+                                                        "coord_data format must be ND or NCHW"),
                 return ge::GRAPH_FAILED);
 
     auto objProbDesc = context->GetOutputDesc(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, objProbDesc);
     const ge::Format objProbFormat = objProbDesc->GetStorageFormat();
-    OP_CHECK_IF(objProbFormat != ge::FORMAT_ND,
+    OP_CHECK_IF(!IsNchwOrNdFormat(objProbFormat),
                 OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName, "obj_prob",
                                                         std::to_string(static_cast<int32_t>(objProbFormat)).c_str(),
-                                                        "obj_prob format must be ND"),
+                                                        "obj_prob format must be ND or NCHW"),
                 return ge::GRAPH_FAILED);
 
     auto classesProbDesc = context->GetOutputDesc(2);
     OP_CHECK_NULL_WITH_CONTEXT(context, classesProbDesc);
     const ge::Format classesProbFormat = classesProbDesc->GetStorageFormat();
-    OP_CHECK_IF(classesProbFormat != ge::FORMAT_ND,
+    OP_CHECK_IF(!IsNchwOrNdFormat(classesProbFormat),
                 OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName, "classes_prob",
                                                         std::to_string(static_cast<int32_t>(classesProbFormat)).c_str(),
-                                                        "classes_prob format must be ND"),
+                                                        "classes_prob format must be ND or NCHW"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

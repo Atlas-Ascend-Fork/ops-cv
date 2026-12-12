@@ -63,9 +63,10 @@ struct ShapeCombo {
     bool softmax;
     bool background;
     std::string name;
+    ge::Format format = FORMAT_ND; // ND and NCHW share the same linear NCHW layout
 };
 
-#define ADD_INPUT_MODE(intputIndex, intputName, intputDtype, inputShape, mode)                                       \
+#define ADD_INPUT_MODE(intputIndex, intputName, intputDtype, intputFormat, inputShape, mode)                         \
     vector<int64_t> placeholder##intputIndex##_real_shape = inputShape;                                              \
     vector<int64_t> placeholder##intputIndex##_graph_shape = ((mode) == RUN_MODE_D) ?                                \
                                                                  vector<int64_t>(                                    \
@@ -74,13 +75,13 @@ struct ShapeCombo {
                                                                  placeholder##intputIndex##_real_shape;              \
     auto placeholder##intputIndex = op::Data("placeholder" #intputIndex).set_attr_index(0);                          \
     TensorDesc placeholder##intputIndex##_desc_graph = TensorDesc(ge::Shape(placeholder##intputIndex##_graph_shape), \
-                                                                  FORMAT_ND, intputDtype);                           \
+                                                                  intputFormat, intputDtype);                        \
     placeholder##intputIndex##_desc_graph.SetPlacement(ge::kPlacementHost);                                          \
-    placeholder##intputIndex##_desc_graph.SetFormat(FORMAT_ND);                                                      \
+    placeholder##intputIndex##_desc_graph.SetFormat(intputFormat);                                                   \
     TensorDesc placeholder##intputIndex##_desc_real = TensorDesc(ge::Shape(placeholder##intputIndex##_real_shape),   \
-                                                                 FORMAT_ND, intputDtype);                            \
+                                                                 intputFormat, intputDtype);                         \
     placeholder##intputIndex##_desc_real.SetPlacement(ge::kPlacementHost);                                           \
-    placeholder##intputIndex##_desc_real.SetFormat(FORMAT_ND);                                                       \
+    placeholder##intputIndex##_desc_real.SetFormat(intputFormat);                                                    \
     placeholder##intputIndex##_desc_real.SetRealDimCnt(placeholder##intputIndex##_real_shape.size());                \
     Tensor tensor_placeholder##intputIndex;                                                                          \
     ret = GenOnesData(placeholder##intputIndex##_real_shape, tensor_placeholder##intputIndex,                        \
@@ -96,12 +97,12 @@ struct ShapeCombo {
     yolo1.set_input_##intputName(placeholder##intputIndex);                                                          \
     inputs.push_back(placeholder##intputIndex);
 
-#define ADD_OUTPUT_MODE(outputIndex, outputName, outputDtype, outputShape, mode)                                    \
-    vector<int64_t> output##outputIndex##_graph_shape = ((mode) == RUN_MODE_D) ?                                    \
-                                                            vector<int64_t>(outputShape.size(), -1) :               \
-                                                            outputShape;                                            \
-    TensorDesc outputName##outputIndex##_desc = TensorDesc(ge::Shape(output##outputIndex##_graph_shape), FORMAT_ND, \
-                                                           outputDtype);                                            \
+#define ADD_OUTPUT_MODE(outputIndex, outputName, outputDtype, outputFormat, outputShape, mode)                         \
+    vector<int64_t> output##outputIndex##_graph_shape = ((mode) == RUN_MODE_D) ?                                       \
+                                                            vector<int64_t>(outputShape.size(), -1) :                  \
+                                                            outputShape;                                               \
+    TensorDesc outputName##outputIndex##_desc = TensorDesc(ge::Shape(output##outputIndex##_graph_shape), outputFormat, \
+                                                           outputDtype);                                               \
     yolo1.update_output_desc_##outputName(outputName##outputIndex##_desc);
 
 string GetTime()
@@ -187,7 +188,7 @@ int CreateOppInGraph(RunMode mode, DataType inDtype, const ShapeCombo& combo, st
 {
     Status ret = SUCCESS;
     auto yolo1 = op::Yolo("yolo1");
-    ADD_INPUT_MODE(1, x, inDtype, combo.xShape, mode);
+    ADD_INPUT_MODE(1, x, inDtype, combo.format, combo.xShape, mode);
 
     int64_t N = combo.xShape[0];
     int64_t H = combo.xShape[2];
@@ -204,9 +205,9 @@ int CreateOppInGraph(RunMode mode, DataType inDtype, const ShapeCombo& combo, st
     vector<int64_t> obj_prob_shape = {N, ceilBoxesHw};
     vector<int64_t> classes_prob_shape = {N, K, ceilBoxesHw};
 
-    ADD_OUTPUT_MODE(1, coord_data, inDtype, coord_data_shape, mode);
-    ADD_OUTPUT_MODE(2, obj_prob, inDtype, obj_prob_shape, mode);
-    ADD_OUTPUT_MODE(3, classes_prob, inDtype, classes_prob_shape, mode);
+    ADD_OUTPUT_MODE(1, coord_data, inDtype, combo.format, coord_data_shape, mode);
+    ADD_OUTPUT_MODE(2, obj_prob, inDtype, combo.format, obj_prob_shape, mode);
+    ADD_OUTPUT_MODE(3, classes_prob, inDtype, combo.format, classes_prob_shape, mode);
 
     yolo1.set_attr_boxes(combo.boxes);
     yolo1.set_attr_coords(combo.coords);
@@ -319,11 +320,16 @@ int main(int argc, char* argv[])
     // Yolo requires 4D NCHW input (N, boxes*(coords+1+classes), H, W) with H*W > 0.
     // Standard scenarios (scalar, 1D, empty, 8D) are invalid for Yolo and skipped.
     // Each scenario carries its own attr values since C = boxes*(coords+1+classes).
+    // ND and NCHW are both accepted (identical linear NCHW layout); NHWC is rejected by
+    // tiling ValidateFormat, so it is not exercised here as a positive case.
     std::vector<ShapeCombo> shape_list = {
         {{1, 255, 13, 13}, 3, 4, 80, "V3", false, false, "v3_13x13"},
+        {{1, 255, 13, 13}, 3, 4, 80, "V3", false, false, "v3_13x13_nchw", FORMAT_NCHW},
         {{1, 255, 26, 26}, 3, 4, 80, "V3", false, false, "v3_26x26"},
+        {{1, 255, 26, 26}, 3, 4, 80, "V3", false, false, "v3_26x26_nchw", FORMAT_NCHW},
         {{1, 255, 52, 52}, 3, 4, 80, "V3", false, false, "v3_52x52"},
         {{1, 125, 13, 13}, 5, 4, 20, "V2", true, false, "v2_13x13_mode2"},
+        {{1, 125, 13, 13}, 5, 4, 20, "V2", true, false, "v2_13x13_mode2_nchw", FORMAT_NCHW},
         {{1, 30, 4, 4}, 5, 4, 1, "V2", false, true, "small_4x4_mode3"},
     };
 

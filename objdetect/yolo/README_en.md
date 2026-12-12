@@ -53,28 +53,28 @@ The object confidence and class probabilities are processed according to yolo_mo
     <td>Input</td>
     <td>Convolution layer output feature map, with shape (N, boxes*(coords+1+classes), H, W). The channel dimension C=boxes*(coords+1+classes), arranged by (elem, box). The NCHW data arrangement is supported.</td>
     <td>float16, float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>coord_data</td>
     <td>Output</td>
     <td>Detection box coordinates, with shape (N, boxes*coords, CeilX(H*W*2+32,32)/2). The channel arrangement is (x, y, h, w). The last dimension of the output uses ceilx memory alignment, and the valid data is the first H*W elements.</td>
     <td>float16, float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>obj_prob</td>
     <td>Output</td>
     <td>Object confidence, with shape (N, CeilX(boxes*H*W*2+32,32)/2). The last dimension of the output uses ceilx memory alignment, and the valid data is the first boxes*H*W elements.</td>
     <td>float16, float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>classes_prob</td>
     <td>Output</td>
     <td>Class probabilities, with shape (N, classes, CeilX(boxes*H*W*2+32,32)/2). The last dimension of the output uses ceilx memory alignment, and the valid data is the first boxes*H*W elements.</td>
     <td>float16, float32</td>
-    <td>ND</td>
+    <td>ND/NCHW</td>
   </tr>
   <tr>
     <td>boxes</td>
@@ -129,7 +129,7 @@ The object confidence and class probabilities are processed according to yolo_mo
 
 ## Constraints
 
-- The input x must be in the 4D NCHW format, with shape (N, boxes*(coords+1+classes), H, W).
+- The input x must be in the 4D NCHW format, with shape (N, boxes*(coords+1+classes), H, W). The data format supports both ND and NCHW (both interpreted as the linear NCHW layout); other layouts such as NHWC are not supported.
 - The channel dimension C must satisfy C = boxes*(coords+1+classes). Otherwise, the result is undefined.
 - coords is fixed to 4, corresponding to the four coordinate values x, y, w, and h.
 - boxes must be greater than 0.
