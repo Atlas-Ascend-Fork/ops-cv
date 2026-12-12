@@ -33,6 +33,19 @@ constexpr uint32_t kFaceCoordSlotFloats = 32U / sizeof(float);
 constexpr uint32_t kFaceCoordBase = kFaceCoordSlotFloats;
 constexpr uint32_t kFaceVertexStride = 4U * kFaceCoordSlotFloats;
 constexpr uint32_t kPackPixels = 16U;
+// Per-core face screen-space projections cached in UB for the per-tile culling
+// pre-test. Faces beyond the cache still cull from the copied packet. Each slot
+// keeps the three projected vertices, a finite flag and one pad word.
+constexpr uint32_t kFaceBoxCacheFaces = 2048U;
+constexpr uint32_t kFaceProjFloats = 8U;
+constexpr uint32_t kFillBufferBytes = 32U * 1024U;
+// Guard band for the f32 box against the double-single / binary64 exact path.
+constexpr float kBoxMarginScale = 1e-5f;
+// Guard band for the f32 triangle-versus-tile test, relative to the magnitude of
+// the two products that form a barycentric numerator.
+constexpr float kTriMarginScale = 1e-4f;
+constexpr float kTriMarginAbs = 1e-3f;
+constexpr float kBoxUnbounded = 3.402823466e+38F;
 
 constexpr AscendC::Reg::CastTrait kF32ToI32Trunc = {AscendC::Reg::RegLayout::UNKNOWN, AscendC::Reg::SatMode::NO_SAT,
                                                     AscendC::Reg::MaskMergeMode::ZEROING,
@@ -60,6 +73,18 @@ __simd_vf__ inline void InitWinnerVF(__ubuf__ float* bestQ, __ubuf__ int32_t* be
         AscendC::Reg::StoreAlign(bestB0 + off, zeroReg, mask);
         AscendC::Reg::StoreAlign(bestB1 + off, zeroReg, mask);
         AscendC::Reg::StoreAlign(bestB2 + off, zeroReg, mask);
+    }
+}
+
+// Fills a whole UB buffer with +0.0f; used to pre-clear the background output.
+__simd_vf__ inline void FillZeroVF(__ubuf__ float* dst, uint32_t loops)
+{
+    using namespace AscendC::Reg;
+    RegTensor<float> zero;
+    MaskReg allMask = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+    Duplicate(zero, 0.0f);
+    for (uint32_t i = 0; i < loops; ++i) {
+        StoreAlign(dst + i * kFloatLanes, zero, allMask);
     }
 }
 
@@ -1392,6 +1417,14 @@ public:
         pipe_.InitBuffer(baryOtherScratchHiBuf_, planeBytes);
         pipe_.InitBuffer(baryOtherScratchLoBuf_, planeBytes);
         pipe_.InitBuffer(projectedF64CommonBuf_, kVectorBytes);
+        boxCacheFaces_ = static_cast<uint32_t>(tiling_->numFaces) < kFaceBoxCacheFaces ?
+                             static_cast<uint32_t>(tiling_->numFaces) :
+                             kFaceBoxCacheFaces;
+        const uint32_t boxCacheBytes = ((boxCacheFaces_ * kFaceProjFloats * sizeof(float) + kVectorBytes - 1U) /
+                                        kVectorBytes) *
+                                       kVectorBytes;
+        pipe_.InitBuffer(faceProjBuf_, boxCacheBytes);
+        pipe_.InitBuffer(fillBuf_, kFillBufferBytes);
     }
 
     __aicore__ inline void Process()
@@ -1404,16 +1437,325 @@ public:
         if (blockCount > tiling_->pixelBlockLen) {
             blockCount = tiling_->pixelBlockLen;
         }
+        BuildFaceBoxes();
+        PrefillBackground(blockStart, blockCount);
         for (uint64_t done = 0; done < blockCount; done += tileLen_) {
             uint32_t valid = static_cast<uint32_t>(blockCount - done);
             if (valid > tileLen_) {
                 valid = tileLen_;
+            }
+            if (!TileOverlapsBox(blockStart + done, valid, globalMinX_, globalMinY_, globalMaxX_, globalMaxY_)) {
+                continue;
             }
             ProcessTile(blockStart + done, valid);
         }
     }
 
 private:
+    __aicore__ inline bool IsBoxFinite(float v) const
+    {
+        return (v == v) && (v <= kBoxUnbounded) && (v >= -kBoxUnbounded);
+    }
+
+    // Golden screen-space projection xs = (x / w * 0.5 + 0.5) * (extent - 1) + 0.5.
+    // A non-finite projection reports false so the face is treated as unbounded.
+    __aicore__ inline bool ProjectBox(float x, float y, float w, float& sx, float& sy) const
+    {
+        const float xs = (x / w * 0.5f + 0.5f) * static_cast<float>(tiling_->width - 1U) + 0.5f;
+        const float ys = (y / w * 0.5f + 0.5f) * static_cast<float>(tiling_->height - 1U) + 0.5f;
+        sx = xs;
+        sy = ys;
+        return IsBoxFinite(xs) && IsBoxFinite(ys);
+    }
+
+    __aicore__ inline bool ProjectVertexBox(int32_t vertexIndex, float& sx, float& sy) const
+    {
+        const uint64_t base = static_cast<uint64_t>(vertexIndex) * 4U;
+        return ProjectBox(vGm_.GetValue(base), vGm_.GetValue(base + 1U), vGm_.GetValue(base + 3U), sx, sy);
+    }
+
+    __aicore__ inline bool PacketIntersectsTile(const AscendC::LocalTensor<float>& packet, float tMinX, float tMinY,
+                                                float tMaxX, float tMaxY, uint32_t colLo, uint32_t colHi,
+                                                uint32_t rowLo, uint32_t rowHi) const
+    {
+        float sx[3];
+        float sy[3];
+        bool finite = true;
+        for (uint32_t vertex = 0; vertex < 3U; ++vertex) {
+            const uint32_t row = kFaceCoordBase + vertex * kFaceVertexStride;
+            finite = ProjectBox(packet.GetValue(row), packet.GetValue(row + kFaceCoordSlotFloats),
+                                packet.GetValue(row + 3U * kFaceCoordSlotFloats), sx[vertex], sy[vertex]) &&
+                     finite;
+        }
+        return FaceIntersectsTile(sx, sy, finite, tMinX, tMinY, tMaxX, tMaxY, colLo, colHi, rowLo, rowHi);
+    }
+
+    __aicore__ inline bool FaceIntersectsTile(const AscendC::LocalTensor<float>& proj, uint32_t slot, float tMinX,
+                                              float tMinY, float tMaxX, float tMaxY, uint32_t colLo, uint32_t colHi,
+                                              uint32_t rowLo, uint32_t rowHi) const
+    {
+        if (proj.GetValue(slot + 6U) == 0.0f) {
+            return true;
+        }
+        float sx[3];
+        float sy[3];
+        for (uint32_t vertex = 0; vertex < 3U; ++vertex) {
+            sx[vertex] = proj.GetValue(slot + 2U * vertex);
+            sy[vertex] = proj.GetValue(slot + 2U * vertex + 1U);
+        }
+        return FaceIntersectsTile(sx, sy, true, tMinX, tMinY, tMaxX, tMaxY, colLo, colHi, rowLo, rowHi);
+    }
+
+    // Bounding-box test followed by an exact triangle-versus-tile test. A face
+    // is dropped only when no pixel centre of the tile rectangle can lie inside
+    // the triangle. Non-finite projections keep the face.
+    __aicore__ inline bool FaceIntersectsTile(const float* sx, const float* sy, bool finite, float tMinX, float tMinY,
+                                              float tMaxX, float tMaxY, uint32_t colLo, uint32_t colHi, uint32_t rowLo,
+                                              uint32_t rowHi) const
+    {
+        if (!finite) {
+            return true;
+        }
+        float minX = sx[0];
+        float minY = sy[0];
+        float maxX = sx[0];
+        float maxY = sy[0];
+        for (uint32_t vertex = 1U; vertex < 3U; ++vertex) {
+            AccumulateBox(minX, minY, maxX, maxY, sx[vertex], sy[vertex]);
+        }
+        if (!BoxOverlaps(minX, minY, maxX, maxY, tMinX, tMinY, tMaxX, tMaxY)) {
+            return false;
+        }
+        return TriangleMayCoverTile(sx, sy, colLo, colHi, rowLo, rowHi);
+    }
+
+    __aicore__ inline void AccumulateSide(float& worst, float& margin, float value, float mag) const
+    {
+        worst = value > worst ? value : worst;
+        margin = mag > margin ? mag : margin;
+    }
+
+    // The Golden coverage rule requires all three numerators to share the sign
+    // of the triangle area. If one numerator is negative at all four corners of
+    // the tile rectangle, beyond a rounding guard, the face covers no pixel of
+    // the tile. Any NaN keeps the face.
+    __aicore__ inline bool TriangleMayCoverTile(const float* sx, const float* sy, uint32_t colLo, uint32_t colHi,
+                                                uint32_t rowLo, uint32_t rowHi) const
+    {
+        const float x0 = sx[0];
+        const float y0 = sy[0];
+        const float x1 = sx[1];
+        const float y1 = sy[1];
+        const float x2 = sx[2];
+        const float y2 = sy[2];
+        // Golden orientation: _tri_area(v0, v1, v2); the three numerators below
+        // sum to it, so each weight is numerator / area.
+        const float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if (!(area != 0.0f)) {
+            return true;
+        }
+        const float sign = area > 0.0f ? 1.0f : -1.0f;
+        const float px[2] = {static_cast<float>(colLo) + 0.5f, static_cast<float>(colHi) + 0.5f};
+        const float py[2] = {static_cast<float>(rowLo) + 0.5f, static_cast<float>(rowHi) + 0.5f};
+        float worst[3] = {-kBoxUnbounded, -kBoxUnbounded, -kBoxUnbounded};
+        float margin[3] = {0.0f, 0.0f, 0.0f};
+        for (uint32_t iy = 0; iy < 2U; ++iy) {
+            for (uint32_t ix = 0; ix < 2U; ++ix) {
+                const float qx = px[ix];
+                const float qy = py[iy];
+                // Golden numerators, all linear in the query point:
+                //   beta  = _tri_area(v0, q, v2), gamma = _tri_area(v0, v1, q), alpha = _tri_area(q, v1, v2)
+                float b1 = (qx - x0) * (y2 - y0);
+                float b2 = (qy - y0) * (x2 - x0);
+                float value = (b1 - b2) * sign;
+                if (!(value == value)) {
+                    return true;
+                }
+                AccumulateSide(worst[0], margin[0], value, AbsF(b1) + AbsF(b2));
+                float g1 = (x1 - x0) * (qy - y0);
+                float g2 = (y1 - y0) * (qx - x0);
+                value = (g1 - g2) * sign;
+                if (!(value == value)) {
+                    return true;
+                }
+                AccumulateSide(worst[1], margin[1], value, AbsF(g1) + AbsF(g2));
+                float a1 = (x1 - qx) * (y2 - qy);
+                float a2 = (y1 - qy) * (x2 - qx);
+                value = (a1 - a2) * sign;
+                if (!(value == value)) {
+                    return true;
+                }
+                AccumulateSide(worst[2], margin[2], value, AbsF(a1) + AbsF(a2));
+            }
+        }
+        for (uint32_t k = 0; k < 3U; ++k) {
+            if (worst[k] < -(kTriMarginScale * margin[k] + kTriMarginAbs)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Mirrors IsCoverageBoundaryUncertain: the SIMT refinement chain only does
+    // work for lanes that satisfy this test, so a chunk without such lanes can
+    // skip all of its launches.
+    __aicore__ inline bool IsBoundaryUncertain(float highPart) const
+    {
+        constexpr float kBoundaryThreshold = 1.0e-5f;
+        const bool finite = (highPart == highPart) && (highPart <= kBoxUnbounded) && (highPart >= -kBoxUnbounded);
+        if (!finite) {
+            return true;
+        }
+        return (highPart >= -kBoundaryThreshold && highPart <= kBoundaryThreshold) ||
+               (highPart >= 1.0f - kBoundaryThreshold && highPart <= 1.0f + kBoundaryThreshold);
+    }
+
+    __aicore__ inline bool ChunkNeedsRefine(const AscendC::LocalTensor<float>& alpha,
+                                            const AscendC::LocalTensor<float>& beta,
+                                            const AscendC::LocalTensor<float>& gamma, uint32_t base,
+                                            uint32_t chunk) const
+    {
+        AscendC::SetFlag<AscendC::HardEvent::V_S>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::V_S>(0);
+        for (uint32_t lane = 0; lane < chunk; ++lane) {
+            if (IsBoundaryUncertain(alpha.GetValue(base + lane)) || IsBoundaryUncertain(beta.GetValue(base + lane)) ||
+                IsBoundaryUncertain(gamma.GetValue(base + lane))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    __aicore__ inline void AccumulateBox(float& minX, float& minY, float& maxX, float& maxY, float sx, float sy) const
+    {
+        minX = sx < minX ? sx : minX;
+        minY = sy < minY ? sy : minY;
+        maxX = sx > maxX ? sx : maxX;
+        maxY = sy > maxY ? sy : maxY;
+    }
+
+    // Closed-interval overlap test between a face box and a pixel-range box, both
+    // in pixel-centre screen coordinates. Any NaN operand makes every comparison
+    // false, so the face is kept.
+    __aicore__ inline bool BoxOverlaps(float minX, float minY, float maxX, float maxY, float tMinX, float tMinY,
+                                       float tMaxX, float tMaxY) const
+    {
+        const float marginX = kBoxMarginScale * (AbsF(minX) + AbsF(maxX) + 2.0f);
+        const float marginY = kBoxMarginScale * (AbsF(minY) + AbsF(maxY) + 2.0f);
+        return !(maxX + marginX < tMinX || minX - marginX > tMaxX || maxY + marginY < tMinY || minY - marginY > tMaxY);
+    }
+
+    __aicore__ inline float AbsF(float v) const { return v < 0.0f ? -v : v; }
+
+    // Smallest column/row rectangle containing every pixel of the tile range
+    // [tileStart, tileStart + valid). A tile that spans two rows widens to the
+    // full row, which only makes the culling tests more conservative.
+    __aicore__ inline void TileRect(uint64_t tileStart, uint32_t valid, uint32_t& colLo, uint32_t& colHi,
+                                    uint32_t& rowLo, uint32_t& rowHi) const
+    {
+        const uint32_t width = tiling_->width;
+        rowLo = static_cast<uint32_t>(tileStart / width);
+        rowHi = static_cast<uint32_t>((tileStart + valid - 1U) / width);
+        if (rowLo == rowHi) {
+            colLo = static_cast<uint32_t>(tileStart % width);
+            colHi = static_cast<uint32_t>((tileStart + valid - 1U) % width);
+        } else {
+            colLo = 0U;
+            colHi = width - 1U;
+        }
+    }
+
+    // Pixel range [tileStart, tileStart + valid) expressed as pixel-centre bounds.
+    __aicore__ inline void TileBounds(uint64_t tileStart, uint32_t valid, float& tMinX, float& tMinY, float& tMaxX,
+                                      float& tMaxY) const
+    {
+        uint32_t colLo;
+        uint32_t colHi;
+        uint32_t rowLo;
+        uint32_t rowHi;
+        TileRect(tileStart, valid, colLo, colHi, rowLo, rowHi);
+        tMinX = static_cast<float>(colLo) + 0.5f;
+        tMaxX = static_cast<float>(colHi) + 0.5f;
+        tMinY = static_cast<float>(rowLo) + 0.5f;
+        tMaxY = static_cast<float>(rowHi) + 0.5f;
+    }
+
+    __aicore__ inline bool TileOverlapsBox(uint64_t tileStart, uint32_t valid, float minX, float minY, float maxX,
+                                           float maxY) const
+    {
+        float tMinX, tMinY, tMaxX, tMaxY;
+        TileBounds(tileStart, valid, tMinX, tMinY, tMaxX, tMaxY);
+        return BoxOverlaps(minX, minY, maxX, maxY, tMinX, tMinY, tMaxX, tMaxY);
+    }
+
+    // One pass over all faces per core: caches the first boxCacheFaces_ face
+    // projections in UB and accumulates the union box of every face.
+    __aicore__ inline void BuildFaceBoxes()
+    {
+        globalMinX_ = kBoxUnbounded;
+        globalMinY_ = kBoxUnbounded;
+        globalMaxX_ = -kBoxUnbounded;
+        globalMaxY_ = -kBoxUnbounded;
+        AscendC::LocalTensor<float> proj = faceProjBuf_.Get<float>();
+        for (uint32_t faceIndex = 0; faceIndex < tiling_->numFaces; ++faceIndex) {
+            const uint64_t faceBase = static_cast<uint64_t>(faceIndex) * 3U;
+            float sx[3];
+            float sy[3];
+            bool finite = true;
+            for (uint32_t vertex = 0; vertex < 3U; ++vertex) {
+                finite = ProjectVertexBox(fGm_.GetValue(faceBase + vertex), sx[vertex], sy[vertex]) && finite;
+            }
+            float minX = finite ? sx[0] : -kBoxUnbounded;
+            float minY = finite ? sy[0] : -kBoxUnbounded;
+            float maxX = finite ? sx[0] : kBoxUnbounded;
+            float maxY = finite ? sy[0] : kBoxUnbounded;
+            if (finite) {
+                AccumulateBox(minX, minY, maxX, maxY, sx[1], sy[1]);
+                AccumulateBox(minX, minY, maxX, maxY, sx[2], sy[2]);
+            }
+            if (faceIndex < boxCacheFaces_) {
+                const uint32_t slot = faceIndex * kFaceProjFloats;
+                for (uint32_t vertex = 0; vertex < 3U; ++vertex) {
+                    proj.SetValue(slot + 2U * vertex, sx[vertex]);
+                    proj.SetValue(slot + 2U * vertex + 1U, sy[vertex]);
+                }
+                proj.SetValue(slot + 6U, finite ? 1.0f : 0.0f);
+                proj.SetValue(slot + 7U, 0.0f);
+            }
+            AccumulateBox(globalMinX_, globalMinY_, globalMaxX_, globalMaxY_, minX, minY);
+            AccumulateBox(globalMinX_, globalMinY_, globalMaxX_, globalMaxY_, maxX, maxY);
+        }
+    }
+
+    // Background pixels are findices 0 and barycentric 0, which is exactly what
+    // EncodeWinnerVF emits for the INT32_MAX sentinel. Tiles skipped by the union
+    // box keep these values; processed tiles overwrite them through CopyOut.
+    __aicore__ inline void PrefillBackground(uint64_t blockStart, uint64_t blockCount)
+    {
+        AscendC::LocalTensor<float> fill = fillBuf_.Get<float>();
+        asc_vf_call<FillZeroVF>((__ubuf__ float*)fill.GetPhyAddr(), kFillBufferBytes / kVectorBytes);
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(0);
+        const uint64_t faceBytes = blockCount * sizeof(int32_t);
+        const uint64_t baryBytes = blockCount * 3U * sizeof(float);
+        for (uint64_t done = 0; done < baryBytes; done += kFillBufferBytes) {
+            uint32_t faceCount = 0;
+            if (done < faceBytes) {
+                faceCount = static_cast<uint32_t>(faceBytes - done < kFillBufferBytes ? faceBytes - done :
+                                                                                        kFillBufferBytes);
+                AscendC::DataCopyExtParams faceCopy{1, faceCount, 0, 0, 0};
+                AscendC::DataCopyPad(findicesGm_[blockStart + done / sizeof(int32_t)], fill.ReinterpretCast<int32_t>(),
+                                     faceCopy);
+            }
+            uint32_t baryCount = static_cast<uint32_t>(baryBytes - done < kFillBufferBytes ? baryBytes - done :
+                                                                                             kFillBufferBytes);
+            AscendC::DataCopyExtParams baryCopy{1, baryCount, 0, 0, 0};
+            AscendC::DataCopyPad(barycentricGm_[3U * blockStart + done / sizeof(float)], fill, baryCopy);
+        }
+        AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(0);
+    }
+
     __aicore__ inline void CopyInFace(uint32_t faceIndex)
     {
         AscendC::LocalTensor<int32_t> packet = faceQueue_.AllocTensor<int32_t>();
@@ -1502,9 +1844,23 @@ private:
                                       (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(),
                                       (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(), chunk);
         }
+        float tMinX, tMinY, tMaxX, tMaxY;
+        uint32_t colLo, colHi, rowLo, rowHi;
+        TileRect(tileStart, valid, colLo, colHi, rowLo, rowHi);
+        TileBounds(tileStart, valid, tMinX, tMinY, tMaxX, tMaxY);
+        AscendC::LocalTensor<float> faceProj = faceProjBuf_.Get<float>();
         for (uint32_t faceIndex = 0; faceIndex < tiling_->numFaces; ++faceIndex) {
+            if (faceIndex < boxCacheFaces_ && !FaceIntersectsTile(faceProj, faceIndex * kFaceProjFloats, tMinX, tMinY,
+                                                                  tMaxX, tMaxY, colLo, colHi, rowLo, rowHi)) {
+                continue;
+            }
             CopyInFace(faceIndex);
             AscendC::LocalTensor<int32_t> packet = faceQueue_.DeQue<int32_t>();
+            if (faceIndex >= boxCacheFaces_ && !PacketIntersectsTile(packet.ReinterpretCast<float>(), tMinX, tMinY,
+                                                                     tMaxX, tMaxY, colLo, colHi, rowLo, rowHi)) {
+                faceQueue_.FreeTensor(packet);
+                continue;
+            }
             for (uint32_t base = 0; base < valid; base += kFloatLanes) {
                 uint32_t chunk = valid - base;
                 if (chunk > kFloatLanes) {
@@ -1611,60 +1967,64 @@ private:
                     (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
                     (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(), (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(),
                     (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(), chunk);
-                asc_vf_call<DetectProjectedCoverageRefineF64Simt>(
-                    dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), chunk);
-                asc_vf_call<PrepareProjectedVertexXF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
-                                                            (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 0U,
-                                                            tiling_->width - 1U, kProjectedX0Word);
-                asc_vf_call<PrepareProjectedVertexYF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
-                                                            (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 0U,
-                                                            tiling_->height - 1U, kProjectedY0Word);
-                asc_vf_call<PrepareProjectedVertexXF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
-                                                            (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 1U,
-                                                            tiling_->width - 1U, kProjectedX1Word);
-                asc_vf_call<PrepareProjectedVertexYF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
-                                                            (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 1U,
-                                                            tiling_->height - 1U, kProjectedY1Word);
-                asc_vf_call<PrepareProjectedVertexXF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
-                                                            (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 2U,
-                                                            tiling_->width - 1U, kProjectedX2Word);
-                asc_vf_call<PrepareProjectedVertexYF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
-                                                            (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 2U,
-                                                            tiling_->height - 1U, kProjectedY2Word);
-                asc_vf_call<PrepareProjectedAreaF64Simt>(dim3(kFloatLanes),
-                                                         (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr());
-                asc_vf_call<PrepareProjectedBetaNumeratorF64Simt>(
-                    dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
-                    (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(), chunk, tileStart + base, tiling_->width);
-                asc_vf_call<FinishProjectedBetaF64Simt>(
-                    dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
-                    (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryOtherScratchHi[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryOtherScratchLo[base].GetPhyAddr(), chunk);
-                asc_vf_call<PrepareProjectedGammaNumeratorF64Simt>(
-                    dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
-                    (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(), chunk, tileStart + base, tiling_->width);
-                asc_vf_call<FinishProjectedCoverageF64Simt>(
-                    dim3(kFloatLanes), (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB0[base].GetPhyAddr(), (__ubuf__ float*)bestB1[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB2[base].GetPhyAddr(), (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryOtherScratchHi[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)baryOtherScratchLo[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)bestB0[base].GetPhyAddr(), (__ubuf__ uint32_t*)bestB1[base].GetPhyAddr(),
-                    (__ubuf__ uint32_t*)bestB2[base].GetPhyAddr(), (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(),
-                    (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(), (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(), chunk);
+                // Every SIMT VF below is a no-op unless some lane is boundary-uncertain.
+                if (ChunkNeedsRefine(bestB0, bestB1, bestB2, base, chunk)) {
+                    asc_vf_call<DetectProjectedCoverageRefineF64Simt>(
+                        dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
+                        (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), chunk);
+                    asc_vf_call<PrepareProjectedVertexXF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
+                                                                (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 0U,
+                                                                tiling_->width - 1U, kProjectedX0Word);
+                    asc_vf_call<PrepareProjectedVertexYF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
+                                                                (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 0U,
+                                                                tiling_->height - 1U, kProjectedY0Word);
+                    asc_vf_call<PrepareProjectedVertexXF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
+                                                                (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 1U,
+                                                                tiling_->width - 1U, kProjectedX1Word);
+                    asc_vf_call<PrepareProjectedVertexYF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
+                                                                (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 1U,
+                                                                tiling_->height - 1U, kProjectedY1Word);
+                    asc_vf_call<PrepareProjectedVertexXF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
+                                                                (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 2U,
+                                                                tiling_->width - 1U, kProjectedX2Word);
+                    asc_vf_call<PrepareProjectedVertexYF64Simt>(dim3(kFloatLanes), (__ubuf__ float*)packet.GetPhyAddr(),
+                                                                (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(), 2U,
+                                                                tiling_->height - 1U, kProjectedY2Word);
+                    asc_vf_call<PrepareProjectedAreaF64Simt>(dim3(kFloatLanes),
+                                                             (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr());
+                    asc_vf_call<PrepareProjectedBetaNumeratorF64Simt>(
+                        dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
+                        (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
+                        (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(), chunk, tileStart + base, tiling_->width);
+                    asc_vf_call<FinishProjectedBetaF64Simt>(
+                        dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
+                        (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
+                        (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryOtherScratchHi[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryOtherScratchLo[base].GetPhyAddr(), chunk);
+                    asc_vf_call<PrepareProjectedGammaNumeratorF64Simt>(
+                        dim3(kFloatLanes), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
+                        (__ubuf__ float*)bestB1[base].GetPhyAddr(), (__ubuf__ float*)bestB2[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
+                        (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(), chunk, tileStart + base, tiling_->width);
+                    asc_vf_call<FinishProjectedCoverageF64Simt>(
+                        dim3(kFloatLanes), (__ubuf__ uint32_t*)coverage[base].GetPhyAddr(),
+                        (__ubuf__ float*)bestB0[base].GetPhyAddr(), (__ubuf__ float*)bestB1[base].GetPhyAddr(),
+                        (__ubuf__ float*)bestB2[base].GetPhyAddr(), (__ubuf__ uint32_t*)projectedF64Common.GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryScratchLo[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryOtherScratchHi[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)baryOtherScratchLo[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)bestB0[base].GetPhyAddr(), (__ubuf__ uint32_t*)bestB1[base].GetPhyAddr(),
+                        (__ubuf__ uint32_t*)bestB2[base].GetPhyAddr(), (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(),
+                        (__ubuf__ float*)bestB1Lo[base].GetPhyAddr(), (__ubuf__ float*)bestB2Lo[base].GetPhyAddr(),
+                        chunk);
+                }
                 asc_vf_call<ComputeProjectedDepthFromCoverageVF>(
                     (__ubuf__ float*)packet.GetPhyAddr(), (__ubuf__ float*)bestB0[base].GetPhyAddr(),
                     (__ubuf__ float*)bestB0Lo[base].GetPhyAddr(), (__ubuf__ int32_t*)coverage[base].GetPhyAddr(),
@@ -1685,9 +2045,32 @@ private:
             }
             faceQueue_.FreeTensor(packet);
         }
+        // Pass-2 stores are masked by bestFace == faceIndex, so a face that wins
+        // no pixel of the tile can be skipped entirely.
+        AscendC::SetFlag<AscendC::HardEvent::V_S>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::V_S>(0);
         for (uint32_t faceIndex = 0; faceIndex < tiling_->numFaces; ++faceIndex) {
+            if (faceIndex < boxCacheFaces_ && !FaceIntersectsTile(faceProj, faceIndex * kFaceProjFloats, tMinX, tMinY,
+                                                                  tMaxX, tMaxY, colLo, colHi, rowLo, rowHi)) {
+                continue;
+            }
+            bool winner = false;
+            for (uint32_t lane = 0; lane < valid; ++lane) {
+                if (bestFace.GetValue(lane) == static_cast<int32_t>(faceIndex)) {
+                    winner = true;
+                    break;
+                }
+            }
+            if (!winner) {
+                continue;
+            }
             CopyInFace(faceIndex);
             AscendC::LocalTensor<int32_t> packet = faceQueue_.DeQue<int32_t>();
+            if (faceIndex >= boxCacheFaces_ && !PacketIntersectsTile(packet.ReinterpretCast<float>(), tMinX, tMinY,
+                                                                     tMaxX, tMaxY, colLo, colHi, rowLo, rowHi)) {
+                faceQueue_.FreeTensor(packet);
+                continue;
+            }
             for (uint32_t base = 0; base < valid; base += kFloatLanes) {
                 uint32_t chunk = valid - base;
                 if (chunk > kFloatLanes) {
@@ -1760,7 +2143,14 @@ private:
     AscendC::TBuf<AscendC::TPosition::VECCALC> baryOtherScratchHiBuf_;
     AscendC::TBuf<AscendC::TPosition::VECCALC> baryOtherScratchLoBuf_;
     AscendC::TBuf<AscendC::TPosition::VECCALC> projectedF64CommonBuf_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> faceProjBuf_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> fillBuf_;
     uint32_t tileLen_ = 0;
+    uint32_t boxCacheFaces_ = 0;
+    float globalMinX_ = 0.0f;
+    float globalMinY_ = 0.0f;
+    float globalMaxX_ = 0.0f;
+    float globalMaxY_ = 0.0f;
 };
 
 class FaceGroup {
