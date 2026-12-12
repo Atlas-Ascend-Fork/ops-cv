@@ -720,16 +720,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>objdetect</td>
-    <td><a href="../../objdetect/deformable_roi_pool_grad/README.md">deformable_roi_pool_grad</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>Computes the backward gradient of deformable ROI pooling with respect to feature_map and offset.</td>
-  </tr>
-  <tr>
-    <td>objdetect</td>
     <td><a href="../../objdetect/g_io_u_grad/README.md">g_io_u_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -737,16 +727,6 @@ All operator categories and operators provided by the project are as follows:
     <td>&cross;</td>
     <td>AI Core</td>
     <td>Computes the backward gradient of the Generalized-IoU (GIoU) loss function.</td>
-  </tr>
-  <tr>
-    <td>objdetect</td>
-    <td><a href="../../objdetect/iou3d/README.md">iou3d</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>3D rotated box IoU operator: for two groups of 7-DoF rotated boxes, first computes the rotated rectangle intersection area on the BEV (bird's-eye view) plane, multiplies it by the Z-axis overlap height to obtain the intersection volume, and then divides it by the union volume.</td>
   </tr>
   <tr>
     <td>objdetect</td>
