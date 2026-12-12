@@ -87,7 +87,8 @@ static Status DecodeBboxV2Params(const std::vector<ge::Operator>& inside_nodes, 
 
         if (type == kBoxesDiv) {
             if (node.GetInputsSize() < kRealDivInputSize) {
-                OP_LOGE(GetOpName(op).c_str(), "RealDiv input size is less than 2.");
+                OP_LOGE(GetOpName(op).c_str(), "RealDiv input size %zu is less than the required 2.",
+                        node.GetInputsSize());
                 return FAILED;
             }
             std::string unpack_name;

@@ -397,8 +397,11 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
 
     // LocalMemory (DCache + dynamic UB)
     OP_CHECK_IF(ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE,
-                OP_LOGE_FOR_INVALID_CONFIG_WITH_REASON(opName, "tiling", "ubSize", std::to_string(ubSize).c_str(),
-                                                       "ubSize too small"),
+                OP_LOGE_FOR_INVALID_CONFIG_WITH_REASON(
+                    opName, "tiling", "ubSize", std::to_string(ubSize).c_str(),
+                    ("ubSize must be greater than DCACHE_SIZE + STATIC_UB_ESTIMATE (threshold " +
+                     std::to_string(DCACHE_SIZE + STATIC_UB_ESTIMATE) + ")")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     return ge::GRAPH_SUCCESS;

@@ -34,7 +34,9 @@ static ge::graphStatus ValidateDtype(gert::InferShapeContext* context)
     const auto* sizeDesc = context->GetInputDesc(IDX_1);
     OP_CHECK_NULL_WITH_CONTEXT(context, sizeDesc);
     if (xDesc->GetDataType() != sizeDesc->GetDataType()) {
-        OP_LOGE(context, "Crop: x.dtype != size.dtype, only same-dtype supported");
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x, size",
+                                               Ops::Base::ToString(xDesc->GetDataType()).c_str(),
+                                               "x and size must have the same dtype");
         return GRAPH_FAILED;
     }
     return GRAPH_SUCCESS;
@@ -92,8 +94,12 @@ static ge::graphStatus InferShapeCrop(gert::InferShapeContext* context)
     size_t xRank = xShape->GetDimNum();
     size_t sizeRank = sizeShape->GetDimNum();
     if (xRank != sizeRank) {
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "x, size", std::to_string(xRank).c_str(),
-                                                  "The rank of x must equal the rank of size");
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), "x, size", (std::to_string(xRank) + "," + std::to_string(sizeRank)).c_str(),
+            ("The rank of x must equal the rank of size, but got xRank=" + std::to_string(xRank) +
+             ", sizeRank=" + std::to_string(sizeRank))
+                .c_str());
+
         return GRAPH_FAILED;
     }
     if (xRank < 1 || xRank > static_cast<size_t>(MAX_DIMS)) {
