@@ -16,12 +16,13 @@
  *        布局: x NCHW (N,C,H,W)、rois (R,6) 行主序、y (R,C,ph,pw)，float32 唯一
  *
  * 精度架构：
- *   - RoI 标量链全 float32；center 显式 fmaf 单次舍入
- *   - bin_size 朴素除法、采样步长 (i+0.5)*bin_size/grid 逐点内联除法、sin/cos 用
- *     SIMT sincosf
- *   - 采样累加为 mmcv 语义顺序累加（iy 外层、ix 内层，output_val += 四点加权和）；
- *   - 不做任何跨实现位级对齐：sin/cos 硬件单元差异、编译器 FMA 融合决策等固有
- *     位差由容差模型覆盖
+ *   - RoI 标量链（解码/采样坐标/双线性权重）全 float-float（Dekker 双单精度）Df，
+ *     等效 ~44bit 精度对齐 golden 的 double 中间链；对离散落点（floor/ceil/边界）用
+ *     DfFloorInt 落点、ceilf(float(bin_size)) 密集采样，与 golden/mmcv 一致，抑制 knife-edge 翻转
+ *   - sin/cos 用 DfSinCos，使结果与 glibc double sin/cos 逐位一致（消除硬件 sincosf
+ *     1 ULP 误差）；|theta| 超 2 项 Cody-Waite 缩减范围回退 sincosf
+ *   - 双线性四点加权求和与平均池化累加均用 DF（逼近 golden 的 double 累加，较 GPU 的
+ *     f32 累加更贴近 fp64 锚）；仅极大有限特征值特判分支走 f32
  *   - 极大有限特征值的四点插值先缩小 4 倍，在凸组合值域内校正舍入误差后恢复尺度，
  *     避免 FLT_MAX 附近的权重舍入导致有限输入产生 Inf
  *
@@ -45,8 +46,9 @@ namespace NsRoiAlignRotated {
 
 using namespace AscendC;
 
-// VF 线程数
-static constexpr uint32_t THREAD_NUM = 512;
+// VF 线程数（坐标链 DF 化后每线程栈帧 ~224B；512 线程 ~112KB 逼近 DCache 栈上限，
+// 参照 roi_align_rotated_grad 实测经验降为 256（~57KB 安全）；Grid-Stride 数值与线程数无关）
+static constexpr uint32_t THREAD_NUM = 256;
 
 // ========== VF 属性参数 UB 布局 ==========
 // VF 标量参数须 ≤8 个且限整型，
@@ -70,50 +72,345 @@ union RoiParamWord {
     float f;
 };
 
+// ============================================================================
+// float-float（Dekker 双单精度拆分）三角函数库
+// AIV 禁止 double 运算，用 (hi, lo) 二浮点表示等效 ~44bit 精度，使 sin/cos 结果
+// 与 glibc double sin/cos 在 float32 cast 后 bit-exact（对齐 torch 参考的
+// f32(math.sin/cos(double theta))），消除硬件 sincosf 的 1 ULP 误差。
+// 逐字复用 roi_align_rotated_grad 的 DfSinCos 实现。
+// ⚠️ 算法依赖 IEEE754 逐运算舍入，禁止编译器 FMA 收缩重排（two_prod 残差项）
+// ⚠️ 接口全部值语义（参数传值/结构体返回，无引用输出参数），避免 address-taken
+//    变量驻留栈抬高每线程栈帧
+// ============================================================================
+
+// sin/cos 象限：k mod 4 → (sin, cos) 符号/交换
+static constexpr int32_t SINCOS_QUAD_MASK = 3;
+static constexpr int32_t SINCOS_QUAD_0 = 0; // (sin, cos)
+static constexpr int32_t SINCOS_QUAD_1 = 1; // (cos, -sin)
+static constexpr int32_t SINCOS_QUAD_2 = 2; // (-sin, -cos)
+static constexpr int32_t SINCOS_QUAD_3 = 3; // (-cos, sin)
+
+struct Df {
+    float hi; // 高分量（RN(真值)）
+    float lo; // 低分量（|lo| ≤ ulp(hi)/2）
+};
+
+// sin/cos 成对结果（DfSinCos 值返回载体）
+struct DfSinCosPair {
+    Df sinV;
+    Df cosV;
+};
+
+// —— DF 常量（Python 精确生成：hi = RN_f32(x)，lo = RN_f32(x - hi)）——
+static constexpr Df DF_PIO2 = {1.5707963705062866f, -4.371138828673793e-08f};        // π/2
+static constexpr Df DF_INV2PI = {0.6366197466850281f, 2.5682552973194106e-08f};      // 2/π
+static constexpr Df DF_QUARTER_PI = {0.7853981852531433f, -2.1855694143368964e-08f}; // π/4
+static constexpr Df DF_ONE = {1.0f, 0.0f};
+static constexpr Df DF_SIN_C1 = {-0.1666666716337204f, 4.967053879312289e-09f};       // -1/3!
+static constexpr Df DF_SIN_C2 = {0.008333333767950535f, -4.34617203337595e-10f};      // +1/5!
+static constexpr Df DF_SIN_C3 = {-0.00019841270113829523f, 2.725596874933456e-12f};   // -1/7!
+static constexpr Df DF_SIN_C4 = {2.7557318844628753e-06f, 3.793571224297229e-14f};    // +1/9!
+static constexpr Df DF_SIN_C5 = {-2.5052107943679403e-08f, -4.4176230446483665e-16f}; // -1/11!
+static constexpr Df DF_SIN_C6 = {1.6059044372074283e-10f, -5.352526511562726e-18f};   // +1/13!
+static constexpr Df DF_SIN_C7 = {-7.647163609812713e-13f, -1.2200710471178288e-20f};  // -1/15!
+static constexpr Df DF_COS_C1 = {-0.5f, 0.0f};                                        // -1/2!
+static constexpr Df DF_COS_C2 = {0.0416666679084301f, -1.2417634698280722e-09f};      // +1/4!
+static constexpr Df DF_COS_C3 = {-0.0013888889225199819f, 3.3631094437103215e-11f};   // -1/6!
+static constexpr Df DF_COS_C4 = {2.4801587642286904e-05f, -3.40699609366682e-13f};    // +1/8!
+static constexpr Df DF_COS_C5 = {-2.755731998149713e-07f, 7.575112209051195e-15f};    // -1/10!
+static constexpr Df DF_COS_C6 = {2.0876755879584152e-09f, 1.1082839809204342e-16f};   // +1/12!
+static constexpr Df DF_COS_C7 = {-1.147074536050896e-11f, -2.372207689231238e-19f};   // -1/14!
+static constexpr Df DF_COS_C8 = {4.7794772561329454e-14f, 7.62544404448643e-22f};     // +1/16!
+
+// Knuth two-sum：r.hi = RN(a+b)，r.lo = 精确残差（a+b = r.hi+r.lo）
+__simt_callee__ inline Df DfTwoSum(float a, float b)
+{
+    Df r;
+    r.hi = a + b;
+    const float v = r.hi - a;
+    r.lo = (a - (r.hi - v)) + (b - v);
+    return r;
+}
+
+// 快速 two-sum（要求 |a| ≥ |b|）
+__simt_callee__ inline Df DfQuickTwoSum(float a, float b)
+{
+    Df r;
+    r.hi = a + b;
+    r.lo = b - (r.hi - a);
+    return r;
+}
+
+// Dekker two-product（splitting 2^12+1 拆 24bit 尾数为 12+12）：
+// r.hi = RN(a*b)，r.lo = 精确残差（a*b = r.hi+r.lo），(hi,lo) 恰构成未 renormalize 的 Df
+__simt_callee__ inline Df DfTwoProd(float a, float b)
+{
+    Df r;
+    r.hi = a * b;
+    r.lo = fmaf(a, b, -r.hi); // 显式 FMA 求精确残差，抗编译器 FMA 收缩（同 resize_grad FfTwoProdFma）
+    return r;
+}
+
+// DF 加法（Bailey 双链 two-sum + renormalize）
+// 非有限快速路径：任一 ±inf/NaN 时回退原生 f32 加法（IEEE 754：inf+有限=inf、inf-inf=NaN、
+// NaN 传播）；two-sum 的 inf-inf 会产生伪 NaN，故非有限必须走原生加法
+__simt_callee__ inline Df DfAdd(Df a, Df b)
+{
+    if (isinf(a.hi) || isnan(a.hi) || isinf(b.hi) || isnan(b.hi)) {
+        return Df{a.hi + b.hi, 0.0f};
+    }
+    Df s = DfTwoSum(a.hi, b.hi);
+    const Df t = DfTwoSum(a.lo, b.lo);
+    s.lo += t.hi;
+    s = DfQuickTwoSum(s.hi, s.lo);
+    s.lo += t.lo;
+    return DfQuickTwoSum(s.hi, s.lo);
+}
+
+// DF 乘法（two-product + 低阶项修正）
+// 非有限快速路径：操作数任一 ±inf/NaN 时回退原生 f32 乘法，保持 IEEE 754 语义；
+// Dekker split 展开仅对有限值有效
+__simt_callee__ inline Df DfMul(Df a, Df b)
+{
+    if (isinf(a.hi) || isnan(a.hi) || isinf(b.hi) || isnan(b.hi)) {
+        return Df{a.hi * b.hi, 0.0f};
+    }
+    const Df pe = DfTwoProd(a.hi, b.hi);
+    const float e = pe.lo + (a.hi * b.lo + a.lo * b.hi);
+    return DfQuickTwoSum(pe.hi, e);
+}
+
+__simt_callee__ inline Df DfNeg(Df a) { return Df{-a.hi, -a.lo}; }
+
+__simt_callee__ inline Df DfSub(Df a, Df b) { return DfAdd(a, DfNeg(b)); }
+
+// float32 → DF（精确扩展）
+__simt_callee__ inline Df DfFromF32(float x) { return Df{x, 0.0f}; }
+
+// int32 → DF（|v| ≤ 2^24 时 float 精确）
+__simt_callee__ inline Df DfFromI32(int32_t v) { return Df{(float)v, 0.0f}; }
+
+// —— 复用常量（对齐 grad 的 DF 标量链）——
+static constexpr Df DF_HALF = {0.5f, 0.0f};
+static constexpr Df DF_NEG_HALF = {-0.5f, 0.0f};
+
+// DF 除法（近似商 + 残差修正，精度 ~2^-44）
+// 非有限快速路径：任一 ±inf/NaN 时回退原生 f32 除法（IEEE 754 语义；残差修正对非有限无效）
+__simt_callee__ inline Df DfDiv(Df a, Df b)
+{
+    if (isinf(a.hi) || isnan(a.hi) || isinf(b.hi) || isnan(b.hi)) {
+        return Df{a.hi / b.hi, 0.0f};
+    }
+    const float q1 = a.hi / b.hi;
+    const Df u = DfTwoProd(q1, b.hi);
+    const float r = ((a.hi - u.hi) + a.lo) - u.lo - q1 * b.lo;
+    const float q2 = r / b.hi;
+    return DfQuickTwoSum(q1, q2);
+}
+
+// DF 比较/取整的相对阈值：区分 DF 伪残差(单体 ~2^-44 / 链累积 ~2^-40) 与真实偏移
+// (f32 半 ulp ~2^-24)，取 2^-38（留 ~16x 余量）
+static constexpr float DF_CMP_EPS_REL = 3.637978807091713e-12f; // 2^-38
+
+// DF floor：用 hi+lo 判真值做 floor。若 hi 恰为整数 f32 但真值(=hi+lo)明显低于该整数
+// (lo 为负且超出 DF 伪残差)，floor 应为 i-1；否则 hi 被 f32 向上舍入会让落点比 fp64
+// 参考多翻一格（边界点 NPU 比 GPU 离 CPU 更远的根因）。相对阈值排除 DF 伪残差。
+__simt_callee__ inline int32_t DfFloorInt(Df p)
+{
+    int32_t i = (int32_t)p.hi;
+    if (i > 0 && p.hi == (float)i && p.lo < -fabsf(p.hi) * DF_CMP_EPS_REL) {
+        i -= 1;
+    }
+    return i;
+}
+
+// 仅清除“hi 为整数且 lo 落在 DF 伪残差带内”的伪残差（真实偏移不清）；
+// 保留整数落点 ly/lx 精确为 0 的语义（NaN/Inf 传播与 golden 一致）
+__simt_callee__ inline Df DfSnapSpurious(Df p)
+{
+    if (p.hi == (float)(int32_t)p.hi && fabsf(p.lo) < fmaxf(fabsf(p.hi), 1.0f) * DF_CMP_EPS_REL) {
+        return Df{p.hi, 0.0f};
+    }
+    return p;
+}
+
+// DF 与 float 真值比较（含 lo；相等时用相对阈值排除伪残差）
+__simt_callee__ inline bool DfLtF(Df a, float c)
+{
+    if (a.hi < c) {
+        return true;
+    }
+    if (a.hi > c) {
+        return false;
+    }
+    return a.lo < -fabsf(c) * DF_CMP_EPS_REL;
+}
+
+__simt_callee__ inline bool DfGtF(Df a, float c)
+{
+    if (a.hi > c) {
+        return true;
+    }
+    if (a.hi < c) {
+        return false;
+    }
+    return a.lo > fabsf(c) * DF_CMP_EPS_REL;
+}
+
+// max(a, b)（真值比较；同 hi 时按 lo 判，排除伪残差）。对齐 Python max(a,b)
+__simt_callee__ inline Df DfFmax(Df a, Df b)
+{
+    if (b.hi > a.hi) {
+        return b;
+    }
+    if (b.hi < a.hi) {
+        return a;
+    }
+    const float eps = fmaxf(fabsf(a.hi), 1.0f) * DF_CMP_EPS_REL;
+    return (b.lo - a.lo > eps) ? b : a;
+}
+
+// ceil 取整（hi+lo 联合判断，对齐 math.ceil；整数边界用相对阈值排除伪残差，
+// 避免 bin 恰为整数时被正伪残差多 ceil 一格导致 grid/count 差 1）
+__simt_callee__ inline int32_t DfCeilInt(Df q)
+{
+    int32_t i = (int32_t)q.hi;
+    const float fi = (float)i;
+    if (q.hi > fi || (q.hi == fi && q.lo > fmaxf(fabsf(q.hi), 1.0f) * DF_CMP_EPS_REL)) {
+        i += 1;
+    }
+    return i;
+}
+
+// sin(r)·r 的 Taylor 核（|r| ≤ π/4，z = r²，纯 Taylor 精确有理系数）
+__simt_callee__ inline Df DfKernelSin(Df r, Df z)
+{
+    Df p = DF_SIN_C7;
+    p = DfAdd(DfMul(z, p), DF_SIN_C6);
+    p = DfAdd(DfMul(z, p), DF_SIN_C5);
+    p = DfAdd(DfMul(z, p), DF_SIN_C4);
+    p = DfAdd(DfMul(z, p), DF_SIN_C3);
+    p = DfAdd(DfMul(z, p), DF_SIN_C2);
+    p = DfAdd(DfMul(z, p), DF_SIN_C1);
+    p = DfAdd(DfMul(z, p), DF_ONE);
+    return DfMul(r, p);
+}
+
+// cos(r) 的 Taylor 核（|r| ≤ π/4，z = r²）
+__simt_callee__ inline Df DfKernelCos(Df z)
+{
+    Df q = DF_COS_C8;
+    q = DfAdd(DfMul(z, q), DF_COS_C7);
+    q = DfAdd(DfMul(z, q), DF_COS_C6);
+    q = DfAdd(DfMul(z, q), DF_COS_C5);
+    q = DfAdd(DfMul(z, q), DF_COS_C4);
+    q = DfAdd(DfMul(z, q), DF_COS_C3);
+    q = DfAdd(DfMul(z, q), DF_COS_C2);
+    q = DfAdd(DfMul(z, q), DF_COS_C1);
+    return DfAdd(DfMul(z, q), DF_ONE);
+}
+
+// sin/cos 同时计算（DF）：Cody-Waite 缩减 + 象限分配。
+// 与 glibc double sin/cos 差异 <5e-16 相对，float32 cast 后 bit-exact。
+// 值返回 DfSinCosPair（无引用输出参数，避免 address-taken 抬栈）。
+__simt_callee__ inline DfSinCosPair DfSinCos(Df theta)
+{
+    // k = round(θ·2/π)（DF 乘积 hi 取整，half-away-from-zero；边界回正兜底）
+    const Df t = DfMul(theta, DF_INV2PI);
+    const float tf = t.hi;
+    int32_t k = (tf >= 0.0f) ? (int32_t)(tf + 0.5f) : -(int32_t)(-tf + 0.5f);
+    // r = θ - k·π/2（DF 减法；k 为小整数，DfMul 的 two_prod 精确捕获全部残差）
+    Df r = DfSub(theta, DfMul(DfFromI32(k), DF_PIO2));
+    if (r.hi > DF_QUARTER_PI.hi) { // k 取整偏差回正（θ·2/π 恰在 .5 边界，极少触发）
+        r = DfSub(r, DF_PIO2);
+        k += 1;
+    } else if (r.hi < -DF_QUARTER_PI.hi) {
+        r = DfAdd(r, DF_PIO2);
+        k -= 1;
+    }
+    const Df z = DfMul(r, r);
+    const Df sr = DfKernelSin(r, z);
+    const Df cr = DfKernelCos(z);
+    const int32_t m = k & SINCOS_QUAD_MASK;
+    DfSinCosPair out;
+    if (m == SINCOS_QUAD_0) {
+        out.sinV = sr;
+        out.cosV = cr;
+    } else if (m == SINCOS_QUAD_1) {
+        out.sinV = cr;
+        out.cosV = DfNeg(sr);
+    } else if (m == SINCOS_QUAD_2) {
+        out.sinV = DfNeg(sr);
+        out.cosV = DfNeg(cr);
+    } else { // SINCOS_QUAD_3
+        out.sinV = DfNeg(cr);
+        out.cosV = sr;
+    }
+    return out;
+}
+
+// 2 项 Cody-Waite 有效缩减范围上界：|theta| 超出后 DF 精度退化至不及硬件 sincosf，
+// 回退 sincosf（检测场景 angle 远小于此阈值，正常不触发）
+static constexpr float DF_SINCOS_MAX_ABS_THETA = 1.0e5f;
+
 /*!
- * \brief RoI 参数预处理
- *   P1 先缩放后偏移禁止取整（center 显式 fmaf 单次舍入）/ P2 offset / P3 clockwise 取负 /
- *   P4 !aligned 强制 1x1（fmaxf）/ P5 ceilf 密集采样 / P6 count 下限 1 / P8 sincosf 一次调用
+ * \brief RoI 参数预处理（标量链全 DF，对齐 golden double 中间链）
+ *   P1 先缩放后偏移禁止取整（DF：DfSub(DfMul(roi, scale), offset)）/ P2 offset / P3 clockwise 取负 /
+ *   P4 !aligned 强制 1x1（DfFmax）/ P5 ceilf(float(bin_size)) 密集采样 / P6 count 下限 1 / P8 DfSinCos 精确三角函数
  */
 template <typename T>
 __simt_callee__ inline void DecodeRoiParams(__gm__ T* roisGm, uint64_t r, float spatialScale, bool aligned,
                                             bool clockwise, int32_t pooledH, int32_t pooledW, int32_t samplingRatio,
-                                            int32_t& batchIdx, float& roiCenterW, float& roiCenterH, float& binSizeH,
-                                            float& binSizeW, int32_t& gridH, int32_t& gridW, float& count,
-                                            float& roiStartH, float& roiStartW, float& sinT, float& cosT)
+                                            int32_t& batchIdx, Df& roiCenterW, Df& roiCenterH, Df& binSizeH,
+                                            Df& binSizeW, int32_t& gridH, int32_t& gridW, float& count, Df& roiStartH,
+                                            Df& roiStartW, Df& sinT, Df& cosT)
 {
     const __gm__ T* roiPtr = roisGm + r * 6UL; // (R,6) 行主序寻址，行内 6 字段连续
     // batch_idx 仅截断取整，范围校验在 ComputeBinValue 统一执行（越界输出 0，防 x GM 越界读）
     batchIdx = static_cast<int32_t>(roiPtr[0]);
-    // 像素对齐
-    const float offset = aligned ? 0.5f : 0.0f;
-    // 先缩放后偏移；fmaf 单次舍入
-    roiCenterW = fmaf(static_cast<float>(roiPtr[1]), spatialScale, -offset);
-    roiCenterH = fmaf(static_cast<float>(roiPtr[2]), spatialScale, -offset);
-    float roiW = static_cast<float>(roiPtr[3]) * spatialScale;
-    float roiH = static_cast<float>(roiPtr[4]) * spatialScale;
-    float theta = static_cast<float>(roiPtr[5]);
+    const Df ssDF = DfFromF32(spatialScale);
+    const Df offsetAlign = aligned ? DF_HALF : Df{0.0f, 0.0f}; // 像素对齐偏移（不乘 spatial_scale）
+    // 先缩放后偏移（DF 域，对齐 golden double 链）
+    roiCenterW = DfSub(DfMul(DfFromF32(static_cast<float>(roiPtr[1])), ssDF), offsetAlign);
+    roiCenterH = DfSub(DfMul(DfFromF32(static_cast<float>(roiPtr[2])), ssDF), offsetAlign);
+    Df roiW = DfMul(DfFromF32(static_cast<float>(roiPtr[3])), ssDF);
+    Df roiH = DfMul(DfFromF32(static_cast<float>(roiPtr[4])), ssDF);
+    Df theta = DfFromF32(static_cast<float>(roiPtr[5]));
     if (clockwise) {
-        theta = -theta; // 顺时针角度取负（在 sin/cos 之前执行）
+        theta = DfNeg(theta); // 顺时针角度取负（在 sin/cos 之前执行）
     }
     if (!aligned) { // 兼容模式: ROI 强制 >= 1x1
-        roiW = fmaxf(roiW, 1.0f);
-        roiH = fmaxf(roiH, 1.0f);
+        roiW = DfFmax(roiW, DF_ONE);
+        roiH = DfFmax(roiH, DF_ONE);
     }
-    // 朴素除法
-    binSizeH = roiH / static_cast<float>(pooledH);
-    binSizeW = roiW / static_cast<float>(pooledW);
-    // 采样网格数: sr>0 固定值; sr=0 按 ceil(bin_size) 密集采样（ceilf 为 float32 向上取整）
-    gridH = (samplingRatio > 0) ? samplingRatio : static_cast<int32_t>(ceilf(binSizeH));
-    gridW = (samplingRatio > 0) ? samplingRatio : static_cast<int32_t>(ceilf(binSizeW));
+    // 除法（DF）
+    binSizeH = DfDiv(roiH, DfFromI32(pooledH));
+    binSizeW = DfDiv(roiW, DfFromI32(pooledW));
+    // 采样网格数: sr>0 固定值; sr=0 按 mmcv 语义 ceilf(float(bin_size)) 密集采样
+    // （整数边界用 f32 分量 bin.hi 做 ceilf，等价 ceilf(float(bin_size))，与 CPU/CUDA 一致；
+    //   不可用 double ceil，否则 bin 略高于整数时会被多算 1 格）
+    gridH = (samplingRatio > 0) ? samplingRatio : static_cast<int32_t>(ceilf(binSizeH.hi));
+    gridW = (samplingRatio > 0) ? samplingRatio : static_cast<int32_t>(ceilf(binSizeW.hi));
     // 平均池化分母: int64 乘法防溢出，< 1 时置 1（grid=0 时采样循环不执行，输出 0）
     count = static_cast<float>(static_cast<int64_t>(gridH) * gridW);
     if (count < 1.0f) {
         count = 1.0f;
     }
-    roiStartH = -roiH * 0.5f; // 相对 ROI 中心的起始坐标
-    roiStartW = -roiW * 0.5f;
-    sincosf(theta, &sinT, &cosT);
+    roiStartH = DfMul(roiH, DF_NEG_HALF); // 相对 ROI 中心的起始坐标
+    roiStartW = DfMul(roiW, DF_NEG_HALF);
+    // 精确 sin/cos：DF 实现使结果与 glibc double 一致（消除 sincosf 1 ULP 误差）；
+    // 超大角度超出 2 项 Cody-Waite 缩减范围，回退硬件 sincosf（包成 Df）
+    if (fabsf(theta.hi) <= DF_SINCOS_MAX_ABS_THETA) {
+        const DfSinCosPair sc = DfSinCos(theta);
+        sinT = sc.sinV; // hi = RN_f32(double sin(theta))
+        cosT = sc.cosV;
+    } else {
+        float s = 0.0f;
+        float c = 0.0f;
+        sincosf(theta.hi, &s, &c);
+        sinT = DfFromF32(s);
+        cosT = DfFromF32(c);
+    }
 }
 
 /*!
@@ -121,43 +418,52 @@ __simt_callee__ inline void DecodeRoiParams(__gm__ T* roisGm, uint64_t r, float 
  *   ① 越界（sy<-1 ∥ sy>H ∥ sx<-1 ∥ sx>W）贡献 0；
  *   ② 负坐标 clamp 到 0；
  *   ③ floor >= size-1 时单点采样（high=floor=size-1 且坐标重置使小数部分为 0）
- *   四点加权求和树（P10）: w1*v1 + w2*v2 + w3*v3 + w4*v4（C++ 左结合，编译器自由融合）
+ *   落点用 DfFloorInt(hi+lo)、越界/clamp 用 DF 真值比较（对齐 fp64 截断，抑制边界点翻转）；
+ *   四点加权求和 w1*v1 + w2*v2 + w3*v3 + w4*v4 全程 DF 累加（返回 Df，逼近 golden double）
  */
 template <typename T>
-__simt_callee__ inline float BilinearSample(const __gm__ T* chBase, int32_t height, int32_t width, float sy, float sx)
+__simt_callee__ inline Df BilinearSample(const __gm__ T* chBase, int32_t height, int32_t width, Df sy, Df sx)
 {
-    // ① 越界采样点贡献 0（仍计入 count 分母）
-    if (sy < -1.0f || sy > static_cast<float>(height) || sx < -1.0f || sx > static_cast<float>(width)) {
-        return 0.0f;
+    // ① 越界采样点贡献 0（仍计入 count 分母）；用 hi+lo 真值比较（避免边界上取整误判）
+    if (DfLtF(sy, -1.0f) || DfGtF(sy, static_cast<float>(height)) || DfLtF(sx, -1.0f) ||
+        DfGtF(sx, static_cast<float>(width))) {
+        return Df{0.0f, 0.0f};
     }
-    if (sy < 0.0f) { // ② 负坐标 clamp 到 0
-        sy = 0.0f;
+    if (DfLtF(sy, 0.0f)) { // ② 负坐标 clamp 到 0
+        sy = Df{0.0f, 0.0f};
     }
-    if (sx < 0.0f) {
-        sx = 0.0f;
+    if (DfLtF(sx, 0.0f)) {
+        sx = Df{0.0f, 0.0f};
     }
-    int32_t yLow = static_cast<int32_t>(sy); // sy >= 0，截断即 floor
-    int32_t xLow = static_cast<int32_t>(sx);
+    sy = DfSnapSpurious(sy); // 整数落点清伪残差（ly 精确 0），真实偏移(lo 大)保留
+    sx = DfSnapSpurious(sx);
+    int32_t yLow = DfFloorInt(sy); // sy >= 0，用 hi+lo 真值 floor（避免整数上翻）
+    int32_t xLow = DfFloorInt(sx);
     int32_t yHigh = 0;
     int32_t xHigh = 0;
     if (yLow >= height - 1) { // ③ 边界单点采样（坐标重置为 floor，小数部分为 0）
         yLow = height - 1;
         yHigh = yLow;
-        sy = static_cast<float>(yLow);
+        sy = DfFromI32(yLow);
     } else {
         yHigh = yLow + 1;
     }
     if (xLow >= width - 1) {
         xLow = width - 1;
         xHigh = xLow;
-        sx = static_cast<float>(xLow);
+        sx = DfFromI32(xLow);
     } else {
         xHigh = xLow + 1;
     }
-    const float ly = sy - static_cast<float>(yLow);
-    const float lx = sx - static_cast<float>(xLow);
-    const float hy = 1.0f - ly;
-    const float hx = 1.0f - lx;
+    // DF 权重（直积式，保持 DF 参与 DF 累加，逼近 golden double）
+    const Df ly = DfSub(sy, DfFromI32(yLow));
+    const Df lx = DfSub(sx, DfFromI32(xLow));
+    const Df hy = DfSub(DF_ONE, ly);
+    const Df hx = DfSub(DF_ONE, lx);
+    const Df w1 = DfMul(hy, hx);
+    const Df w2 = DfMul(hy, lx);
+    const Df w3 = DfMul(ly, hx);
+    const Df w4 = DfMul(ly, lx);
     const __gm__ T* rowLo = chBase + static_cast<int64_t>(yLow) * width;
     const __gm__ T* rowHi = chBase + static_cast<int64_t>(yHigh) * width;
     const float v1 = static_cast<float>(rowLo[xLow]);
@@ -174,16 +480,20 @@ __simt_callee__ inline float BilinearSample(const __gm__ T* chBase, int32_t heig
         const float s2 = v2 * 0.25f;
         const float s3 = v3 * 0.25f;
         const float s4 = v4 * 0.25f;
-        const float value = (hy * hx) * s1 + (hy * lx) * s2 + (ly * hx) * s3 + (ly * lx) * s4;
+        const float value = w1.hi * s1 + w2.hi * s2 + w3.hi * s3 + w4.hi * s4;
         if (value != value) {
-            return value; // 保留输入 NaN 的传播；fminf/fmaxf 会忽略单个 NaN
+            return DfFromF32(value); // 保留输入 NaN 的传播；fminf/fmaxf 会忽略单个 NaN
         }
         const float lower = fminf(fminf(s1, s2), fminf(s3, s4));
         const float upper = fmaxf(fmaxf(s1, s2), fmaxf(s3, s4));
-        return fminf(fmaxf(value, lower), upper) * 4.0f;
+        return DfFromF32(fminf(fmaxf(value, lower), upper) * 4.0f);
     }
-    // 四点加权（先四项求和再由调用方累加）
-    return (hy * hx) * v1 + (hy * lx) * v2 + (ly * hx) * v3 + (ly * lx) * v4;
+    // 四点加权 DF 累加（与 golden 左结合顺序一致：((w1·v1+w2·v2)+w3·v3)+w4·v4）
+    Df acc = DfMul(w1, DfFromF32(v1));
+    acc = DfAdd(acc, DfMul(w2, DfFromF32(v2)));
+    acc = DfAdd(acc, DfMul(w3, DfFromF32(v3)));
+    acc = DfAdd(acc, DfMul(w4, DfFromF32(v4)));
+    return acc;
 }
 
 /*!
@@ -198,17 +508,17 @@ __simt_callee__ inline float ComputeBinValue(__gm__ T* xGm, __gm__ T* roisGm, ui
                                              bool aligned, bool clockwise, int32_t batchSize)
 {
     int32_t batchIdx = 0;
-    float roiCenterW = 0.0f;
-    float roiCenterH = 0.0f;
-    float binSizeH = 0.0f;
-    float binSizeW = 0.0f;
+    Df roiCenterW = Df{0.0f, 0.0f};
+    Df roiCenterH = Df{0.0f, 0.0f};
+    Df binSizeH = Df{0.0f, 0.0f};
+    Df binSizeW = Df{0.0f, 0.0f};
     int32_t gridH = 0;
     int32_t gridW = 0;
     float count = 1.0f;
-    float roiStartH = 0.0f;
-    float roiStartW = 0.0f;
-    float sinT = 0.0f;
-    float cosT = 0.0f;
+    Df roiStartH = Df{0.0f, 0.0f};
+    Df roiStartW = Df{0.0f, 0.0f};
+    Df sinT = Df{0.0f, 0.0f};
+    Df cosT = Df{0.0f, 0.0f};
     DecodeRoiParams<T>(roisGm, r, spatialScale, aligned, clockwise, pooledH, pooledW, samplingRatio, batchIdx,
                        roiCenterW, roiCenterH, binSizeH, binSizeW, gridH, gridW, count, roiStartH, roiStartW, sinT,
                        cosT);
@@ -223,19 +533,25 @@ __simt_callee__ inline float ComputeBinValue(__gm__ T* xGm, __gm__ T* roisGm, ui
     // NCHW 特征图寻址: feat[n][c][y][x] = xGm + ((batchIdx*C + c)*H + y)*W + x
     const int64_t hw = static_cast<int64_t>(height) * width;
     const __gm__ T* chBase = xGm + (static_cast<int64_t>(batchIdx) * channels + c) * hw;
-    float outputVal = 0.0f;
+    // 每 ROI 的 (ph·bin) / (pw·bin) 子式（DF，与 golden/MCVV 左结合顺序一致）
+    const Df yyBase = DfAdd(roiStartH, DfMul(DfFromI32(ph), binSizeH));
+    const Df xxBase = DfAdd(roiStartW, DfMul(DfFromI32(pw), binSizeW));
+    Df outputVal = Df{0.0f, 0.0f};
     for (int32_t iy = 0; iy < gridH; iy++) { // P11: iy 外层
-        // 采样点局部坐标（P7: (i+0.5) 半像素中心偏移；(i+0.5)*bin_size/grid 逐点内联除法）
-        const float yy = roiStartH + ph * binSizeH + (iy + 0.5f) * binSizeH / static_cast<float>(gridH);
+        // 采样点局部坐标（P7: (i+0.5) 半像素中心偏移；(i+0.5)*bin_size/grid 先乘后除，DF 域）
+        const Df yy = DfAdd(yyBase, DfDiv(DfMul(DfFromF32(static_cast<float>(iy) + 0.5f), binSizeH), DfFromI32(gridH)));
+        const Df yyCos = DfMul(yy, cosT); // ix 层不变子式外提（bit-exact 缓存）
+        const Df yySin = DfMul(yy, sinT);
         for (int32_t ix = 0; ix < gridW; ix++) { // P11: ix 内层
-            const float xx = roiStartW + pw * binSizeW + (ix + 0.5f) * binSizeW / static_cast<float>(gridW);
-            // 旋转 theta（逆时针）后平移到特征图坐标（P8）
-            const float sy = yy * cosT - xx * sinT + roiCenterH;
-            const float sx = yy * sinT + xx * cosT + roiCenterW;
-            outputVal += BilinearSample<T>(chBase, height, width, sy, sx);
+            const Df xx = DfAdd(xxBase,
+                                DfDiv(DfMul(DfFromF32(static_cast<float>(ix) + 0.5f), binSizeW), DfFromI32(gridW)));
+            // 旋转 theta（逆时针）后平移到特征图坐标（P8，DF 域）
+            const Df sy = DfAdd(DfSub(yyCos, DfMul(xx, sinT)), roiCenterH);
+            const Df sx = DfAdd(DfAdd(yySin, DfMul(xx, cosT)), roiCenterW);
+            outputVal = DfAdd(outputVal, BilinearSample<T>(chBase, height, width, sy, sx));
         }
     }
-    return outputVal / count; // 平均池化
+    return DfDiv(outputVal, DfFromF32(count)).hi; // 平均池化（DF 累加+除法，逼近 golden double）
 }
 
 /*!
