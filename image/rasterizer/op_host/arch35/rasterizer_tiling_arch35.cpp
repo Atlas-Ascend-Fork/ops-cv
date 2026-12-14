@@ -314,6 +314,7 @@ void ComputeRasterizerPublicTiling(const RasterizerPublicTilingInputs& in, Raste
         if (branchResult.status != RasterizerPublicTilingStatus::kSuccess || !branchResult.branchSelected ||
             !branchResult.kernelDispatchAllowed || branchResult.tilingKey != 0U) {
             SetFailure(result, branchResult.status);
+            result.requiredUbBytes = branchResult.requiredUbBytes;
             return;
         }
 
@@ -459,6 +460,7 @@ void ComputeRasterizerBranch0Tiling(const RasterizerBranch0TilingInputs& inputs,
     }
     if (inputs.ubBytes < minimumUbBytes) {
         setFailure(RasterizerPublicTilingStatus::kOutOfMemory, true, 0U);
+        result.requiredUbBytes = minimumUbBytes;
         return;
     }
 
@@ -716,7 +718,7 @@ void ComputeRasterizerBranch1Tiling(const RasterizerBranch1TilingInputs& inputs,
 static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
 {
     if (context == nullptr) {
-        OP_LOGE_WITHOUT_REPORT("Rasterizer", "Tiling context is null; Rasterizer Tiling was invoked without context.");
+        OP_LOGE("Rasterizer", "Rasterizer tiling context is null.");
         return ge::GRAPH_FAILED;
     }
 
@@ -732,9 +734,7 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     const gert::Tensor* dTensor = context->GetOptionalInputTensor(2U);
     const gert::StorageShape* dShape = context->GetOptionalInputShape(2U);
     if ((dTensor == nullptr) != (dShape == nullptr)) {
-        OP_LOGE_WITHOUT_REPORT(opName,
-                               "Optional input d has inconsistent Tensor/shape metadata; both must be present or both "
-                               "absent.");
+        OP_LOGE(opName, "Optional input d has inconsistent tensor and shape metadata. Both must be present or absent.");
         return ge::GRAPH_FAILED;
     }
     if (dTensor != nullptr && !FillTensorDesc(dTensor, dShape, inputs.d)) {
@@ -746,30 +746,34 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
 
     const gert::StorageShape* findicesShape = context->GetOutputShape(0U);
     const gert::StorageShape* barycentricShape = context->GetOutputShape(1U);
-    const bool findicesDescReady = FillOutputDesc(findicesShape, context->GetOutputDesc(0U), inputs.findices);
-    const bool barycentricDescReady = FillOutputDesc(barycentricShape, context->GetOutputDesc(1U), inputs.barycentric);
-    inputs.outputAllocationSucceeded = findicesShape != nullptr && barycentricShape != nullptr;
+    OP_CHECK_IF(findicesShape == nullptr || barycentricShape == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(opName, findicesShape == nullptr ? "findices" : "barycentric"),
+                return ge::GRAPH_FAILED);
+    const auto* findicesDesc = context->GetOutputDesc(0U);
+    const auto* barycentricDesc = context->GetOutputDesc(1U);
+    OP_CHECK_IF(findicesDesc == nullptr || barycentricDesc == nullptr,
+                OP_LOGE(opName, "Missing compile-time descriptor for %s.",
+                        findicesDesc == nullptr ? "findices" : "barycentric"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!findicesDesc->IsExist() || !barycentricDesc->IsExist(),
+                OP_LOGE_WITH_INVALID_INPUT(opName, !findicesDesc->IsExist() ? "findices" : "barycentric"),
+                return ge::GRAPH_FAILED);
+    const bool findicesDescReady = FillOutputDesc(findicesShape, findicesDesc, inputs.findices);
+    const bool barycentricDescReady = FillOutputDesc(barycentricShape, barycentricDesc, inputs.barycentric);
+    inputs.outputAllocationSucceeded = true;
     if (!findicesDescReady || !barycentricDescReady) {
-        if (!inputs.findices.present || !inputs.barycentric.present) {
-            OP_LOGE_WITHOUT_REPORT(opName,
-                                   "Output Tensor/shape descriptors are unavailable; findices present=%s, "
-                                   "barycentric present=%s.",
-                                   inputs.findices.present ? "true" : "false",
-                                   inputs.barycentric.present ? "true" : "false");
-        } else {
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "findices,barycentric",
-                                                   (Ops::Base::ToString(findicesShape->GetStorageShape()) + "," +
-                                                    Ops::Base::ToString(barycentricShape->GetStorageShape()))
-                                                       .c_str(),
-                                                   "Output dimensions must be nonnegative; findices requires "
-                                                   "[height,width] and barycentric requires [height,width,3].");
-        }
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            opName, "findices,barycentric",
+            Ops::Base::ToString(findicesShape->GetStorageShape()) + "," +
+                Ops::Base::ToString(barycentricShape->GetStorageShape()),
+            "Output dimensions must be nonnegative; findices requires [height,width] and barycentric requires "
+            "[height,width,3].");
         return ge::GRAPH_FAILED;
     }
 
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
     if (attrs == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(opName, "Required Rasterizer runtime attributes are unavailable.");
+        OP_LOGE(opName, "Required Rasterizer runtime attribute storage is unavailable.");
         return ge::GRAPH_FAILED;
     }
     const int64_t* width = attrs->GetInt(0U);
@@ -901,18 +905,23 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
                             .c_str()}));
                 break;
             case RasterizerPublicTilingStatus::kPlatformInvalid:
-                OP_LOGE_WITHOUT_REPORT(opName, "%s; platform resources are unavailable or invalid.", detail.c_str());
+                OP_LOGE(opName, "%s. Platform resources are unavailable or invalid.", detail.c_str());
                 break;
             case RasterizerPublicTilingStatus::kOutOfMemory:
-                OP_LOGE_WITHOUT_REPORT(opName, "%s; tiling resource or storage requirements cannot be satisfied.",
-                                       detail.c_str());
+                if (result.requiredUbBytes != 0U) {
+                    OP_LOGE(opName, "%s. Required UB bytes=%lu.", detail.c_str(), result.requiredUbBytes);
+                } else if (!inputs.systemWorkspaceQuerySucceeded || inputs.systemWorkspaceBytes == 0U) {
+                    OP_LOGE(opName, "%s. The platform did not provide a positive system workspace size.",
+                            detail.c_str());
+                } else {
+                    OP_LOGE(opName, "%s. Tiling storage requirements cannot be satisfied.", detail.c_str());
+                }
                 break;
             case RasterizerPublicTilingStatus::kArithmeticOverflow:
-                OP_LOGE_WITHOUT_REPORT(opName, "%s; arithmetic overflow while computing tiling/workspace sizes.",
-                                       detail.c_str());
+                OP_LOGE(opName, "%s. Arithmetic overflow while computing tiling or workspace sizes.", detail.c_str());
                 break;
             default:
-                OP_LOGE_WITHOUT_REPORT(opName, "%s; kernel dispatch was not enabled.", detail.c_str());
+                OP_LOGE(opName, "%s. Kernel dispatch was not enabled.", detail.c_str());
                 break;
         }
         return ge::GRAPH_FAILED;
@@ -920,15 +929,14 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
 
     size_t* workspaceSizes = context->GetWorkspaceSizes(1U);
     gert::TilingData* rawTilingData = context->GetRawTilingData();
-    if (workspaceSizes == nullptr || rawTilingData == nullptr || rawTilingData->GetData() == nullptr ||
-        rawTilingData->GetCapacity() < sizeof(RasterizerTilingData)) {
-        const std::size_t capacityBytes = rawTilingData == nullptr ? std::size_t{0U} : rawTilingData->GetCapacity();
-        OP_LOGE_WITHOUT_REPORT(opName,
-                               "Tiling output buffer is unavailable or too small; workspace slot present=%s, raw "
-                               "tiling data present=%s, capacity=%zu bytes, required=%zu bytes.",
-                               workspaceSizes != nullptr ? "true" : "false",
-                               rawTilingData != nullptr ? "true" : "false", capacityBytes,
-                               sizeof(RasterizerTilingData));
+    void* tilingBuffer = rawTilingData == nullptr ? nullptr : rawTilingData->GetData();
+    const size_t capacityBytes = rawTilingData == nullptr ? 0U : rawTilingData->GetCapacity();
+    if (workspaceSizes == nullptr || tilingBuffer == nullptr || capacityBytes < sizeof(RasterizerTilingData)) {
+        OP_LOGE(opName,
+                "Tiling output storage is unavailable or too small. Workspace slot present=%s, raw tiling object "
+                "present=%s, data buffer present=%s, capacity=%zu bytes, required=%zu bytes.",
+                workspaceSizes != nullptr ? "true" : "false", rawTilingData != nullptr ? "true" : "false",
+                tilingBuffer != nullptr ? "true" : "false", capacityBytes, sizeof(RasterizerTilingData));
         return ge::GRAPH_FAILED;
     }
 
@@ -937,16 +945,16 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
     const uint32_t oldScheduleMode = context->GetScheduleMode();
     const uint32_t scheduleMode = result.tilingKey == 1U ? 1U : 0U;
     if (context->SetTilingKey(result.tilingKey) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(opName, "SetTilingKey failed; requested value=%u.", result.tilingKey);
+        OP_LOGE(opName, "SetTilingKey failed; requested value=%u.", result.tilingKey);
         return ge::GRAPH_FAILED;
     }
     if (context->SetBlockDim(result.tilingData.activeCoreNum) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(opName, "SetBlockDim failed; requested value=%u.", result.tilingData.activeCoreNum);
+        OP_LOGE(opName, "SetBlockDim failed; requested value=%u.", result.tilingData.activeCoreNum);
         (void)context->SetTilingKey(oldTilingKey);
         return ge::GRAPH_FAILED;
     }
     if (context->SetScheduleMode(scheduleMode) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(opName, "SetScheduleMode failed; requested value=%u.", scheduleMode);
+        OP_LOGE(opName, "SetScheduleMode failed; requested value=%u.", scheduleMode);
         (void)context->SetBlockDim(oldBlockDim);
         (void)context->SetTilingKey(oldTilingKey);
         (void)context->SetScheduleMode(oldScheduleMode);
@@ -957,7 +965,7 @@ static ge::graphStatus RasterizerTilingFunc(gert::TilingContext* context)
             result.tilingKey, scheduleMode, result.tilingData.activeCoreNum,
             static_cast<unsigned long long>(result.totalWorkspaceBytes));
 
-    std::memcpy(rawTilingData->GetData(), &result.tilingData, sizeof(result.tilingData));
+    std::memcpy(tilingBuffer, &result.tilingData, sizeof(result.tilingData));
     rawTilingData->SetDataSize(sizeof(result.tilingData));
     workspaceSizes[0] = static_cast<size_t>(result.totalWorkspaceBytes);
     return ge::GRAPH_SUCCESS;

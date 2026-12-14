@@ -195,11 +195,16 @@ static ge::graphStatus ComputeAndSetTiling(gert::TilingContext* context, const S
     const int64_t batchGlimpseH = batchSize * glimpseH;
     int64_t outputTotalElements = 0;
     if (batchGlimpseH > 0 && channels > 0) {
-        OP_CHECK_IF(batchGlimpseH > MAX_OUTPUT_ELEMENTS / glimpseW,
-                    OP_LOGE(context, "output element count exceeds int64 range"), return ge::GRAPH_FAILED);
+        const auto reportOutputTooLarge = [&]() {
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "input and size",
+                "output N=" + std::to_string(batchSize) + ", H=" + std::to_string(glimpseH) +
+                    ", W=" + std::to_string(glimpseW) + ", C=" + std::to_string(channels),
+                "Output element count must not exceed " + std::to_string(MAX_OUTPUT_ELEMENTS));
+        };
+        OP_CHECK_IF(batchGlimpseH > MAX_OUTPUT_ELEMENTS / glimpseW, reportOutputTooLarge(), return ge::GRAPH_FAILED);
         const int64_t batchGlimpseHW = batchGlimpseH * glimpseW;
-        OP_CHECK_IF(batchGlimpseHW > MAX_OUTPUT_ELEMENTS / channels,
-                    OP_LOGE(context, "output element count exceeds int64 range"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(batchGlimpseHW > MAX_OUTPUT_ELEMENTS / channels, reportOutputTooLarge(), return ge::GRAPH_FAILED);
         outputTotalElements = batchGlimpseHW * channels;
     }
 
@@ -239,9 +244,12 @@ static ge::graphStatus ComputeAndSetTiling(gert::TilingContext* context, const S
 
 static ge::graphStatus SetupMemoryAndWorkspace(gert::TilingContext* context, uint64_t ubSize)
 {
-    OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
-    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
+    constexpr uint32_t reservedUbBytes = DCACHE_SIZE + STATIC_UB_ESTIMATE;
+    OP_CHECK_IF(
+        ubSize <= reservedUbBytes,
+        OP_LOGE(context, "UB size is %lu bytes and must exceed the reservation of %u bytes.", ubSize, reservedUbBytes),
+        return ge::GRAPH_FAILED);
+    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - reservedUbBytes));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
 
     // kernel 全路径不使用系统 workspace，按同型算子清理标准（d4d883a5）置 0，避免每次调用白占约 16MB 设备内存

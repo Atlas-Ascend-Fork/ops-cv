@@ -28,11 +28,11 @@ protected:
 
 static std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}};
 
-TEST_F(ExtractGlimpseV2Tiling, extract_glimpse_v2_0)
+static gert::TilingContextPara MakeTilingPara()
 {
-    struct ExtractGlimpseV2CompileInfo {
+    static struct ExtractGlimpseV2CompileInfo {
     } compileInfo;
-    gert::TilingContextPara tilingContextPara(
+    return gert::TilingContextPara(
         "ExtractGlimpseV2",
         {
             {{{1, 3, 3, 3}, {1, 3, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
@@ -49,6 +49,11 @@ TEST_F(ExtractGlimpseV2Tiling, extract_glimpse_v2_0)
             gert::TilingContextPara::OpAttr("noise", Ops::Cv::AnyValue::CreateFrom<std::string>("zero")),
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
+}
+
+TEST_F(ExtractGlimpseV2Tiling, extract_glimpse_v2_0)
+{
+    const auto tilingContextPara = MakeTilingPara();
     uint64_t expectTilingKey = 3;
     string expectTilingData = "4294967297 12884901891 8589934595 4294967298 1 12 1024 ";
     std::vector<size_t> expectWorkspaces = {0};

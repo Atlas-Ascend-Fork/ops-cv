@@ -269,5 +269,12 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_too_small_for
 {
     errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(64, 4096, 4096), ge::GRAPH_FAILED);
-    errmsg_test::ExpectFirstError("EZ9999", "ubSize is not large enough for DCACHE_SIZE");
+    errmsg_test::ExpectFirstError("EZ9999", "UB size is 4096 bytes and must exceed the reservation of 32768 bytes");
+}
+
+TEST_F(RoiAlignRotatedGradTiling, UbSizeEqualToDcacheReservationFails)
+{
+    errmsg_test::ClearErrorMessages();
+    ExecuteTestCase(MakeTilingPara(64, 32 * 1024, 4096), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ9999", "UB size is 32768 bytes and must exceed the reservation of 32768 bytes");
 }

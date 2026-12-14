@@ -428,11 +428,14 @@ static ge::graphStatus RoiAlignRotatedGradTilingFunc(gert::TilingContext* contex
     }
 
     context->SetBlockDim(tiling->needCoreNum);
-    if (ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE) {
-        ReportTilingFailure(context, "ubSize is not large enough for DCACHE_SIZE");
+    constexpr uint32_t reservedUbBytes = DCACHE_SIZE + STATIC_UB_ESTIMATE;
+    if (ubSize <= reservedUbBytes) {
+        ReportTilingFailure(context, "UB size is " + std::to_string(ubSize) +
+                                         " bytes and must exceed the reservation of " +
+                                         std::to_string(reservedUbBytes) + " bytes");
         return ge::GRAPH_FAILED;
     }
-    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
+    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - reservedUbBytes));
     if (res != ge::GRAPH_SUCCESS) {
         ReportTilingFailure(context, "SetLocalMemorySize failed, ubSize=" + std::to_string(ubSize));
         return ge::GRAPH_FAILED;

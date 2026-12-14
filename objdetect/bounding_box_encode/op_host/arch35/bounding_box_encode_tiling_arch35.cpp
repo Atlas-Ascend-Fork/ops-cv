@@ -15,7 +15,6 @@
 
 #include "register/op_def_registry.h"
 #include "op_common/log/log.h"
-#include "op_api/error_report_util.h"
 #include "op_common/op_host/util/math_util.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "../../op_kernel/arch35/bounding_box_encode_tiling_data.h"
@@ -169,25 +168,34 @@ static ge::graphStatus CalcUbSizing(gert::TilingContext* context, BoundingBoxEnc
 
     int64_t vregBoxes = static_cast<int64_t>(vecRegLen) / elemBytes;
     int64_t ub32Boxes = UB_ALIGN_BYTES / (BOX_DIM * elemBytes);
-    OP_CHECK_IF(vregBoxes <= 0 || ub32Boxes <= 0, OP_LOGE(context, "invalid vecRegLen or UB alignment"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        vregBoxes <= 0 || ub32Boxes <= 0,
+        OP_LOGE(context, "Vector register and UB alignment must each hold at least one box. Got %ld and %ld boxes.",
+                vregBoxes, ub32Boxes),
+        return ge::GRAPH_FAILED);
     int64_t alignBoxes = std::lcm(vregBoxes, ub32Boxes);
 
     int64_t blockBoxFactor = CeilAlign(CeilDiv(boxNum, usedCoreNum), alignBoxes);
     usedCoreNum = CeilDiv(boxNum, blockBoxFactor);
 
     int64_t reservedBytes = static_cast<int64_t>(vecRegLen) * RESERVED_VREG_NUM;
-    OP_CHECK_IF(ubSize <= static_cast<uint64_t>(reservedBytes), OP_LOGE(context, "UB size is too small"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ubSize <= static_cast<uint64_t>(reservedBytes),
+        OP_LOGE(context, "UB size is %lu bytes and must exceed the reservation of %ld bytes.", ubSize, reservedBytes),
+        return ge::GRAPH_FAILED);
     int64_t bytesPerBoxOneBuffer = NUM_IO_BUFFERS * BOX_DIM * elemBytes;
     int64_t usableUb = static_cast<int64_t>(ubSize) - reservedBytes;
     int64_t usablePerBuffer = usableUb / DOUBLE_BUFFER_NUM;
-    OP_CHECK_IF(usablePerBuffer < bytesPerBoxOneBuffer, OP_LOGE(context, "UB cannot hold one box tile"),
+    OP_CHECK_IF(usablePerBuffer < bytesPerBoxOneBuffer,
+                OP_LOGE(context, "Each UB buffer has %ld usable bytes and needs at least %ld bytes for one box.",
+                        usablePerBuffer, bytesPerBoxOneBuffer),
                 return ge::GRAPH_FAILED);
     int64_t maxBoxByUb = usablePerBuffer / bytesPerBoxOneBuffer;
     int64_t ubBoxFactor = FloorAlign(maxBoxByUb, alignBoxes);
     ubBoxFactor = std::min(ubBoxFactor, blockBoxFactor);
-    OP_CHECK_IF(ubBoxFactor < alignBoxes, OP_LOGE(context, "UB size cannot hold one aligned box tile"),
+    OP_CHECK_IF(ubBoxFactor < alignBoxes,
+                OP_LOGE(context, "UB tile holds %ld boxes and must hold at least %ld boxes for alignment.", ubBoxFactor,
+                        alignBoxes),
                 return ge::GRAPH_FAILED);
 
     tiling->boxNum = boxNum;
@@ -204,11 +212,15 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     *coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(*coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*coreNum == 0, OP_LOGE(context, "Platform AIV core count must be positive, but is %ld.", *coreNum),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
-    OP_CHECK_IF(*ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*ubSize == 0, OP_LOGE(context, "Platform UB size must be positive, but is %lu bytes.", *ubSize),
+                return ge::GRAPH_FAILED);
     *vecRegLen = ascendcPlatform.GetVecRegLen();
-    OP_CHECK_IF(*vecRegLen == 0, OP_LOGE(context, "vecRegLen is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*vecRegLen == 0,
+                OP_LOGE(context, "Platform vector register length must be positive, but is %u bytes.", *vecRegLen),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -219,11 +231,13 @@ static ge::graphStatus BoundingBoxEncodeTilingFunc(gert::TilingContext* context)
     uint64_t ubSize;
     int64_t coreNum;
     uint32_t vecRegLen = 0;
-    OP_CHECK_IF(GetPlatformInfo(context, &ubSize, &coreNum, &vecRegLen) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+    if (GetPlatformInfo(context, &ubSize, &coreNum, &vecRegLen) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+    if (GetWorkspaceSize(context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     auto inputAnchor = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputAnchor);
@@ -240,16 +254,18 @@ static ge::graphStatus BoundingBoxEncodeTilingFunc(gert::TilingContext* context)
                                           "float16 or float32"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(CheckInputsConsistency(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "CheckInputsConsistency error"),
-                return ge::GRAPH_FAILED);
+    if (CheckInputsConsistency(context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     BoundingBoxEncodeTilingData* tiling = context->GetTilingData<BoundingBoxEncodeTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
     OP_CHECK_IF(memset_s(tiling, sizeof(BoundingBoxEncodeTilingData), 0, sizeof(BoundingBoxEncodeTilingData)) != EOK,
                 OP_LOGE(context, "Failed to set tiling data"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(ParseMeansStds(context, tiling) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ParseMeansStds error"),
-                return ge::GRAPH_FAILED);
+    if (ParseMeansStds(context, tiling) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     if (boxNum == 0) {
         context->SetBlockDim(MIN_BLOCK_DIM);
@@ -257,11 +273,10 @@ static ge::graphStatus BoundingBoxEncodeTilingFunc(gert::TilingContext* context)
     }
 
     int64_t usedCoreNum = 0;
-    OP_CHECK_IF(
-        CalcUbSizing(context, tiling, boxNum, dataType, ubSize, coreNum, vecRegLen, &usedCoreNum) != ge::GRAPH_SUCCESS,
-        error_report::ReportTilingStageError(context->GetNodeName(),
-                                             "CalcUbSizing failed for this input configuration"),
-        return ge::GRAPH_FAILED);
+    if (CalcUbSizing(context, tiling, boxNum, dataType, ubSize, coreNum, vecRegLen, &usedCoreNum) !=
+        ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     context->SetBlockDim(usedCoreNum);
     return ge::GRAPH_SUCCESS;
