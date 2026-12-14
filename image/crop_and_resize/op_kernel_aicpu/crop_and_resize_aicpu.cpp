@@ -108,9 +108,11 @@ uint32_t CropAndResizeMsCpuKernel::GetInputCropSize(const CpuKernelContext& ctx)
     static uint32_t shape_num_2 = 2;
 
     KERNEL_CHECK_FALSE(crop_size_shape_.size() == 1, KERNEL_STATUS_PARAM_INVALID,
-                       "Invalid crop_size_shape size (dim of input[3]): [%zu]", crop_size_shape_.size());
+                       "Input[%d] (crop_size) must have rank 1, got %zu.", kInputIndexCropSize,
+                       crop_size_shape_.size());
     KERNEL_CHECK_FALSE(crop_size_shape_[0] == shape_num_2, KERNEL_STATUS_PARAM_INVALID,
-                       "Invalid crop_size_shape[0] (shape[0] of input[3]): [%ld]", crop_size_shape_[0]);
+                       "Input[%d] (crop_size) must have shape[0] = %u elements, got %ld.", kInputIndexCropSize,
+                       shape_num_2, crop_size_shape_[0]);
 
     inputs_.push_back(cropSizeTensor);
     return KERNEL_STATUS_OK;

@@ -80,7 +80,9 @@ uint32_t NonMaxSuppressionV3CpuKernel::GetInputAndCheck(const CpuKernelContext& 
     KERNEL_CHECK_FALSE((max_output_size_shape != nullptr), KERNEL_STATUS_PARAM_INVALID,
                        "The max_output_size_shape couldn't be null.");
     KERNEL_CHECK_FALSE(IsScalarOrSingleElement(*max_output_size_shape), KERNEL_STATUS_PARAM_INVALID,
-                       "The input dim size of max_output_size must be scalar or have one element.");
+                       "Expected input[%u] (max_output_size) to be a scalar or a one-element vector, got rank %d "
+                       "(first dimension %ld).",
+                       kThirdInputIndex, max_output_size_shape->GetDims(), max_output_size_shape->GetDimSize(0));
     max_output_size_ = *static_cast<int32_t*>(max_output_size_tensor->GetData());
     KERNEL_CHECK_FALSE((max_output_size_ >= 0), KERNEL_STATUS_PARAM_INVALID,
                        "max_output_size must be non-negative, but is [%d]", max_output_size_);
@@ -93,8 +95,10 @@ uint32_t NonMaxSuppressionV3CpuKernel::GetInputAndCheck(const CpuKernelContext& 
     auto iou_threshold_shape = iou_threshold_tensor_->GetTensorShape();
     KERNEL_CHECK_FALSE((iou_threshold_shape != nullptr), KERNEL_STATUS_PARAM_INVALID,
                        "The iou_threshold_shape couldn't be null.");
-    KERNEL_CHECK_FALSE(IsScalarOrSingleElement(*iou_threshold_shape), KERNEL_STATUS_PARAM_INVALID,
-                       "The input dim size of iou_threshold must be scalar or have one element.");
+    KERNEL_CHECK_FALSE(
+        IsScalarOrSingleElement(*iou_threshold_shape), KERNEL_STATUS_PARAM_INVALID,
+        "Expected input[%u] (iou_threshold) to be a scalar or a one-element vector, got rank %d (first dimension %ld).",
+        kFourthInputIndex, iou_threshold_shape->GetDims(), iou_threshold_shape->GetDimSize(0));
 
     // get score_threshold: scalar
     score_threshold_tensor_ = ctx.Input(kFifthInputIndex);
@@ -105,7 +109,9 @@ uint32_t NonMaxSuppressionV3CpuKernel::GetInputAndCheck(const CpuKernelContext& 
     KERNEL_CHECK_FALSE((score_threshold_shape != nullptr), KERNEL_STATUS_PARAM_INVALID,
                        "The score_threshold_shape couldn't be null.");
     KERNEL_CHECK_FALSE(IsScalarOrSingleElement(*score_threshold_shape), KERNEL_STATUS_PARAM_INVALID,
-                       "The input dim size of score_threshold must be scalar or have one element.");
+                       "Expected input[%u] (score_threshold) to be a scalar or a one-element vector, got rank %d "
+                       "(first dimension %ld).",
+                       kFifthInputIndex, score_threshold_shape->GetDims(), score_threshold_shape->GetDimSize(0));
 
     // get output tensors
     output_indices_ = ctx.Output(kFirstOutputIndex);
@@ -117,21 +123,27 @@ uint32_t NonMaxSuppressionV3CpuKernel::GetInputAndCheck(const CpuKernelContext& 
 
     boxes_scores_dtype_ = static_cast<DataType>(boxes_->GetDataType());
     if (static_cast<DataType>(scores_->GetDataType()) != boxes_scores_dtype_) {
-        KERNEL_LOG_ERROR("The dtype of input[0]boxes and input[1]scores must be the same.");
+        KERNEL_LOG_ERROR("input[%u] (boxes) dtype [%s] must match input[%u] (scores) dtype [%s].", kFirstInputIndex,
+                         DTypeStr(boxes_scores_dtype_).c_str(), kSecondInputIndex,
+                         DTypeStr(scores_->GetDataType()).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     if (boxes_scores_dtype_ != DT_FLOAT16 && boxes_scores_dtype_ != DT_FLOAT) {
-        KERNEL_LOG_ERROR("The dtype of input[0]boxes and scores must be float16 or float32.");
+        KERNEL_LOG_ERROR("Expected float16 or float32 for input[%u] (boxes) and input[%u] (scores), got [%s].",
+                         kFirstInputIndex, kSecondInputIndex, DTypeStr(boxes_scores_dtype_).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
     threshold_dtype_ = static_cast<DataType>(iou_threshold_tensor_->GetDataType());
     if (threshold_dtype_ != DT_FLOAT16 && threshold_dtype_ != DT_FLOAT) {
-        KERNEL_LOG_ERROR("The dtype of input[3]iou_threshold must be float16 or float32.");
+        KERNEL_LOG_ERROR("Expected float16 or float32 for input[%u] (iou_threshold), got [%s].", kFourthInputIndex,
+                         DTypeStr(threshold_dtype_).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     KERNEL_CHECK_FALSE((score_threshold_tensor_->GetDataType() == threshold_dtype_), KERNEL_STATUS_PARAM_INVALID,
-                       "The dtype of iou_threshold and score_threshold must be the same.");
+                       "input[%u] (iou_threshold) dtype [%s] must match input[%u] (score_threshold) dtype [%s].",
+                       kFourthInputIndex, DTypeStr(threshold_dtype_).c_str(), kFifthInputIndex,
+                       DTypeStr(score_threshold_tensor_->GetDataType()).c_str());
 
     const auto score_threshold_dtype = static_cast<DataType>(score_threshold_tensor_->GetDataType());
     if (threshold_dtype_ != score_threshold_dtype) {
@@ -192,8 +204,8 @@ uint32_t NonMaxSuppressionV3CpuKernel::DoCompute()
         return KERNEL_STATUS_INNER_ERROR;
     }
     if (iou_threshold < 0.0f || iou_threshold > 1.0f) {
-        KERNEL_LOG_ERROR("DoCompute: input[3]iou_threshold must be in the "
-                         "range [0, 1].");
+        KERNEL_LOG_ERROR("DoCompute: expected input[%u] (iou_threshold) in [0, 1], got %.9g.", kFourthInputIndex,
+                         static_cast<double>(iou_threshold));
         return KERNEL_STATUS_PARAM_INVALID;
     }
 

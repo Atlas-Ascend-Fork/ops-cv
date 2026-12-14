@@ -97,7 +97,7 @@ TEST_F(TEST_CropAndResize_UTest, CropAndResizeKernel_Success)
 
     std::ifstream in_image(ktestcaseFilePath + "data/image_data");
     if (!in_image.is_open()) {
-        std::cout << "open image_data errorm, path is " << ktestcaseFilePath + "data/image_data" << std::endl;
+        std::cout << "Failed to open image_data at " << ktestcaseFilePath + "data/image_data" << std::endl;
         exit(1);
     }
 
@@ -440,6 +440,29 @@ TEST_F(TEST_CropAndResize_UTest, CropAndResizeKernel_CropSizeInvalid)
     EXPECT_EQ(ctx.Init(nodeDef.get()), KERNEL_STATUS_OK);
     uint32_t ret = CpuKernelRegister::Instance().RunCpuKernel(ctx);
     EXPECT_EQ(ret, KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_CropAndResize_UTest, CropAndResizeKernel_CropSizeShapeInvalid)
+{
+    float image = 0.0F;
+    float box[] = {0.0F, 0.0F, 1.0F, 1.0F};
+    int32_t boxIndex = 0;
+    int32_t cropSize[] = {1, 1, 1};
+    float output = 0.0F;
+    const std::vector<int64_t> invalidShapes[] = {{1, 2}, {3}};
+    for (const auto& shape : invalidShapes) {
+        SCOPED_TRACE(testing::PrintToString(shape));
+        auto nodeDef = CpuKernelUtils::CreateNodeDef();
+        NodeDefBuilder(nodeDef.get(), "CropAndResize", "CropAndResize")
+            .Input({"x", DT_FLOAT, {1, 1, 1, 1}, &image})
+            .Input({"boxes", DT_FLOAT, {1, 4}, box})
+            .Input({"box_index", DT_INT32, {1}, &boxIndex})
+            .Input({"crop_size", DT_INT32, shape, cropSize})
+            .Output({"y", DT_FLOAT, {1, 1, 1, 1}, &output})
+            .Attr("method", std::string("bilinear"))
+            .Attr("extrapolation_value", 0.0F);
+        RUN_KERNEL(nodeDef, HOST, KERNEL_STATUS_PARAM_INVALID);
+    }
 }
 
 TEST_F(TEST_CropAndResize_UTest, CropAndResizeKernel_CropSizeDtypeInvalid)

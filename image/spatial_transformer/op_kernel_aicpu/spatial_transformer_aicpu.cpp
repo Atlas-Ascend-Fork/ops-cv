@@ -101,7 +101,8 @@ KernelStatus SpatialTransformerCpuKernel::GetInputAndCheckValid(const CpuKernelC
     input_theta_ = ctx.Input(1);
     output_tensor_ = ctx.Output(0);
     if (input_tensor_ == nullptr || output_tensor_ == nullptr) {
-        KERNEL_LOG_ERROR("Input or output invalid.");
+        KERNEL_LOG_ERROR("Null tensor check: input_null=%d, output_null=%d.", input_tensor_ == nullptr,
+                         output_tensor_ == nullptr);
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
@@ -145,12 +146,17 @@ KernelStatus SpatialTransformerCpuKernel::GetInputAndCheckValid(const CpuKernelC
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
-    KERNEL_CHECK_FALSE((output_h_ >= 0 && output_w_ >= 0), KERNEL_STATUS_PARAM_INVALID, "output size is invalid.");
+    KERNEL_CHECK_FALSE((output_h_ >= 0 && output_w_ >= 0), KERNEL_STATUS_PARAM_INVALID,
+                       "Output height and width must fit in nonnegative int32 values, got [%ld, %ld].",
+                       output_shape->GetDimSize(kDimSizeIndex2), output_shape->GetDimSize(kDimSizeIndex3));
 
     bool dims_error_flag = (input_n_ == 0 || input_c_ == 0 || input_h_ == 0 || input_w_ == 0 || output_h_ == 0 ||
                             output_w_ == 0);
     if (dims_error_flag) {
-        KERNEL_LOG_ERROR("Dims error.");
+        KERNEL_LOG_ERROR("Input NCHW and output HW must be nonzero as int32. Original input shape [%s], output shape "
+                         "[%s]. Effective input NCHW [%d, %d, %d, %d], output HW [%d, %d].",
+                         GetShapeString(input_tensor_).c_str(), GetShapeString(output_tensor_).c_str(), input_n_,
+                         input_c_, input_h_, input_w_, output_h_, output_w_);
         return KERNEL_STATUS_PARAM_INVALID;
     }
 

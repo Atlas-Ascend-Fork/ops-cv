@@ -103,14 +103,14 @@ uint32_t ScaleAndTranslateCpuKernel::ScaleAndTranslateCheck(CpuKernelContext& ct
 
     // dtypes check
     KERNEL_CHECK_FALSE((input1_type == DT_INT32), KERNEL_STATUS_PARAM_INVALID,
-                       "The input1's dtype=[%d] must be DT_INT32", DTypeStr(input1_type).c_str())
+                       "The input1's dtype=[%s] must be DT_INT32", DTypeStr(input1_type).c_str())
     KERNEL_CHECK_FALSE((input2_type == DT_FLOAT), KERNEL_STATUS_PARAM_INVALID,
-                       "The input2's dtype=[%d] must be DT_FLOAT", DTypeStr(input2_type).c_str())
+                       "The input2's dtype=[%s] must be DT_FLOAT", DTypeStr(input2_type).c_str())
     KERNEL_CHECK_FALSE((input3_type == DT_FLOAT), KERNEL_STATUS_PARAM_INVALID,
-                       "The input3's dtype=[%d] must be DT_FLOAT", DTypeStr(input3_type).c_str())
+                       "The input3's dtype=[%s] must be DT_FLOAT", DTypeStr(input3_type).c_str())
 
-    KERNEL_LOG_INFO("ScaleAndTranslateCpuKernel[%s], input0: size[%llu], input1: size[%llu];"
-                    "input2: size[%llu], input3: size[%llu], output: size[%llu].",
+    KERNEL_LOG_INFO("ScaleAndTranslateCpuKernel[%s], input0: size[%lu bytes], input1: size[%lu bytes];"
+                    "input2: size[%lu bytes], input3: size[%lu bytes], output: size[%lu bytes].",
                     ctx.GetOpType().c_str(), ctx.Input(0)->GetDataSize(), ctx.Input(1)->GetDataSize(),
                     ctx.Input(2)->GetDataSize(), ctx.Input(3)->GetDataSize(), ctx.Output(0)->GetDataSize());
     return KERNEL_STATUS_OK;
@@ -333,9 +333,10 @@ static uint32_t ParseScaleAndTranslateParams(CpuKernelContext& ctx, ScaleAndTran
     p.col_scale = input_scale[1];
 
     KERNEL_CHECK_FALSE((p.row_scale > 0 && p.col_scale > 0), KERNEL_STATUS_PARAM_INVALID,
-                       "row_scale = [%d] and col_scale = [%d] must be greater than zero.", p.row_scale, p.col_scale)
+                       "row_scale = [%g] and col_scale = [%g] must be greater than zero.", p.row_scale, p.col_scale)
     KERNEL_CHECK_FALSE((std::isfinite(1.0f / p.row_scale) && std::isfinite(1.0f / p.col_scale)),
-                       KERNEL_STATUS_PARAM_INVALID, "The reciprocal of scale must be finite.")
+                       KERNEL_STATUS_PARAM_INVALID,
+                       "Scale reciprocals must be finite (row_scale=%.9g, col_scale=%.9g).", p.row_scale, p.col_scale)
 
     p.row_translation = input_translation[0];
     p.col_translation = input_translation[1];

@@ -311,6 +311,25 @@ TEST_F(TEST_SPATIAL_TRANSFORMER_UT, OUTPUT_FORMAT_MISMATCH_FAIL)
 
     RUN_KERNEL(node_def, HOST, KERNEL_STATUS_PARAM_INVALID);
 }
+TEST_F(TEST_SPATIAL_TRANSFORMER_UT, MISSING_INPUT_X_FAIL)
+{
+    int8_t output = 0;
+    auto nodeDef = CpuKernelUtils::CreateNodeDef();
+    NodeDefBuilder(nodeDef.get(), "SpatialTransformer", "SpatialTransformer")
+        .Output({"y", DT_INT8, {1, 1, 1, 1}, &output, FORMAT_NCHW});
+    RUN_KERNEL(nodeDef, HOST, KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_SPATIAL_TRANSFORMER_UT, NCHW_NEGATIVE_OUTPUT_HEIGHT_FAIL)
+{
+    RunRankValidationCase({{1, 1, 2, 3}, {2, 3}, {1, 1, -1, 3}}, FORMAT_NCHW);
+}
+
+TEST_F(TEST_SPATIAL_TRANSFORMER_UT, NCHW_ZERO_INPUT_HEIGHT_FAIL)
+{
+    RunRankValidationCase({{1, 1, 0, 3}, {2, 3}, {1, 1, 2, 3}}, FORMAT_NCHW);
+}
+
 TEST_F(TEST_SPATIAL_TRANSFORMER_UT, NCHW_RANK_3_FAIL)
 {
     RunRankValidationCase({{1, 1, 6}, {2, 3}, {1, 1, 2, 3}}, FORMAT_NCHW);

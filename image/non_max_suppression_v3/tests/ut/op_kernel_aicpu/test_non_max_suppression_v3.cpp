@@ -20,6 +20,7 @@
 #undef private
 #undef protected
 #include <algorithm>
+#include <cmath>
 
 #include "Eigen/Core"
 
@@ -65,37 +66,23 @@ uint32_t RunControlShapeCase(const vector<int64_t>& max_shape, const vector<int6
     return CpuKernelRegister::Instance().RunCpuKernel(context);
 }
 
-uint32_t RunBoxScoreDtypeCase(DataType boxes_dtype, DataType scores_dtype)
+template <typename Box, typename Score, typename Threshold>
+void CheckRejectedDtypes(DataType box_type, DataType score_type, DataType threshold_type)
 {
-    std::vector<float> boxes_float = {0.0F, 0.0F, 1.0F, 1.0F, 10.0F, 10.0F, 11.0F, 11.0F};
-    std::vector<Eigen::half> boxes_half = {(Eigen::half)0.0F,  (Eigen::half)0.0F,  (Eigen::half)1.0F,
-                                           (Eigen::half)1.0F,  (Eigen::half)10.0F, (Eigen::half)10.0F,
-                                           (Eigen::half)11.0F, (Eigen::half)11.0F};
-    std::vector<float> scores_float = {0.8F, 0.6F};
-    std::vector<Eigen::half> scores_half = {(Eigen::half)0.8F, (Eigen::half)0.6F};
-    void* boxes_data = boxes_dtype == DT_FLOAT ? static_cast<void*>(boxes_float.data()) :
-                                                 static_cast<void*>(boxes_half.data());
-    void* scores_data = scores_dtype == DT_FLOAT ? static_cast<void*>(scores_float.data()) :
-                                                   static_cast<void*>(scores_half.data());
-    int32_t max_output_size = 2;
-    float iou_threshold = 0.5F;
-    float score_threshold = 0.5F;
-    uint64_t local_result_summary[4] = {0, 0, 0, 0};
-
-    auto node_def = CpuKernelUtils::CpuKernelUtils::CreateNodeDef();
+    Box boxes[] = {Box(0), Box(0), Box(1), Box(1)};
+    Score score(1);
+    int32_t max_output_size = 1;
+    Threshold iou_threshold(1);
+    Threshold score_threshold(0);
+    auto node_def = CpuKernelUtils::CreateNodeDef();
     NodeDefBuilder(node_def.get(), "NonMaxSuppressionV3", "NonMaxSuppressionV3")
-        .Input({"boxes", boxes_dtype, {2, 4}, boxes_data})
-        .Input({"scores", scores_dtype, {2}, scores_data})
+        .Input({"boxes", box_type, {1, 4}, boxes})
+        .Input({"scores", score_type, {1}, &score})
         .Input({"max_output_size", DT_INT32, {}, &max_output_size})
-        .Input({"iou_threshold", DT_FLOAT, {}, &iou_threshold})
-        .Input({"score_threshold", DT_FLOAT, {}, &score_threshold})
-        .Output({"selected_indices", DT_UINT64, {-1}, local_result_summary});
-    CpuKernelContext context(HOST);
-    const uint32_t init_ret = context.Init(node_def.get());
-    if (init_ret != KERNEL_STATUS_OK) {
-        return init_ret;
-    }
-    return CpuKernelRegister::Instance().RunCpuKernel(context);
+        .Input({"iou_threshold", threshold_type, {}, &iou_threshold})
+        .Input({"score_threshold", threshold_type, {}, &score_threshold})
+        .Output({"selected_indices", DT_UINT64, {-1}, result_summary});
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_PARAM_INVALID);
 }
 
 uint32_t RunNullOutputDataCase()
@@ -283,8 +270,18 @@ ADD_MEMCOPY_CASE_INVALID_PTR(float, DT_FLOAT)
 
 TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, TestNonMaxSuppressionV3_RejectsMixedBoxesScoresDtype)
 {
-    EXPECT_EQ(RunBoxScoreDtypeCase(DT_FLOAT, DT_FLOAT16), KERNEL_STATUS_PARAM_INVALID);
-    EXPECT_EQ(RunBoxScoreDtypeCase(DT_FLOAT16, DT_FLOAT), KERNEL_STATUS_PARAM_INVALID);
+    CheckRejectedDtypes<float, Eigen::half, float>(DT_FLOAT, DT_FLOAT16, DT_FLOAT);
+    CheckRejectedDtypes<Eigen::half, float, float>(DT_FLOAT16, DT_FLOAT, DT_FLOAT);
+}
+
+TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, RejectsIntegerBoxesAndScores)
+{
+    CheckRejectedDtypes<int32_t, int32_t, float>(DT_INT32, DT_INT32, DT_FLOAT);
+}
+
+TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, RejectsIntegerThresholds)
+{
+    CheckRejectedDtypes<float, float, int32_t>(DT_FLOAT, DT_FLOAT, DT_INT32);
 }
 
 TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, TestNonMaxSuppressionV3_RejectsNonScalarControlInputs)
@@ -292,6 +289,9 @@ TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, TestNonMaxSuppressionV3_RejectsNonScalarC
     EXPECT_EQ(RunControlShapeCase({2}, {1}, {1}), KERNEL_STATUS_PARAM_INVALID);
     EXPECT_EQ(RunControlShapeCase({1}, {2}, {1}), KERNEL_STATUS_PARAM_INVALID);
     EXPECT_EQ(RunControlShapeCase({1}, {1}, {2}), KERNEL_STATUS_PARAM_INVALID);
+    EXPECT_EQ(RunControlShapeCase({1, 1}, {}, {}), KERNEL_STATUS_PARAM_INVALID);
+    EXPECT_EQ(RunControlShapeCase({}, {1, 1}, {}), KERNEL_STATUS_PARAM_INVALID);
+    EXPECT_EQ(RunControlShapeCase({}, {}, {1, 1}), KERNEL_STATUS_PARAM_INVALID);
 }
 
 TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, TestNonMaxSuppressionV3noattr)
@@ -361,7 +361,7 @@ TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, TestNonMaxSuppressionV3_IouInvalid)
     vector<float> scores = {(float)0.2390374, (float)0.92039955, (float)0.05051243, (float)0.49574447,
                             (float)0.8355223};
     int32_t max_output_size = 5;
-    float iou_threshold(1.5);
+    float iou_threshold = std::nextafter(1.0F, 2.0F);
     float score_threshold(0);
     vector<void*> datas = {(void*)boxes,          (void*)scores.data(),    (void*)&max_output_size,
                            (void*)&iou_threshold, (void*)&score_threshold, (void*)result_summary};
@@ -489,12 +489,11 @@ TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, TestNonMaxSuppressionV3_SameScores)
 }
 
 namespace {
-vector<int32_t> RunScoreOrderingCase(vector<float> scores)
+vector<int32_t> RunScoreOrderingCase(vector<float> scores, float iou_threshold = 0.5F)
 {
     vector<float> boxes = {0.0F,  0.0F,  1.0F,  1.0F,  10.0F, 10.0F, 11.0F, 11.0F,
                            20.0F, 20.0F, 21.0F, 21.0F, 30.0F, 30.0F, 31.0F, 31.0F};
     int32_t max_output_size = 2;
-    float iou_threshold = 0.5F;
     float score_threshold = 0.49F;
     vector<DataType> data_types = {DT_FLOAT, DT_FLOAT, DT_INT32, DT_FLOAT, DT_FLOAT, DT_UINT64};
     vector<vector<int64_t>> shapes = {{4, 4}, {4}, {}, {}, {}, {-1}};
@@ -527,6 +526,14 @@ vector<int32_t> RunScoreOrderingCase(vector<float> scores)
     return selected;
 }
 } // namespace
+
+TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, AcceptsIouThresholdEndpoints)
+{
+    const std::vector<float> scores = {1.0F, 0.75F, 0.0F, 0.0F};
+    const std::vector<int32_t> expected = {0, 1};
+    EXPECT_EQ(RunScoreOrderingCase(scores, 0.0F), expected);
+    EXPECT_EQ(RunScoreOrderingCase(scores, 1.0F), expected);
+}
 
 TEST_F(TEST_NON_MAX_SUPPRESSION_V3_UT, TestNonMaxSuppressionV3StrictScoreOrdering)
 {

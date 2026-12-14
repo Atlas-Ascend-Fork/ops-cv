@@ -85,6 +85,37 @@ void RunParameterShapeValidationCase(const vector<int64_t>& scale_shape, const v
     CREATE_NODEDEF(shapes, data_types, datas, "box", true);
     RUN_KERNEL(node_def, HOST, KERNEL_STATUS_PARAM_INVALID);
 }
+
+void CheckSinglePixelTransform(const NodeDefBuilder::InputOutputNode& size,
+                               const NodeDefBuilder::InputOutputNode& scale,
+                               const NodeDefBuilder::InputOutputNode& translation, uint32_t expected_status)
+{
+    float image = 1.0F;
+    float output = 0.0F;
+    auto node_def = CpuKernelUtils::CreateNodeDef();
+    NodeDefBuilder(node_def.get(), "ScaleAndTranslate", "ScaleAndTranslate")
+        .Input({"images", DT_FLOAT, {1, 1, 1, 1}, &image})
+        .Input(size)
+        .Input(scale)
+        .Input(translation)
+        .Output({"y", DT_FLOAT, {1, 1, 1, 1}, &output})
+        .Attr("kernel_type", std::string("box"))
+        .Attr("antialias", true);
+    RUN_KERNEL(node_def, HOST, expected_status);
+    if (expected_status == KERNEL_STATUS_OK) {
+        EXPECT_FLOAT_EQ(output, image);
+    }
+}
+
+void CheckScaleValues(float row_scale, float col_scale, uint32_t expected_status)
+{
+    int32_t size[] = {1, 1};
+    float scale[] = {row_scale, col_scale};
+    // Map the center of the output pixel to the image origin on both axes, including for tiny scales.
+    float translation[] = {0.5F, 0.5F};
+    CheckSinglePixelTransform({"size", DT_INT32, {2}, size}, {"scale", DT_FLOAT, {2}, scale},
+                              {"translation", DT_FLOAT, {2}, translation}, expected_status);
+}
 } // namespace
 
 namespace {
@@ -328,6 +359,43 @@ TEST_F(TEST_SCALEANDTRANSLATE_UT, TRANSLATION_RANK_FAIL) { RunParameterShapeVali
 TEST_F(TEST_SCALEANDTRANSLATE_UT, TRANSLATION_ELEMENT_COUNT_FAIL) { RunParameterShapeValidationCase({2}, {1}); }
 
 TEST_F(TEST_SCALEANDTRANSLATE_UT, EMPTY_TRANSLATION_FAIL) { RunParameterShapeValidationCase({2}, {0}); }
+
+TEST_F(TEST_SCALEANDTRANSLATE_UT, RejectsWrongControlInputDtypes)
+{
+    int32_t size_data[] = {1, 1};
+    float scale_data[] = {1.0F, 1.0F};
+    float translation_data[] = {0.0F, 0.0F};
+    const NodeDefBuilder::InputOutputNode size = {"size", DT_INT32, {2}, size_data};
+    const NodeDefBuilder::InputOutputNode scale = {"scale", DT_FLOAT, {2}, scale_data};
+    const NodeDefBuilder::InputOutputNode translation = {"translation", DT_FLOAT, {2}, translation_data};
+    uint32_t unsigned_size[] = {1, 1};
+    constexpr uint32_t unit_scale_bits = 0x3f800000U;
+    uint32_t unsigned_scale[] = {unit_scale_bits, unit_scale_bits};
+    int32_t integer_translation[] = {0, 0};
+
+    CheckSinglePixelTransform({"size", DT_UINT32, {2}, unsigned_size}, scale, translation, KERNEL_STATUS_PARAM_INVALID);
+    CheckSinglePixelTransform(size, {"scale", DT_UINT32, {2}, unsigned_scale}, translation,
+                              KERNEL_STATUS_PARAM_INVALID);
+    CheckSinglePixelTransform(size, scale, {"translation", DT_INT32, {2}, integer_translation},
+                              KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_SCALEANDTRANSLATE_UT, RejectsNonpositiveScaleOnEitherAxis)
+{
+    CheckScaleValues(0.0F, 1.0F, KERNEL_STATUS_PARAM_INVALID);
+    CheckScaleValues(1.0F, -1.0F, KERNEL_STATUS_PARAM_INVALID);
+}
+
+TEST_F(TEST_SCALEANDTRANSLATE_UT, ChecksReciprocalBoundaryOnEitherAxis)
+{
+    const float overflow_scale = std::ldexp(1.0F, -std::numeric_limits<float>::max_exponent);
+    const float finite_scale = std::nextafter(overflow_scale, 1.0F);
+    ASSERT_TRUE(std::isinf(1.0F / overflow_scale));
+    ASSERT_TRUE(std::isfinite(1.0F / finite_scale));
+    CheckScaleValues(overflow_scale, finite_scale, KERNEL_STATUS_PARAM_INVALID);
+    CheckScaleValues(finite_scale, overflow_scale, KERNEL_STATUS_PARAM_INVALID);
+    CheckScaleValues(finite_scale, finite_scale, KERNEL_STATUS_OK);
+}
 
 TEST_F(TEST_SCALEANDTRANSLATE_UT, DATA_TYPE_FLOAT_BOX_SUCC)
 {
