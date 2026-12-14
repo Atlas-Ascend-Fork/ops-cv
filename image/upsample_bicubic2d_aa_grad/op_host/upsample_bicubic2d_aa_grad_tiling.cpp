@@ -280,13 +280,11 @@ ge::graphStatus UpsampleBicubic2dAAGradTiling::RunBigKernelTiling()
     }
     ge::DataType srcDtype = ge::DT_UNDEFINED;
     srcDtype = tempTensor->GetDataType();
-
+    // tiling 对象每次调用新建（tiling4UpsampleBicubicAAGradTiling 内构造），dataType 恒从
+    // DT_UNDEFINED 起步，同对象不存在二次调用，历史 else-if 缓存一致性分支不可达，已移除。
     if (dataType == ge::DT_UNDEFINED) {
         dataType = srcDtype;
         dataTypeSize = GetDataTypeSize();
-    } else if (srcDtype != dataType) {
-        ReportBicubicGradTilingError(tilingContext->GetNodeName(), "input dtype differs from the cached tiling dtype");
-        return ge::GRAPH_FAILED;
     }
 
     auto src_shape = tilingContext->GetInputShape(0);
@@ -295,7 +293,9 @@ ge::graphStatus UpsampleBicubic2dAAGradTiling::RunBigKernelTiling()
                 return ge::GRAPH_FAILED);
     auto dst_shape = tilingContext->GetOutputShape(0);
     OP_CHECK_IF(dst_shape == nullptr,
-                ReportBicubicGradTilingError(tilingContext->GetNodeName(), "output shape container is missing"),
+                ReportBicubicGradTilingError(tilingContext->GetNodeName(),
+                                             "output shape is null in the tiling context; check the TilingContext "
+                                             "construction"),
                 return ge::GRAPH_FAILED);
     const auto& srcStorageShape = src_shape->GetStorageShape();
     const auto& dstStorageShape = dst_shape->GetStorageShape();

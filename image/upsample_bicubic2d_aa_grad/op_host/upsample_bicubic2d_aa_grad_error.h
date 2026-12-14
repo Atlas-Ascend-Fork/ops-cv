@@ -11,24 +11,25 @@
 #define UPSAMPLE_BICUBIC2D_AA_GRAD_ERROR_H
 
 #include <string>
-#include <vector>
 #include "log/log.h"
+#include "op_api/error_report_util.h"
 
 namespace optiling {
+// 参数缺失/非法（用户可闭环）统一走 EZ0037，日志携带参数约束指引
 inline void ReportBicubicGradMissingArgument(const char* opName, const char* paramName, const char* reason)
 {
-    const std::vector<const char*> keys = {"param_name", "op_name", "reason"};
-    const std::vector<const char*> values = {paramName, opName, reason};
-    OP_LOGE_WITHOUT_REPORT(opName, "Missing parameter %s: %s", paramName, reason);
-    REPORT_PREDEFINED_ERR_MSG("EZ0037", keys, values);
+    error_report::ReportInvalidArgument(opName, paramName, reason);
 }
 
+// tiling 阶段内部状态类失败（框架对象为空/平台信息异常/tiling 资源检查）走 OP_LOGE 自带的
+// EZ9999 内部错误码上报，不占用用户错误码段（EZ1008 注册项缺 Possible Cause/Symptom，
+// 用户无法闭环）；与 roi_align_rotated 及 ops-nn PR!19279 同类整改口径一致。
 inline void ReportBicubicGradTilingError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    OP_LOGE_WITHOUT_REPORT(opName, "Tiling failed: %s", reason.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE(opName,
+            "%s. Please check that the CANN package, driver and operator binary match the device; if the issue "
+            "persists, collect the operator logs and contact technical support.",
+            reason.c_str());
 }
 } // namespace optiling
 #endif
