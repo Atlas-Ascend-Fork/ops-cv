@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id14 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id14 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -289,8 +292,8 @@ aclnnStatus aclnnGridSampler2D(
 
     入参`interpolationMode`，仅当input数据类型为FLOAT32、FLOAT16或者BFLOAT16时，支持2：bicubic（双三次插值）。
   <!-- end id8 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
     入参`interpolationMode`为2：bicubic（双三次插值）时，`input`支持FLOAT32、FLOAT16或BFLOAT16数据类型；DOUBLE等其它数据类型不支持bicubic。
   <!-- end id11 -->

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product | Supported |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | √ |
@@ -37,4 +38,4 @@ English | [简体中文](./README.md)
 
 | Invocation Method | Sample Code | Description |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| Graph mode | - | Calls the NMSWithMask operator by constructing a graph in the [operator IR](op_graph/nms_with_mask_proto.h) mode. |
+| Graph mode | [test_geir_nms_with_mask](examples/test_geir_nms_with_mask.cpp) | Calls the NMSWithMask operator by constructing a graph in the [operator IR](op_graph/nms_with_mask_proto.h) mode. |

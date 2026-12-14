@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product | Supported |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -344,4 +345,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API | [test_aclnn_grid_sampler2_d](examples/test_aclnn_grid_sampler2_d.cpp) | Calls the GridSample operator through the [aclnnGridSampler2D](docs/aclnnGridSampler2D_en.md) API. |
 | aclnn API | [test_aclnn_grid_sampler3_d](examples/test_aclnn_grid_sampler3_d.cpp) | Calls the GridSample operator through the [aclnnGridSampler3D](docs/aclnnGridSampler3D_en.md) API. |
-| Graph mode | - | Calls the GridSample operator by constructing a graph in the [operator IR](op_graph/grid_sample_proto.h) mode. |
+| Graph mode | [test_geir_grid_sample](examples/test_geir_grid_sample.cpp) | Calls the GridSample operator by constructing a graph in the [operator IR](op_graph/grid_sample_proto.h) mode. |

@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -342,4 +343,4 @@
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口  | [test_aclnn_grid_sampler2_d](examples/test_aclnn_grid_sampler2_d.cpp) | 通过[aclnnGridSampler2D](docs/aclnnGridSampler2D.md)接口方式调用GridSample算子。 |
 | aclnn接口  | [test_aclnn_grid_sampler3_d](examples/test_aclnn_grid_sampler3_d.cpp) | 通过[aclnnGridSampler3D](docs/aclnnGridSampler3D.md)接口方式调用GridSample算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/grid_sample_proto.h)构图方式调用GridSample算子。         |
+| 图模式 | [test_geir_grid_sample](examples/test_geir_grid_sample.cpp) | 通过[算子IR](op_graph/grid_sample_proto.h)构图方式调用GridSample算子。 |

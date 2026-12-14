@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id14 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id14 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -291,8 +294,8 @@ aclnnStatus aclnnGridSampler2D(
 
     For input parameter `interpolationMode`, the 2: bicubic mode is supported only when the input data type is FLOAT32, FLOAT16, or BFLOAT16.
   <!-- end id8 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
     When the input parameter `interpolationMode` is 2: bicubic, `input` supports FLOAT32, FLOAT16, or BFLOAT16 data types. Other data types such as Double do not support bicubic.
   <!-- end id11 -->
