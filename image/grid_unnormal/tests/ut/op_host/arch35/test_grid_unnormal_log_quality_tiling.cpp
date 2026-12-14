@@ -88,6 +88,7 @@ __attribute__((weak)) int32_t ReportInnerErrMsg(const char* file_name, const cha
 }
 } // namespace error_message
 
+namespace {
 namespace errmsg_test {
 class CaptureGuard {
 public:
@@ -188,6 +189,7 @@ inline void ExpectErrorArg(const std::string& expectedCode, const std::string& k
     FAIL() << "no " << expectedCode << " error whose " << key << " " << what;
 }
 } // namespace errmsg_test
+} // namespace
 
 namespace {} // namespace
 

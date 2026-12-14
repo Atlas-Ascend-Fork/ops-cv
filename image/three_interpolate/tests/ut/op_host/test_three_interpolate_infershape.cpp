@@ -29,7 +29,12 @@ protected:
         std::cout << "ThreeInterpolateInfershape SetUp" << std::endl;
     }
 
-    static void TearDownTestCase() { std::cout << "ThreeInterpolateInfershape TearDown" << std::endl; }
+    static void TearDownTestCase()
+    {
+        fe::OptionalInfo optionalInfo;
+        fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+        std::cout << "ThreeInterpolateInfershape TearDown" << std::endl;
+    }
 };
 
 TEST_F(ThreeInterpolateInfershape, three_interpolate_infershape_test1)
@@ -319,7 +324,12 @@ protected:
         std::cout << "ThreeInterpolateInfershape910B SetUp" << std::endl;
     }
 
-    static void TearDownTestCase() { std::cout << "ThreeInterpolateInfershape910B TearDown" << std::endl; }
+    static void TearDownTestCase()
+    {
+        fe::OptionalInfo optionalInfo;
+        fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+        std::cout << "ThreeInterpolateInfershape910B TearDown" << std::endl;
+    }
 };
 
 TEST_F(ThreeInterpolateInfershape910B, three_interpolate_910b_infershape_test1)

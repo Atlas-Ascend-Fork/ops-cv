@@ -69,7 +69,13 @@ protected:
         std::cout << "RoiAlignRotatedInfershape SetUp" << std::endl;
     }
 
-    static void TearDownTestCase() { std::cout << "RoiAlignRotatedInfershape TearDown" << std::endl; }
+    static void TearDownTestCase()
+    {
+        fe::PlatformInfoManager::Instance().InitializePlatformInfo();
+        fe::OptionalInfo optionalInfo;
+        fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+        std::cout << "RoiAlignRotatedInfershape TearDown" << std::endl;
+    }
 };
 
 // ============================== 正常推导 ==============================

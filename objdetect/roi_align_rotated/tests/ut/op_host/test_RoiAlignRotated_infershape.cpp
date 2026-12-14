@@ -34,7 +34,12 @@ protected:
         std::cout << "RoiAlignRotated Proto Test SetUp" << std::endl;
     }
 
-    static void TearDownTestCase() { std::cout << "RoiAlignRotated Proto Test TearDown" << std::endl; }
+    static void TearDownTestCase()
+    {
+        fe::OptionalInfo optionalInfo;
+        fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+        std::cout << "RoiAlignRotated Proto Test TearDown" << std::endl;
+    }
 };
 
 TEST_F(RoiAlignRotated, RoiAlignRotated_infershape_case_0)
