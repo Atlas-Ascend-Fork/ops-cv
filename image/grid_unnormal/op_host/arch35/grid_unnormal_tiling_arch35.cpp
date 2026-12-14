@@ -14,6 +14,7 @@
  */
 #include "register/op_def_registry.h"
 #include "op_common/log/log.h"
+#include "op_common/op_host/util/shape_util.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "../../op_kernel/arch35/grid_unnormal_tiling_data.h"
 
@@ -83,21 +84,29 @@ static ge::graphStatus CheckGridShape(gert::TilingContext* context, const gert::
 {
     OP_CHECK_IF(
         gridShape.GetDimNum() != kGridRank,
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "grid", "rank is not 4", "grid rank must be 4"),
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "grid",
+            ("rank is " + std::to_string(gridShape.GetDimNum()) + ", expected 4").c_str(), "grid rank must be 4"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(gridShape.GetDim(kLastDimIdx) != kCoordDim,
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "grid", "last dim is not 2",
-                                                       "grid last dim must be 2"),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "grid",
+                    ("last dim is " + std::to_string(gridShape.GetDim(kLastDimIdx)) + ", expected 2").c_str(),
+                    "grid last dim must be 2"),
                 return ge::GRAPH_FAILED);
     for (size_t i = 0; i < gridShape.GetDimNum(); ++i) {
         OP_CHECK_IF(gridShape.GetDim(i) < 0,
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "grid", "dimension is negative",
-                                                           "grid dimensions must be concrete and non-negative"),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), "grid",
+                        ("dim " + std::to_string(i) + " is " + std::to_string(gridShape.GetDim(i))).c_str(),
+                        "grid dimensions must be concrete and non-negative"),
                     return ge::GRAPH_FAILED);
     }
     OP_CHECK_IF(!IsSameShape(gridShape, assistShape),
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "grid and assist", "not equal",
-                                                       "storage shapes must be equal"),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "grid and assist",
+                    (Ops::Base::ToString(gridShape) + " vs " + Ops::Base::ToString(assistShape)).c_str(),
+                    "storage shapes must be equal"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -124,7 +133,7 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, GridUnnorma
                                        std::to_string(info.coreNum).c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(info.ubSize == 0,
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "UB size must be > 0, ubSize=%s",
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "UB size must be > 0, ubSize=%s bytes",
                                        std::to_string(info.ubSize).c_str()),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
@@ -176,8 +185,11 @@ static ge::graphStatus CalcUbFactor(gert::TilingContext* context, uint64_t ubSiz
     const int64_t usable = static_cast<int64_t>(ubSize) - kUbReserve;
     OP_CHECK_IF(
         usable < kRegElemAlign * bytesPerElem,
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "UB is too small for one aligned tile, ubSize=%s, usable=%s",
-                               std::to_string(ubSize).c_str(), std::to_string(usable).c_str()),
+        OP_LOGE_WITHOUT_REPORT(
+            context->GetNodeName(),
+            "UB is too small for one aligned tile, ubSize=%s bytes, usable=%s bytes, at least %ld bytes are required",
+            std::to_string(ubSize).c_str(), std::to_string(usable).c_str(),
+            static_cast<int64_t>(kRegElemAlign * bytesPerElem)),
         return ge::GRAPH_FAILED);
     ubFactor = (usable / bytesPerElem / kRegElemAlign) * kRegElemAlign;
     return ge::GRAPH_SUCCESS;

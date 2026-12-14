@@ -19,6 +19,9 @@
 #include <iostream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "base/context_builder/op_tiling_parse_context_builder.h"
+#include "base/registry/op_impl_space_registry_v2.h"
+#include "platform/platform_infos_def.h"
 #include "../../../../op_host/arch35/roi_align_rotated_tiling_arch35.h"
 #include "../../../../op_kernel/arch35/roi_align_rotated_tiling_data.h"
 #include "tiling_case_executor.h"
@@ -553,4 +556,51 @@ TEST_F(RoiAlignRotatedArch35TilingTest, errmsg_ub_size_below_dcache_reports_ez99
     errmsg_test::ClearErrorMessages();
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
     errmsg_test::ExpectInternalFailure("ubSize is not large enough");
+}
+
+namespace {
+static ge::graphStatus CallRoiAlignRotatedTilingParse(const void* compileInfo)
+{
+    fe::PlatFormInfos platform;
+    platform.Init();
+    std::map<std::string, std::string> socInfo = {
+        {"ai_core_cnt", "64"}, {"vector_core_cnt", "64"}, {"core_type_list", "AICore"}};
+    // UB size 0 makes TilingParse report invalid platform info.
+    std::map<std::string, std::string> aiCoreSpec = {{"ub_size", "0"}};
+    std::map<std::string, std::string> version = {{"NpuArch", "3510"}, {"Short_SoC_version", "Ascend950"}};
+    platform.SetPlatformRes("SoCInfo", socInfo);
+    platform.SetPlatformRes("AICoreSpec", aiCoreSpec);
+    platform.SetCoreNumByCoreType("AICore");
+    platform.SetPlatformRes("version", version);
+
+    auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+    if (registry == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    auto impl = registry->GetOpImpl("RoiAlignRotated");
+    if (impl == nullptr || impl->tiling_parse == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    auto parse = reinterpret_cast<ge::graphStatus (*)(gert::TilingParseContext*)>(impl->tiling_parse);
+    gert::OpTilingParseContextBuilder builder;
+    builder.OpType(ge::AscendString("RoiAlignRotated"))
+        .OpName(ge::AscendString("RoiAlignRotated"))
+        .IONum(2, 1)
+        .CompiledJson("{}")
+        .PlatformInfo(&platform);
+    if (compileInfo != nullptr) {
+        builder.CompiledInfo(compileInfo);
+    }
+    auto holder = builder.Build();
+    return parse(holder.GetContext());
+}
+} // namespace
+
+// TilingParse 平台 UB 为 0 → invalid platform info 分支（EZ9999）
+TEST_F(RoiAlignRotatedArch35TilingTest, errmsg_tiling_parse_zero_ub_reports_ez9999)
+{
+    optiling::RoiAlignRotatedArch35CompileInfo compileInfo = {};
+    errmsg_test::ClearErrorMessages();
+    EXPECT_EQ(CallRoiAlignRotatedTilingParse(&compileInfo), ge::GRAPH_FAILED);
+    errmsg_test::ExpectInternalFailure("invalid platform info");
 }

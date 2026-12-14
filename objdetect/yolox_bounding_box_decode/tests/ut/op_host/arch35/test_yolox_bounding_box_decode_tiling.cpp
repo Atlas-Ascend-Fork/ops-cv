@@ -227,3 +227,43 @@ TEST_F(YoloxBoundingBoxDecodeTiling, yolox_bounding_box_decode_rejects_box_count
                                               &compileInfo, "Ascend950", CORE_NUM, UB_SIZE, MAX_TILING_DATA_SIZE);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
+
+// Negative runtime dimension (N=-1) → ValidateShape rejects non-negative check
+TEST_F(YoloxBoundingBoxDecodeTiling, yolox_bounding_box_decode_rejects_negative_dimension)
+{
+    struct YoloxBoundingBoxDecodeCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("YoloxBoundingBoxDecode",
+                                              {
+                                                  {{{-1, 4}, {-1, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, -1, 4}, {2, -1, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, -1, 4}, {2, -1, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  /* attrs */
+                                              },
+                                              &compileInfo, "Ascend950", CORE_NUM, UB_SIZE, MAX_TILING_DATA_SIZE);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// UB not greater than DCACHE_SIZE (32KB) → tiling reports insufficient UB
+TEST_F(YoloxBoundingBoxDecodeTiling, yolox_bounding_box_decode_rejects_insufficient_ub)
+{
+    struct YoloxBoundingBoxDecodeCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("YoloxBoundingBoxDecode",
+                                              {
+                                                  {{{4, 4}, {4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{32, 4, 4}, {32, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{32, 4, 4}, {32, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  /* attrs */
+                                              },
+                                              &compileInfo, "Ascend950", CORE_NUM, 32 * 1024, MAX_TILING_DATA_SIZE);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}

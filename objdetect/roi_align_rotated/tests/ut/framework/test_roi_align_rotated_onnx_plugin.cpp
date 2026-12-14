@@ -130,3 +130,47 @@ TEST(OnnxRoiAlignRotatedPluginTest, ReturnFailedWhenAttributeJsonInvalid)
     ge::Operator op_dest = CreateOperator("roi_align_rotated");
     EXPECT_EQ(domi::ParseParamsRoiAlignRotated(op_src, op_dest), domi::FAILED);
 }
+
+TEST(OnnxRoiAlignRotatedPluginTest, ReturnFailedWhenIoCountMismatch)
+{
+    // Valid required attrs, but the ONNX node exposes 3 inputs instead of 2.
+    ge::Operator op_src = CreateSourceOperatorWithIo(
+        R"({"attribute":[{"name":"output_height","type":2,"i":7},{"name":"output_width","type":2,"i":7},)"
+        R"({"name":"spatial_scale","type":1,"f":"0.25"}]})",
+        3, 1);
+    ge::Operator op_dest = CreateOperator("roi_align_rotated");
+    EXPECT_EQ(domi::ParseParamsRoiAlignRotated(op_src, op_dest), domi::FAILED);
+}
+
+TEST(OnnxRoiAlignRotatedPluginTest, ParseOpToGraphReturnsFailedWhenAttrsMissing)
+{
+    ge::Operator op = CreateOperator("src");
+    op.SetAttr("name", std::string("src"));
+    op.SetAttr("pooled_h", 2); // pooled_w/spatial_scale/... intentionally missing
+    ge::Graph graph("roi_align_rotated_graph");
+    EXPECT_EQ(domi::ParseOpToGraphRoiAlignRotated(op, graph), domi::FAILED);
+}
+
+TEST(OnnxRoiAlignRotatedPluginTest, ParseOpToGraphFallsBackToLegacyWhenPlatformInfoUnavailable)
+{
+    // Force GetPlatformInfoWithOutSocVersion to fail so IsRegbasePlatform returns false.
+    (void)fe::PlatformInfoManager::Instance().Finalize();
+    ge::Operator op = CreateOperator("src");
+    op.SetAttr("name", std::string("src"));
+    op.SetAttr("pooled_h", 2);
+    op.SetAttr("pooled_w", 2);
+    op.SetAttr("spatial_scale", 1.0f);
+    op.SetAttr("sampling_ratio", 0);
+    op.SetAttr("aligned", true);
+    op.SetAttr("clockwise", false);
+    ge::Graph graph("roi_align_rotated_graph");
+    EXPECT_EQ(domi::ParseOpToGraphRoiAlignRotated(op, graph), domi::SUCCESS);
+
+    // Restore platform info so subsequent UTs keep their expected initialization.
+    ASSERT_EQ(fe::PlatformInfoManager::Instance().InitializePlatformInfo(), 0U);
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    fe::PlatformInfoManager::Instance().GetPlatformInfo("Ascend950DT_950x", platformInfo, optionalInfo);
+    optionalInfo.soc_version = "Ascend950DT_950x";
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+}

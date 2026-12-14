@@ -352,3 +352,51 @@ TEST_F(Yuv4442yuv422Tiling, errmsg_h_dim_negative_ez0009)
                                              {"incorrect_shape", "-1, 4"},
                                              {"reason", "the H/W dims of x must be non-negative in tiling"}});
 }
+
+// 平台 AIV 核数为 0 → GetPlatformInfo 失败
+TEST_F(Yuv4442yuv422Tiling, yuv4442_yuv422_rejects_zero_core_num)
+{
+    struct Yuv4442yuv422CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("YUV4442YUV422",
+                                              {
+                                                  {{{2, 4, 4}, {2, 4, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 4, 2}, {2, 4, 2}}, ge::DT_UINT8, ge::FORMAT_ND},
+                                              },
+                                              {}, &compileInfo, "Ascend950", 0, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// 平台 UB 大小为 0 → GetPlatformInfo 失败
+TEST_F(Yuv4442yuv422Tiling, yuv4442_yuv422_rejects_zero_ub)
+{
+    struct Yuv4442yuv422CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("YUV4442YUV422",
+                                              {
+                                                  {{{2, 4, 4}, {2, 4, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 4, 2}, {2, 4, 2}}, ge::DT_UINT8, ge::FORMAT_ND},
+                                              },
+                                              {}, &compileInfo, "Ascend950", 64, 0, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// UB 未超过 DCache 预留（DCACHE_SIZE=128KB）→ SetLocalMemory 失败
+TEST_F(Yuv4442yuv422Tiling, yuv4442_yuv422_rejects_ub_not_above_dcache)
+{
+    struct Yuv4442yuv422CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("YUV4442YUV422",
+                                              {
+                                                  {{{2, 4, 4}, {2, 4, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 4, 2}, {2, 4, 2}}, ge::DT_UINT8, ge::FORMAT_ND},
+                                              },
+                                              {}, &compileInfo, "Ascend950", 64, 128 * 1024, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}

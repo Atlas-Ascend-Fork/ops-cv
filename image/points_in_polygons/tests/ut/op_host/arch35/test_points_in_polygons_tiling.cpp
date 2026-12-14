@@ -479,3 +479,21 @@ TEST_F(PointsInPolygonsTiling, errmsg_format_not_nd_ez0018)
                                              {"incorrect_formats", "NCHW, ND, ND"},
                                              {"reason", "all formats must be ND"}});
 }
+
+// 平台 UB 为 0：非空输入下 requiredUb 必然大于 ubSize → tiling 失败
+TEST_F(PointsInPolygonsTiling, reject_zero_ub)
+{
+    struct CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("PointsInPolygons",
+                                              {
+                                                  {{{4, 2}, {4, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{8, 2}, {8, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{4, 2}, {4, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {}, &compileInfo, "Ascend950", 48, 0, 4096);
+    TilingInfo tilingInfo;
+    EXPECT_FALSE(ExecuteTiling(tilingContextPara, tilingInfo));
+}

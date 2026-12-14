@@ -365,7 +365,9 @@ ge::graphStatus Tiling4RoiAlignRotatedRegbase(gert::TilingContext* context)
     // 6. SetBlockDim / SetLocalMemorySize（DCache 32KB 预留，无静态 UB）
     context->SetBlockDim(static_cast<uint32_t>(st.needCoreNum));
     if (st.ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE) {
-        ReportTilingFailure(context, "ubSize is not large enough for DCACHE_SIZE");
+        ReportTilingFailure(context, "ubSize is not large enough for DCACHE_SIZE, ubSize is " +
+                                         std::to_string(st.ubSize) + " bytes, which should be greater than " +
+                                         std::to_string(DCACHE_SIZE + STATIC_UB_ESTIMATE) + " bytes");
         return ge::GRAPH_FAILED;
     }
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(st.ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
@@ -393,7 +395,8 @@ static ge::graphStatus TilingParseForRoiAlignRotatedArch35(gert::TilingParseCont
     compileInfo->libApiWorkSpaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     if (compileInfo->coreNum == 0 || compileInfo->ubSize == 0 || compileInfo->libApiWorkSpaceSize == 0) {
         ReportTilingFailure(context, "invalid platform info: coreNum=" + std::to_string(compileInfo->coreNum) +
-                                         ", ubSize=" + std::to_string(compileInfo->ubSize));
+                                         ", ubSize=" + std::to_string(compileInfo->ubSize) +
+                                         ", libApiWorkSpaceSize=" + std::to_string(compileInfo->libApiWorkSpaceSize));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
