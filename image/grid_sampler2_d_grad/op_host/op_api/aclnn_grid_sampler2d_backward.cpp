@@ -79,7 +79,10 @@ static const std::initializer_list<op::DataType> DTYPE_SUPPORT_LIST_910B = {
 static const std::initializer_list<op::DataType> DTYPE_SUPPORT_LIST = {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16,
                                                                        op::DataType::DT_DOUBLE};
 
-static inline bool Is960SocVersion(const NpuArch curArch) { return curArch == Ops::Base::DAV_9201; }
+static inline bool Is960SocVersion(const NpuArch curArch)
+{
+    return curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202;
+}
 
 static inline bool CheckSocVersionGe910B(void)
 {
