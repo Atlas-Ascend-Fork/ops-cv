@@ -189,7 +189,17 @@ if(UT_TEST_ALL OR OP_KERNEL_AICPU_UT)
     if(NOT TARGET ${AICPU_OP_KERNEL_MODULE_NAME}_cases_obj)
         add_library(${AICPU_OP_KERNEL_MODULE_NAME}_cases_obj OBJECT ${UT_PATH}/empty.cpp)
     endif()
-    target_link_libraries(${AICPU_OP_KERNEL_MODULE_NAME}_cases_obj PRIVATE gcov -ldl Eigen3::Eigen)
+    # intf 接口携带 _GLIBCXX_USE_CXX11_ABI=0(与 GTest::gtest 静态库 ABI 一致)；
+    # 无算子命中 aicpu UT 时 AddAicpuOpTestCase 不会补链该接口，utils 以默认
+    # cxx11 ABI 编译导致 exe 链接 undefined reference
+    target_link_libraries(${AICPU_OP_KERNEL_MODULE_NAME}_cases_obj PRIVATE
+        $<BUILD_INTERFACE:intf_llt_pub_asan_cxx17> gcov -ldl Eigen3::Eigen)
+    target_include_directories(${AICPU_OP_KERNEL_MODULE_NAME}_cases_obj PRIVATE
+        ${GTEST_INCLUDE}
+        ${PROJECT_SOURCE_DIR}/common/inc/op_api
+        ${ASCEND_DIR}/pkg_inc/base
+        ${AICPU_INC_DIRS}
+    )
     target_sources(${AICPU_OP_KERNEL_MODULE_NAME}_cases_obj PRIVATE ${OP_KERNEL_AICPU_UT_UTILS_SRC})
 
     ## add opkernel ut cases shared lib: libcv_aicpu_op_kernel_ut_cases.so

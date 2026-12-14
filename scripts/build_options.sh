@@ -966,6 +966,12 @@ parse_changed_files() {
 
   if [[ "$related_ut" =~ "ALL_UT" ]]; then
     echo "ALL UT is triggered!"
+    # common/src 等公共文件变更可能涉及 AICPU 侧源码(如 allocator_utils.cpp)，
+    # kernel UT 入口需联动产出 AICPU 覆盖率，否则 UT_report 增量覆盖率门禁拦截
+    if [[ "$OP_KERNEL" == "TRUE" || "$OP_KERNEL_AICPU" == "TRUE" ]]; then
+      OP_KERNEL_AICPU_UT=TRUE
+      ENABLE_CUSTOM=TRUE
+    fi
     return
   fi
   if [[ ("$related_ut" =~ "OP_HOST_UT" || "$related_ut" =~ "OP_GRAPH_UT") && "$OP_HOST" == "TRUE" ]]; then
@@ -986,7 +992,7 @@ parse_changed_files() {
     OP_KERNEL_UT=TRUE
     ENABLE_CUSTOM=TRUE
   fi
-  if [[ "$related_ut" =~ "OP_KERNEL_AICPU_UT" && "$OP_KERNEL_AICPU" == "TRUE" ]]; then
+  if [[ "$related_ut" =~ "OP_KERNEL_AICPU_UT" && ("$OP_KERNEL" == "TRUE" || "$OP_KERNEL_AICPU" == "TRUE") ]]; then
     echo "OP_KERNEL_AICPU_UT is triggered!"
     OP_KERNEL_AICPU_UT=TRUE
     ENABLE_CUSTOM=TRUE

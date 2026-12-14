@@ -9,6 +9,7 @@
  */
 
 #include "allocator_utils.h"
+#include <mutex>
 #include <unordered_set>
 #include "securec.h"
 
@@ -18,7 +19,10 @@
 
 namespace {
 std::unordered_set<uint64_t> g_allocated_ptr;
-}
+// 多流并发执行 DEPEND_COMPUTE 算子(注册)与 MemCopy(校验/释放)时，无锁访问进程级容器
+// 属未定义行为；DeleteOutputDataPtr 的 find->free->erase 非原子存在 double free 窗口
+std::mutex g_allocated_ptr_mutex;
+} // namespace
 
 namespace aicpu {
 uint32_t CpuKernelAllocatorUtils::ParamCheck(const std::vector<int64_t>& dims, const void* data_ptr,
@@ -78,7 +82,10 @@ uint32_t CpuKernelAllocatorUtils::UpdateOutputDataTensor(const std::vector<int64
     if (data_size == 0) {
         result_summary->raw_data_ptr = reinterpret_cast<uint64_t>(nullptr);
         result_summary->shape_data_ptr = reinterpret_cast<uint64_t>(output_shape_ptr);
-        (void)g_allocated_ptr.insert(result_summary->shape_data_ptr);
+        {
+            std::lock_guard<std::mutex> lock(g_allocated_ptr_mutex);
+            (void)g_allocated_ptr.insert(result_summary->shape_data_ptr);
+        }
         KERNEL_LOG_INFO("UpdateOutputDataTensor:: empty tensor END!!");
         return KERNEL_STATUS_OK;
     }
@@ -103,8 +110,11 @@ uint32_t CpuKernelAllocatorUtils::UpdateOutputDataTensor(const std::vector<int64
     KERNEL_LOG_INFO("raw_data_ptr [%p]", output_data_ptr);
     KERNEL_LOG_INFO("shape_data_ptr [%p]", output_shape_ptr);
 
-    (void)g_allocated_ptr.insert(result_summary->raw_data_ptr);
-    (void)g_allocated_ptr.insert(result_summary->shape_data_ptr);
+    {
+        std::lock_guard<std::mutex> lock(g_allocated_ptr_mutex);
+        (void)g_allocated_ptr.insert(result_summary->raw_data_ptr);
+        (void)g_allocated_ptr.insert(result_summary->shape_data_ptr);
+    }
     KERNEL_LOG_INFO("UpdateOutputDataTensor :: END!!");
 
     return KERNEL_STATUS_OK;
@@ -132,6 +142,7 @@ int64_t CpuKernelAllocatorUtils::GetInputDataSize(const std::vector<int64_t>& di
 
 uint32_t CpuKernelAllocatorUtils::CheckOutputDataPtr(const uint64_t data_ptr)
 {
+    std::lock_guard<std::mutex> lock(g_allocated_ptr_mutex);
     auto find_data_ptr = g_allocated_ptr.find(data_ptr);
     if ((find_data_ptr == g_allocated_ptr.end())) {
         KERNEL_LOG_ERROR("CheckOutputDataPtr invalid [%lu].", data_ptr);
@@ -144,6 +155,7 @@ uint32_t CpuKernelAllocatorUtils::CheckOutputDataPtr(const uint64_t data_ptr)
 uint32_t CpuKernelAllocatorUtils::DeleteOutputDataPtr(const uint64_t data_ptr)
 {
     KERNEL_LOG_INFO("DeleteOutputDataPtr [%lu]", data_ptr);
+    std::lock_guard<std::mutex> lock(g_allocated_ptr_mutex);
     auto find_data_ptr = g_allocated_ptr.find(data_ptr);
     if (find_data_ptr != g_allocated_ptr.end()) {
         free(reinterpret_cast<void*>(data_ptr));
