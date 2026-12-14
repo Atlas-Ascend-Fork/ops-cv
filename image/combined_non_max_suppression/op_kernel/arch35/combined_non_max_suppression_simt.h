@@ -303,13 +303,13 @@ __simt_vf__ LAUNCH_BOUND(THREAD_NUM) __aicore__
                            __ubuf__ int32_t* validDetections, __ubuf__ float* reduceScores,
                            __ubuf__ int32_t* reduceIndices, __ubuf__ int32_t* classCursors,
                            __ubuf__ int32_t* classCounts, __ubuf__ float* headScores, __ubuf__ int32_t* headIndices,
-                           int32_t batchIdx, int32_t numBoxes, int32_t boxClasses, int32_t numClasses,
+                           int64_t batchIdx, int32_t numBoxes, int32_t boxClasses, int32_t numClasses,
                            int32_t maxOutputPerClass, int32_t outputSize, int32_t clipBoxes)
 {
     const uint32_t tid = threadIdx.x;
 
-    const int32_t candidateBase = batchIdx * numClasses * maxOutputPerClass;
-    const int32_t taskBase = batchIdx * numClasses;
+    const int64_t candidateBase = static_cast<int64_t>(batchIdx) * numClasses * maxOutputPerClass;
+    const int64_t taskBase = static_cast<int64_t>(batchIdx) * numClasses;
     for (int32_t classIdx = static_cast<int32_t>(tid); classIdx < numClasses;
          classIdx += static_cast<int32_t>(blockDim.x)) {
         classCursors[classIdx] = 0;
@@ -521,7 +521,7 @@ private:
         selectedScoresGm.SetGlobalBuffer(selectedScores);
         selectedIndicesGm.SetGlobalBuffer(selectedIndices);
         selectedCountsGm.SetGlobalBuffer(selectedCounts);
-        const int32_t selectedBase = taskIdx * tiling_->maxOutputPerClass;
+        const int64_t selectedBase = static_cast<int64_t>(taskIdx) * tiling_->maxOutputPerClass;
         const DataCopyExtParams scoreCopyParams{1, static_cast<uint32_t>(tiling_->maxOutputPerClass * sizeof(float)), 0,
                                                 0, 0};
         const DataCopyExtParams indexCopyParams{1, static_cast<uint32_t>(tiling_->maxOutputPerClass * sizeof(int32_t)),
@@ -530,7 +530,7 @@ private:
         WaitVToMte3();
         DataCopyPad(selectedScoresGm[selectedBase], selectedScoresLocal, scoreCopyParams);
         DataCopyPad(selectedIndicesGm[selectedBase], selectedIndicesLocal, indexCopyParams);
-        DataCopyPad(selectedCountsGm[taskIdx], selectedCountLocal, countCopyParams);
+        DataCopyPad(selectedCountsGm[static_cast<int64_t>(taskIdx)], selectedCountLocal, countCopyParams);
         WaitMte3ToV();
     }
 
@@ -558,7 +558,7 @@ private:
         validDetectionsGm.SetGlobalBuffer(validDetections_);
 
         const uint32_t mergeThreadNum = GetSimtThreadNum(tiling_->numClasses);
-        for (int32_t batchIdx = coreIdx_; batchIdx < tiling_->batchSize; batchIdx += tiling_->usedCoreNum) {
+        for (int64_t batchIdx = coreIdx_; batchIdx < tiling_->batchSize; batchIdx += tiling_->usedCoreNum) {
             asc_vf_call<MergeBatchResults<T>>(
                 dim3(mergeThreadNum), boxes_, selectedScores, selectedIndices, selectedCounts,
                 reinterpret_cast<__ubuf__ T*>(outputBoxesLocal.GetPhyAddr()),

@@ -609,8 +609,9 @@ __simt_vf__ __aicore__ __launch_bounds__(kRotatedOverlapsSimtThreadNum) inline v
     __gm__ float* overlaps)
 {
     const IndexT pairsPerBatch = numBoxes * numQueries;
+    const IndexT pairStride = static_cast<IndexT>(blockDim.x * gridDim.x);
     for (IndexT pairIndex = static_cast<IndexT>(blockIdx.x * blockDim.x + threadIdx.x); pairIndex < totalPairs;
-         pairIndex += static_cast<IndexT>(blockDim.x * gridDim.x)) {
+         pairIndex = totalPairs - pairIndex <= pairStride ? totalPairs : pairIndex + pairStride) {
         const IndexT batch = pairIndex / pairsPerBatch;
         const IndexT indexInBatch = pairIndex - batch * pairsPerBatch;
         const IndexT boxIndex = indexInBatch / numQueries;
