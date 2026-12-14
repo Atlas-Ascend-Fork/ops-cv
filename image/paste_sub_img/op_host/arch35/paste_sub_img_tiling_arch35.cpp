@@ -201,11 +201,9 @@ static ge::graphStatus ReadCoordValue(gert::TilingContext* context, uint64_t inp
             out[i] = static_cast<int64_t>(data[i]);
         return ge::GRAPH_SUCCESS;
     }
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                              (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                        (std::string("failed to read ") + paramName +
-                                                         " tensor data at tiling stage; Tiling cannot continue")
-                                                            .c_str()}));
+    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+        Ops::Base::GetOpInfo(context), paramName,
+        "The coordinate tensor must supply " + std::to_string(count) + " INT32 values for tiling");
     return ge::GRAPH_FAILED;
 }
 
@@ -385,19 +383,22 @@ static ge::graphStatus PasteSubImgTilingFunc(gert::TilingContext* context)
 
     int64_t sCy2Pre = static_cast<int64_t>(static_cast<double>(cy2) * static_cast<double>(scale));
     int64_t sCx2Pre = static_cast<int64_t>(static_cast<double>(cx2) * static_cast<double>(scale));
-    OP_CHECK_IF(
-        sCy2Pre > patchH || sCx2Pre > patchW,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "core_area_coord",
-                                              (std::to_string(sCy2Pre) + ", " + std::to_string(sCx2Pre)).c_str(),
-                                              "coord*scale is out of patch_img bounds"),
-        return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        coord.dCy1 + coord.activeH > combineH || coord.dCx1 + coord.activeW > combineW,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            context->GetNodeName(), "core_area_coord",
-            (std::to_string(coord.dCy1 + coord.activeH) + ", " + std::to_string(coord.dCx1 + coord.activeW)).c_str(),
-            "dest region is out of combine_img bounds"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(sCy2Pre > patchH || sCx2Pre > patchW,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "core_area_coord",
+                    "scaled bottom=" + std::to_string(sCy2Pre) + ", right=" + std::to_string(sCx2Pre),
+                    "The scaled bottom must not exceed patch_img height " + std::to_string(patchH) +
+                        " and the scaled right must not exceed patch_img width " + std::to_string(patchW)),
+                return ge::GRAPH_FAILED);
+    const int64_t destBottom = coord.dCy1 + coord.activeH;
+    const int64_t destRight = coord.dCx1 + coord.activeW;
+    OP_CHECK_IF(destBottom > combineH || destRight > combineW,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "core_area_coord",
+                    "destination bottom=" + std::to_string(destBottom) + ", right=" + std::to_string(destRight),
+                    "The destination bottom must not exceed combine_img height " + std::to_string(combineH) +
+                        " and the destination right must not exceed combine_img width " + std::to_string(combineW)),
+                return ge::GRAPH_FAILED);
 
     uint32_t dtypeBytes = static_cast<uint32_t>(GetSizeByDataType(patchDtype));
     uint32_t ubBlockSize = Ops::Base::GetUbBlockSize(context);

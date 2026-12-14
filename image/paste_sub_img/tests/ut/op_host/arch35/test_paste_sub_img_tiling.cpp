@@ -57,15 +57,6 @@ inline void ExpectNoError()
     EXPECT_TRUE(errors.empty());
 }
 
-// 用户输入类失败不得泄漏内部错误码
-inline void ExpectNoInnerError()
-{
-    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
-    for (const auto& error : errors) {
-        EXPECT_NE(error.error_id, "EZ9999");
-        EXPECT_NE(error.error_id, "EZ9903");
-    }
-}
 } // namespace errmsg_test
 
 static TilingInfo RunTiling(ge::DataType dtype, int64_t pH, int64_t pW, int64_t pC, int64_t cH, int64_t cW, int64_t cC,
@@ -212,13 +203,19 @@ TEST_F(PasteSubImgTiling, paste_sub_img_tiling_workspace_missing_fails)
     errmsg_test::ExpectFirstError("EZ9999", "GetWorkspaceSizes(1) is null");
 }
 
-// coord 张量数据不可得属于用户输入问题（ReadCoordValue 保持原上报口径），不得改为内部错误码
-TEST_F(PasteSubImgTiling, paste_sub_img_tiling_coord_data_missing_keeps_user_path)
+TEST_F(PasteSubImgTiling, MissingCoordinateDataReportsParameterErrorOnce)
 {
-    int32_t coreAreaCoord[] = {0, 0, 4, 4};
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
     errmsg_test::ClearErrorMessages();
+    const int32_t coreAreaCoord[] = {0, 0, 4, 4};
+
     RunTiling(ge::DT_UINT8, 4, 4, 3, 4, 4, 3, nullptr, coreAreaCoord, 1.0f, 64, 262144, false);
-    errmsg_test::ExpectNoInnerError();
+
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports.front().error_id, "EZ0037");
+    EXPECT_EQ(reports.front().args_map.at("param_name"), "patch_coord");
 }
 
 // 用户输入非法（scale 越界）仍上报用户段正式错误码 EZ0026，不得上报内部错误码
@@ -240,6 +237,7 @@ TEST_F(PasteSubImgTiling, paste_sub_img_tiling_noop_success)
     EXPECT_EQ(info.blockNum, 1);
     EXPECT_EQ(info.tilingKey, 0);
     EXPECT_EQ(info.workspaceSizes, std::vector<int64_t>({0}));
+    ASSERT_NE(info.tilingData, nullptr);
     auto* td = reinterpret_cast<const PasteSubImgTilingData*>(info.tilingData.get());
     EXPECT_EQ(td->rank, 3);
     EXPECT_EQ(td->bufferSize, 32);
@@ -256,6 +254,7 @@ TEST_F(PasteSubImgTiling, paste_sub_img_tiling_key_w_split)
     auto info = RunTiling(ge::DT_UINT8, 4, 4, 3, 4, 4, 3, DefaultPatchCoord(), coreAreaCoord, 1.0f);
     errmsg_test::ExpectNoError();
     EXPECT_EQ(info.tilingKey, 1);
+    ASSERT_NE(info.tilingData, nullptr);
     auto* td = reinterpret_cast<const PasteSubImgTilingData*>(info.tilingData.get());
     EXPECT_EQ(td->activeH, 4);
     EXPECT_EQ(td->activeW, 4);
@@ -270,6 +269,7 @@ TEST_F(PasteSubImgTiling, paste_sub_img_tiling_key_w_split_single_row)
     auto info = RunTiling(ge::DT_UINT8, 16, 16, 3, 32, 32, 3, DefaultPatchCoord(), coreAreaCoord, 1.0f);
     errmsg_test::ExpectNoError();
     EXPECT_EQ(info.tilingKey, 1);
+    ASSERT_NE(info.tilingData, nullptr);
     auto* td = reinterpret_cast<const PasteSubImgTilingData*>(info.tilingData.get());
     EXPECT_EQ(td->activeH, 1);
     EXPECT_EQ(td->activeW, 16);
@@ -283,6 +283,7 @@ TEST_F(PasteSubImgTiling, paste_sub_img_tiling_wide_w_success)
     errmsg_test::ClearErrorMessages();
     auto info = RunTiling(ge::DT_UINT8, 1, 1000000000, 3, 1, 1000000000, 3, DefaultPatchCoord(), coreAreaCoord, 1.0f);
     errmsg_test::ExpectNoError();
+    ASSERT_NE(info.tilingData, nullptr);
     auto* td = reinterpret_cast<const PasteSubImgTilingData*>(info.tilingData.get());
     EXPECT_EQ(td->activeH, 1);
     EXPECT_EQ(td->activeW, 1000000000);

@@ -34,11 +34,20 @@ if(UT_TEST_ALL OR OP_HOST_UT)
   )
   target_link_libraries(${OPHOST_NAME}_ut PRIVATE
       $<BUILD_INTERFACE:intf_llt_pub_asan_cxx17>
+      c_sec
+      -Wl,--no-as-needed
+      register
+      -Wl,--as-needed
       -Wl,--whole-archive
           rt2_registry_static
       -Wl,--no-whole-archive
       tiling_api
+      unified_dlog
+      mmpa
   )
+  # Bind operator registration and the registry exported by this library to the same RT2 instance.
+  target_link_options(${OPHOST_NAME}_ut PRIVATE "LINKER:-Bsymbolic")
+  target_link_directories(${OPHOST_NAME}_ut PRIVATE ${ASCEND_DIR}/${SYSTEM_PREFIX}/lib64)
 
   ## add ophost ut exe:  cv_op_host_ut
   add_executable(${OP_HOST_UT_EXE}

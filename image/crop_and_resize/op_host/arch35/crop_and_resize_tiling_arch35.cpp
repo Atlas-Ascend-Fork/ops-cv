@@ -131,9 +131,7 @@ static ge::graphStatus CheckShapeConstraints(gert::TilingContext* context, const
         return ge::GRAPH_FAILED;
     }
 
-    OP_CHECK_IF(CheckInputDtypes(context, info) != ge::GRAPH_SUCCESS, OP_LOGE(context, "dtype check failed"),
-                return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
+    return CheckInputDtypes(context, info);
 }
 
 static ge::graphStatus CheckSafetyConstraints(gert::TilingContext* context)
@@ -151,7 +149,8 @@ static ge::graphStatus CheckSafetyConstraints(gert::TilingContext* context)
     }
     if (boxesShape.GetDim(0) != boxIndexShape.GetDim(0)) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "boxes and box_index",
-                                               std::to_string(boxesShape.GetDim(0)).c_str(),
+                                               "boxes.shape[0]=" + std::to_string(boxesShape.GetDim(0)) +
+                                                   ", box_index.shape[0]=" + std::to_string(boxIndexShape.GetDim(0)),
                                                "boxes.shape[0] must equal box_index.shape[0]");
         return ge::GRAPH_FAILED; // 约束10
     }
@@ -318,9 +317,12 @@ static ge::graphStatus ComputeAndSetTiling(gert::TilingContext* context, const C
     tiling->extrapolationValue = info.extrapolationValue;
 
     context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
-    OP_CHECK_IF(ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE, OP_LOGE(context, "ubSize too small"),
-                return ge::GRAPH_FAILED);
-    context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
+    constexpr uint32_t reservedUbBytes = DCACHE_SIZE + STATIC_UB_ESTIMATE;
+    OP_CHECK_IF(
+        ubSize <= reservedUbBytes,
+        OP_LOGE(context, "UB size is %lu bytes and must exceed the reservation of %u bytes.", ubSize, reservedUbBytes),
+        return ge::GRAPH_FAILED);
+    context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - reservedUbBytes));
     // layout 经 TilingKey 编码为 kernel 模板参数（NHWC 值 0 与原单值模式二进制兼容，ND/NHWC 路径零回归）
     // 三目结果显式 uint64_t 承接，避免花括号初始化列表 narrowing 报错
     uint64_t schMode = 0;
@@ -344,21 +346,14 @@ static ge::graphStatus CropAndResizeTilingFunc(gert::TilingContext* context)
     uint64_t ubSize = 0;
     int64_t coreNum = 0;
     uint64_t sysWorkspaceSize = 0;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum, sysWorkspaceSize) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
-
     CropAndResizeInputInfo info;
-    OP_CHECK_IF(ExtractInputInfo(context, info) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ExtractInputInfo failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ExtractAttrs(context, info) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ExtractAttrs failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShapeConstraints(context, info) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "shape constraints check failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckSafetyConstraints(context) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "safety constraints check failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ComputeAndSetTiling(context, info, coreNum, ubSize, sysWorkspaceSize) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ComputeAndSetTiling failed"), return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
+    if (GetPlatformInfo(context, ubSize, coreNum, sysWorkspaceSize) != ge::GRAPH_SUCCESS ||
+        ExtractInputInfo(context, info) != ge::GRAPH_SUCCESS || ExtractAttrs(context, info) != ge::GRAPH_SUCCESS ||
+        CheckShapeConstraints(context, info) != ge::GRAPH_SUCCESS ||
+        CheckSafetyConstraints(context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    return ComputeAndSetTiling(context, info, coreNum, ubSize, sysWorkspaceSize);
 }
 
 // Tiling 注册：三段式 + 值依赖（crop_size index=3 shape推导；非有限 boxes 处理已移至 kernel 运行时）

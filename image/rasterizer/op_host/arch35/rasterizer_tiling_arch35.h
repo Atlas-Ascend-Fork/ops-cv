@@ -86,6 +86,7 @@ struct RasterizerPublicTilingResult {
     uint32_t vectorAlignment = 0;
     uint64_t serializedBytes = 0;
     uint64_t totalWorkspaceBytes = 0;
+    uint64_t requiredUbBytes = 0;
     RasterizerTilingData tilingData{};
 };
 
@@ -133,6 +134,7 @@ struct RasterizerBranch0TilingResult {
     uint32_t blockDim = 0;
     uint64_t serializedBytes = 0;
     uint64_t totalWorkspaceBytes = 0;
+    uint64_t requiredUbBytes = 0;
     RasterizerTilingData tilingData{};
 };
 

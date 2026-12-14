@@ -90,7 +90,8 @@ static ge::graphStatus ValidateInputShapes(gert::InferShapeContext* context, con
     if (boxesShape.GetDim(0) != ge::UNKNOWN_DIM && boxIndexShape.GetDim(0) != ge::UNKNOWN_DIM &&
         boxesShape.GetDim(0) != boxIndexShape.GetDim(0)) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "boxes and box_index",
-                                               std::to_string(boxIndexShape.GetDim(0)).c_str(),
+                                               "boxes.shape[0]=" + std::to_string(boxesShape.GetDim(0)) +
+                                                   ", box_index.shape[0]=" + std::to_string(boxIndexShape.GetDim(0)),
                                                "boxes.shape[0] must equal box_index.shape[0]");
         return ge::GRAPH_FAILED;
     }
