@@ -111,7 +111,7 @@
   - dos2unix
   - make
   - patch
-  - googletest（仅执行UT时依赖，建议版本 [release-1.11.0](https://github.com/google/googletest/releases/tag/release-1.11.0)）
+  - googletest（仅执行UT时依赖，建议版本 [1.14.0](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/googletest/googletest-1.14.0.tar.gz)）
 
   上述依赖可通过项目脚本一键安装，操作步骤如下：
 

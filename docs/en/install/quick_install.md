@@ -109,7 +109,7 @@ For developers with Ascend devices, if you want to manually set up the Ascend en
   - dos2unix
   - make
   - patch
-  - GoogleTest (required only when executing UT, recommended version [release-1.11.0](https://github.com/google/googletest/releases/tag/release-1.11.0))
+  - GoogleTest (required only when executing UT, recommended version [1.14.0](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/googletest/googletest-1.14.0.tar.gz))
 
   The above dependencies can be installed with one click through the project script. The operation steps are as follows:
 
