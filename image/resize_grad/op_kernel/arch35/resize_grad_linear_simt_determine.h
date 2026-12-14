@@ -25,37 +25,58 @@ namespace NsResizeGrad {
 using namespace AscendC;
 
 template <typename T, typename T_IDX, typename T_IDX2, bool ALIGN_CORNERS>
-__simt_callee__ __aicore__ __attribute__((always_inline)) inline float ComputeLinearLimit(__gm__ T* grads, T_IDX nc,
-                                                                                          T_IDX lenDstW, T_IDX srcL1,
-                                                                                          T_IDX inWStart,
-                                                                                          float outWStart, float scaleW)
+__simt_callee__ __aicore__ __attribute__((always_inline)) inline float ComputeLinearLimit(
+    __gm__ T* grads, T_IDX nc, T_IDX lenDstW, T_IDX srcL1, T_IDX inWStart, float outWStart0, float outWStart1,
+    float scaleW0, float scaleW1, float scaleW2)
 {
     float acc = 0.0f;
+    float err_acc = 0.0f;
     T_IDX inW = inWStart;
-    float outW = outWStart;
+    float outW0 = outWStart0;
+    float outW1 = outWStart1;
     while (inW < lenDstW) {
-        float posOutW = fmaxf(0.0f, outW);
-        T_IDX2 wFloorIdx = ClampFloatToIndex<T_IDX2>(floorf(posOutW));
+        float posW0 = outW0;
+        float posW1 = outW1;
+        if (posW0 < 0.0f || (posW0 == 0.0f && posW1 < 0.0f)) {
+            posW0 = 0.0f;
+            posW1 = 0.0f;
+        }
+        // Pair-aware floor: posW0 exactly integral with negative residual means the
+        // true coordinate lies below that integer (within half an ULP); floor must
+        // follow the true value or lep1 gets a wrong sign (golden uses fp64 floor).
+        float flW = floorf(posW0);
+        if (posW0 == flW && posW1 < 0.0f) {
+            flW = flW - 1.0f;
+        }
+        T_IDX2 wFloorIdx = ClampFloatToIndex<T_IDX2>(flW);
         T_IDX wTempIdx = static_cast<T_IDX>(min(wFloorIdx, static_cast<T_IDX2>(srcL1)));
-        float lep1 = posOutW - static_cast<float>(wTempIdx); // λ（第二贡献点权重）
+        float lep1 = (posW0 - static_cast<float>(wTempIdx)) + posW1; // λ（第二贡献点权重）
         float gradsValue = static_cast<float>(grads[nc * lenDstW + inW]);
         if (wTempIdx == srcL1) {
-            acc += gradsValue * (1.0f - lep1);
-            acc += gradsValue * lep1;
+            float prod, err;
+            FfTwoProdFma(gradsValue, 1.0f - lep1, prod, err);
+            acc += prod;
+            err_acc += err;
+            FfTwoProdFma(gradsValue, lep1, prod, err);
+            acc += prod;
+            err_acc += err;
         }
         if (wTempIdx + 1 == srcL1) {
-            acc += gradsValue * lep1;
+            float prod, err;
+            FfTwoProdFma(gradsValue, lep1, prod, err);
+            acc += prod;
+            err_acc += err;
         }
         inW++;
-        outW = CalcSourceIndex<T_IDX, ALIGN_CORNERS>(scaleW, inW);
+        CalcSourceIndexPair<T_IDX, ALIGN_CORNERS>(scaleW0, scaleW1, scaleW2, inW, outW0, outW1);
     }
-    return acc;
+    return acc + err_acc;
 }
 
 template <typename T, typename T_IDX, typename T_IDX2, bool ALIGN_CORNERS>
 __simt_callee__ __aicore__ __attribute__((always_inline)) inline void SimtLinearDetermineCompute(
-    __gm__ T* grads, __gm__ T* y, T_IDX lenSrcW, T_IDX lenDstW, float scaleW, float inverseScaleW, T_IDX coreFactor,
-    T_IDX coreOffset, T_IDX mW, T_IDX shiftW)
+    __gm__ T* grads, __gm__ T* y, T_IDX lenSrcW, T_IDX lenDstW, float scaleW0, float scaleW1, float scaleW2,
+    float inverseScaleW, T_IDX coreFactor, T_IDX coreOffset, T_IDX mW, T_IDX shiftW)
 {
     const T_IDX srcL1 = lenSrcW - 1;
     float offset = 0.5f;
@@ -72,42 +93,61 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void SimtLinear
                 static_cast<T_IDX2>(0),
                 ClampFloatToIndex<T_IDX2>(ceilf((static_cast<float>(wIdx) - 1.0f + offset) * inverseScaleW - offset))));
         }
-        float outW = CalcSourceIndex<T_IDX, ALIGN_CORNERS>(scaleW, inW);
+        float outW0, outW1;
+        CalcSourceIndexPair<T_IDX, ALIGN_CORNERS>(scaleW0, scaleW1, scaleW2, inW, outW0, outW1);
         float acc = 0.0f;
+        float err_acc = 0.0f;
         if (wIdx != srcL1) {
             float limitW = static_cast<float>(wIdx) + 1.0f;
-            while (outW < limitW && inW < lenDstW) {
-                float posOutW = fmaxf(0.0f, outW);
-                float lep = 1.0f - fabsf(posOutW - static_cast<float>(wIdx));
+            while ((outW0 < limitW || (outW0 == limitW && outW1 < 0.0f)) && inW < lenDstW) {
+                float posW0 = outW0;
+                float posW1 = outW1;
+                if (posW0 < 0.0f || (posW0 == 0.0f && posW1 < 0.0f)) {
+                    posW0 = 0.0f;
+                    posW1 = 0.0f;
+                }
+                float diff0, diff1;
+                FfTwoSum(posW0, -static_cast<float>(wIdx), diff0, diff1);
+                diff1 += posW1;
+                if (diff0 < 0.0f || (diff0 == 0.0f && diff1 < 0.0f)) {
+                    diff0 = -diff0;
+                    diff1 = -diff1;
+                }
+                float lep = (1.0f - diff0) - diff1;
                 if (lep >= 0.0f) {
-                    acc += static_cast<float>(grads[nc * lenDstW + inW]) * lep;
+                    float gradsValue = static_cast<float>(grads[nc * lenDstW + inW]);
+                    float prod, err;
+                    FfTwoProdFma(gradsValue, lep, prod, err);
+                    acc += prod;
+                    err_acc += err;
                 }
                 inW++;
-                outW = CalcSourceIndex<T_IDX, ALIGN_CORNERS>(scaleW, inW);
+                CalcSourceIndexPair<T_IDX, ALIGN_CORNERS>(scaleW0, scaleW1, scaleW2, inW, outW0, outW1);
             }
         } else {
-            acc = ComputeLinearLimit<T, T_IDX, T_IDX2, ALIGN_CORNERS>(grads, nc, lenDstW, srcL1, inW, outW, scaleW);
+            acc = ComputeLinearLimit<T, T_IDX, T_IDX2, ALIGN_CORNERS>(grads, nc, lenDstW, srcL1, inW, outW0, outW1,
+                                                                      scaleW0, scaleW1, scaleW2);
         }
-        y[yGmIdx] = static_cast<T>(acc);
+        y[yGmIdx] = static_cast<T>(acc + err_acc);
     }
 }
 
 template <typename T, typename T_IDX, typename T_IDX2, bool ALIGN_CORNERS>
 __simt_vf__ __aicore__ __launch_bounds__(LINEAR_THREAD_NUM_IDX32) inline void ResizeGradLinearDetermineSimtIdx32(
-    __gm__ T* grads, __gm__ T* y, T_IDX lenSrcW, T_IDX lenDstW, float scaleW, float inverseScaleW, T_IDX coreFactor,
-    T_IDX coreOffset, T_IDX mW, T_IDX shiftW)
+    __gm__ T* grads, __gm__ T* y, T_IDX lenSrcW, T_IDX lenDstW, float scaleW0, float scaleW1, float scaleW2,
+    float inverseScaleW, T_IDX coreFactor, T_IDX coreOffset, T_IDX mW, T_IDX shiftW)
 {
-    SimtLinearDetermineCompute<T, T_IDX, T_IDX2, ALIGN_CORNERS>(grads, y, lenSrcW, lenDstW, scaleW, inverseScaleW,
-                                                                coreFactor, coreOffset, mW, shiftW);
+    SimtLinearDetermineCompute<T, T_IDX, T_IDX2, ALIGN_CORNERS>(grads, y, lenSrcW, lenDstW, scaleW0, scaleW1, scaleW2,
+                                                                inverseScaleW, coreFactor, coreOffset, mW, shiftW);
 }
 
 template <typename T, typename T_IDX, typename T_IDX2, bool ALIGN_CORNERS>
 __simt_vf__ __aicore__ __launch_bounds__(LINEAR_THREAD_NUM_IDX64) inline void ResizeGradLinearDetermineSimtIdx64(
-    __gm__ T* grads, __gm__ T* y, T_IDX lenSrcW, T_IDX lenDstW, float scaleW, float inverseScaleW, T_IDX coreFactor,
-    T_IDX coreOffset, T_IDX mW, T_IDX shiftW)
+    __gm__ T* grads, __gm__ T* y, T_IDX lenSrcW, T_IDX lenDstW, float scaleW0, float scaleW1, float scaleW2,
+    float inverseScaleW, T_IDX coreFactor, T_IDX coreOffset, T_IDX mW, T_IDX shiftW)
 {
-    SimtLinearDetermineCompute<T, T_IDX, T_IDX2, ALIGN_CORNERS>(grads, y, lenSrcW, lenDstW, scaleW, inverseScaleW,
-                                                                coreFactor, coreOffset, mW, shiftW);
+    SimtLinearDetermineCompute<T, T_IDX, T_IDX2, ALIGN_CORNERS>(grads, y, lenSrcW, lenDstW, scaleW0, scaleW1, scaleW2,
+                                                                inverseScaleW, coreFactor, coreOffset, mW, shiftW);
 }
 
 template <typename T, typename T_IDX, typename T_IDX2, bool ALIGN_CORNERS>
@@ -131,12 +171,12 @@ __aicore__ inline void ProcessLinearDetermine(GM_ADDR grads, GM_ADDR y, const Re
 
     if constexpr (sizeof(T_IDX) == sizeof(uint32_t)) {
         asc_vf_call<ResizeGradLinearDetermineSimtIdx32<T, T_IDX, T_IDX2, ALIGN_CORNERS>>(
-            dim3(LINEAR_THREAD_NUM_IDX32), (__gm__ T*)grads, (__gm__ T*)y, lenSrcW, lenDstW, tilingData->scaleW,
-            tilingData->inverseScaleW, coreFactor, coreOffset, mW, shiftW);
+            dim3(LINEAR_THREAD_NUM_IDX32), (__gm__ T*)grads, (__gm__ T*)y, lenSrcW, lenDstW, tilingData->scaleW0,
+            tilingData->scaleW1, tilingData->scaleW2, tilingData->inverseScaleW, coreFactor, coreOffset, mW, shiftW);
     } else {
         asc_vf_call<ResizeGradLinearDetermineSimtIdx64<T, T_IDX, T_IDX2, ALIGN_CORNERS>>(
-            dim3(LINEAR_THREAD_NUM_IDX64), (__gm__ T*)grads, (__gm__ T*)y, lenSrcW, lenDstW, tilingData->scaleW,
-            tilingData->inverseScaleW, coreFactor, coreOffset, mW, shiftW);
+            dim3(LINEAR_THREAD_NUM_IDX64), (__gm__ T*)grads, (__gm__ T*)y, lenSrcW, lenDstW, tilingData->scaleW0,
+            tilingData->scaleW1, tilingData->scaleW2, tilingData->inverseScaleW, coreFactor, coreOffset, mW, shiftW);
     }
 }
 
