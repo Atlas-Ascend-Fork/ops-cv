@@ -180,16 +180,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
-    <td><a href="../../image/image_projective_transform/README.md">image_projective_transform</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>Applies a projective transformation to the input image. Maps each pixel in the output image back to the corresponding coordinates in the input image according to the transformation matrix, and then computes the output pixel value through interpolation.</td>
-  </tr>
-  <tr>
-    <td>image</td>
     <td><a href="../../image/img_warp_resize/README.md">img_warp_resize</a></td>
     <td>&check;</td>
     <td>&check;</td>

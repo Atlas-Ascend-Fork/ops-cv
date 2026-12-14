@@ -955,6 +955,45 @@ REG_OP(RotatedNMS)
     .REQUIRED_ATTR(iou_threshold, Float)
     .ATTR(is_angle, Bool, true)
     .OP_END_FACTORY_REG(RotatedNMS)
+
+#ifndef OPS_PROTO_DEF_IMAGEPROJECTIVETRANSFORM
+#define OPS_PROTO_DEF_IMAGEPROJECTIVETRANSFORM
+/**
+*@brief Applies a projective transformation to the input image. \n
+
+*@par Inputs:
+* Including:
+* @li images: A Tensor. Must be one of the following types: uint8, int32, int64, float16, float, double.
+*             A 4-D tensor of shape [batch, image_height, image_width, channels].
+*             The format must be NHWC.
+* @li transforms: A Tensor of type float. A 2-D tensor of shape [batch, 8], each row contains
+*                 8 projective transformation parameters [a0, a1, a2, a3, a4, a5, a6, a7].
+* @li output_shape: A Tensor of type int32. A 1-D tensor of 2 elements,
+*                   output_shape = [output_height, output_width]. \n
+
+*@par Attributes:
+* @li interpolation: A string from {"BILINEAR", "NEAREST"}. The interpolation method.
+* @li fill_mode: An optional string. Defaults to "CONSTANT". Currently only "CONSTANT"
+*                is supported, the fill value is 0. \n
+
+*@par Outputs:
+* @li transformed_images: A Tensor. Has the same type as images.
+*         A 4-D tensor of shape [batch, output_height, output_width, channels].
+*         The format must be NHWC. \n
+
+*@par Third-party framework compatibility
+* Compatible with TensorFlow ImageProjectiveTransformV2 operator.
+*/
+REG_OP(ImageProjectiveTransform)
+    .INPUT(images, TensorType({DT_UINT8, DT_INT32, DT_INT64, DT_FLOAT16, DT_FLOAT, DT_DOUBLE}))
+    .INPUT(transforms, TensorType({DT_FLOAT}))
+    .INPUT(output_shape, TensorType({DT_INT32}))
+    .REQUIRED_ATTR(interpolation, String)
+    .ATTR(fill_mode, String, "CONSTANT")
+    .OUTPUT(transformed_images, TensorType({DT_UINT8, DT_INT32, DT_INT64, DT_FLOAT16, DT_FLOAT, DT_DOUBLE}))
+    .OP_END_FACTORY_REG(ImageProjectiveTransform)
+#endif
+
 } // namespace ge
 
 #endif

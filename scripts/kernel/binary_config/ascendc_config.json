@@ -339,7 +339,6 @@
     {"name":"GatherNd", "compute_units": ["ascend950", "mc62"], "auto_sync" : false, "compile_options": {"mc62": ["--cce-no-dcache-flush"]}, "impl_mode" : ""},
     {"name":"ForeachBinaryOp", "compute_units": ["ascend910b"], "auto_sync" : false},
     {"name":"GridSampler", "compute_units":["ascend950", "ascend350"], "auto_sync":false, "compile_options":{"ascend950":["--cce-prec-div=true"],"ascend350":["--cce-prec-div=true"]}, "impl_mode":""},
-    {"name":"ImageProjectiveTransform", "compute_units":["ascend950", "ascend350"], "auto_sync":false, "compile_options":{"ascend950":["--cce-prec-div=true"],"ascend350":["--cce-prec-div=true"]}, "impl_mode":""},
     {"name":"RotatedFeatureAlignGrad", "compute_units":["ascend950", "ascend350"], "auto_sync":false, "compile_options":{"ascend950":["--cce-prec-div=true"],"ascend350":["--cce-prec-div=true"]}, "impl_mode":""},
     {"name":"ThreeInterpolateBackward", "compute_units":["ascend950", "ascend350"], "auto_sync":false, "compile_options":{"ascend950":["--cce-prec-div=true"],"ascend350":["--cce-prec-div=true"]}, "impl_mode":""},
     {"name":"GridSampler2DGrad", "compute_units": ["ascend910b", "ascend910_93", "ascend950", "ascend960dt", "ascend350"], "auto_sync" : true},
