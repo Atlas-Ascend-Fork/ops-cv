@@ -280,6 +280,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
+    <td><a href="../../image/resize/README_en.md">resize</a></td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Adjusts the height and width of a 4D tensor to specified sizes using nearest, linear, or cubic interpolation.</td>
+  </tr>
+  <tr>
+    <td>image</td>
     <td><a href="../../image/resize_bicubic_v2/README.md">resize_bicubic_v2</a></td>
     <td>&check;</td>
     <td>&check;</td>

@@ -278,6 +278,16 @@
   </tr>
   <tr>
     <td>image</td>
+    <td><a href="../../image/resize/README.md">resize</a></td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>使用nearest、linear或cubic插值调整四维张量的高、宽到指定大小。</td>
+  </tr>
+  <tr>
+    <td>image</td>
     <td><a href="../../image/resize_bicubic_v2/README.md">resize_bicubic_v2</a></td>
     <td>&check;</td>
     <td>&check;</td>

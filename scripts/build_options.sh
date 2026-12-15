@@ -992,7 +992,7 @@ parse_changed_files() {
     OP_KERNEL_UT=TRUE
     ENABLE_CUSTOM=TRUE
   fi
-  if [[ "$related_ut" =~ "OP_KERNEL_AICPU_UT" && ("$OP_KERNEL" == "TRUE" || "$OP_KERNEL_AICPU" == "TRUE") ]]; then
+  if [[ "$related_ut" =~ "OP_KERNEL_AICPU_UT" && ("$OP_KERNEL" == "TRUE" || "$OP_KERNEL_AICPU" == "TRUE" || "$OP_HOST" == "TRUE") ]]; then
     echo "OP_KERNEL_AICPU_UT is triggered!"
     OP_KERNEL_AICPU_UT=TRUE
     ENABLE_CUSTOM=TRUE

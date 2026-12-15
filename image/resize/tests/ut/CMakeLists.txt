@@ -24,6 +24,10 @@ if(NOT (UT_TEST_ALL OR OP_GRAPH_UT))
     list(REMOVE_ITEM CURRENT_DIRS op_graph)
 endif()
 
+if(NOT (UT_TEST_ALL OR OP_KERNEL_AICPU_UT))
+    list(REMOVE_ITEM CURRENT_DIRS op_kernel_aicpu)
+endif()
+
 foreach(SUB_DIR ${CURRENT_DIRS})
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SUB_DIR}/CMakeLists.txt")
         add_subdirectory(${SUB_DIR})
