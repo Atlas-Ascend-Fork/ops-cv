@@ -13,6 +13,10 @@
  * \brief SIMT kernel implementation for dilation2_d_backprop_filter operator
  *        (deterministic path, v5.1 composed-shape-routed-v3)
  *
+ * Precision update: the primary channel-group merge now uses compensated
+ * lane sums and a fixed warp tree. This replaces the serial merge described
+ * in the historical routing notes below and retains FP32 rounding residuals.
+ *
  * Shape-routed three-path deterministic kernel (v5.0 = round-2 routing/dense
  * base + three surgical rollbacks/extentions, all component forms previously
  * device-verified; v5.1 = round-3 shard-A correction of the f3 form routing,
@@ -1156,33 +1160,22 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void MergeSimt(int64
     if (!balancedMerge && ((groupCnt <= G_CHAIN_MAX && elems >= ELEMS_MIN &&
                             elems <= static_cast<int64_t>(totalWarps) * ELEMS_PER_WARP_MAX) ||
                            useExactCombo)) {
-        // Pure g-ascending single-chain merge (F4 primary form), warp-cooperative:
-        // the owning warp's 32 lanes stream one round of partials each (lane j
-        // loads g = r*32 + j, one load per lane per round — 32-way memory-level
-        // parallelism), then EVERY lane folds the round in ascending lane order
-        // (sum += asc_shfl(v, j) for j = 0..31), so all lanes converge to the
-        // same bitwise sum and the accumulation order is exactly g ascending —
-        // identical to a single-thread chain. The next round's loads are
-        // issued before the current round's fold to hide the GM latency.
+        // Each lane accumulates every 32nd group with compensation. A fixed
+        // warp tree then merges the high/low pairs, avoiding both a long FP32
+        // rounding chain and the serial 32-add fold for every group round.
         for (int64_t e = static_cast<int64_t>(globalWarp); e < elems; e += static_cast<int64_t>(totalWarps)) {
             const int64_t c = e / filterPlane;
             const int64_t local = e % filterPlane;
             __gm__ T* base = partialsGm + (isNCHW ? (c * groupCnt) * slotPad + local : c * slotPad + local);
             const int64_t step = isNCHW ? slotPad : depth * slotPad;
             T sum = static_cast<T>(0);
-            int64_t g = static_cast<int64_t>(lane);
-            T v = (g < groupCnt) ? base[g * step] : static_cast<T>(0);
-            for (int64_t round = 0; round * static_cast<int64_t>(WARP_LANE_NUM) < groupCnt; ++round) {
-                const int64_t gNext = g + static_cast<int64_t>(WARP_LANE_NUM);
-                const T vNext = (gNext < groupCnt) ? base[gNext * step] : static_cast<T>(0);
-                for (int32_t j = 0; j < static_cast<int32_t>(WARP_LANE_NUM); ++j) {
-                    sum += asc_shfl(v, j, static_cast<int32_t>(WARP_LANE_NUM));
-                }
-                g = gNext;
-                v = vNext;
+            T correction = static_cast<T>(0);
+            for (int64_t g = static_cast<int64_t>(lane); g < groupCnt; g += WARP_LANE_NUM) {
+                AddCompensated(base[g * step], sum, correction);
             }
+            ReduceCompensatedWarp(sum, correction);
             if (lane == 0) {
-                yGm[isNCHW ? (c * filterPlane + local) : (local * depth + c)] = sum;
+                yGm[isNCHW ? (c * filterPlane + local) : (local * depth + c)] = sum + correction;
             }
         }
         return;
@@ -1644,6 +1637,26 @@ __aicore__ inline void ProcessVec21(const Dilation2DBackpropFilterTilingData* ti
     WaitFlag<HardEvent::V_S>(0);
 }
 
+// With one or two positions, neighboring threads own neighboring channels.
+// No cross-lane reduction is needed, and the two-value addition retains the
+// existing result. The host bounds every index by INT32_MAX on this route.
+template <typename T, int32_t Spatial>
+__simt_vf__ __aicore__ __launch_bounds__(256) inline void SingleTapChannelSimt(int32_t outHW, int32_t depth,
+                                                                               int32_t isNCHW, __gm__ T* outBackpropGm,
+                                                                               __gm__ T* yGm)
+{
+    const uint32_t step = static_cast<uint32_t>(gridDim.x) * blockDim.x;
+    for (uint32_t c = static_cast<uint32_t>(blockIdx.x) * blockDim.x + threadIdx.x; c < depth; c += step) {
+        T sum = static_cast<T>(0);
+        for (int32_t p = 0; p < Spatial; ++p) {
+            const uint32_t index = isNCHW ? (static_cast<uint32_t>(p / outHW) * depth + c) * outHW + p % outHW :
+                                            static_cast<uint32_t>(p) * depth + c;
+            sum += outBackpropGm[index];
+        }
+        yGm[c] = sum;
+    }
+}
+
 // A valid one-tap window always selects its only tap, including sentinel
 // fallback values. One warp owns each channel; all sums have a fixed order.
 template <typename T>
@@ -1842,9 +1855,16 @@ __aicore__ inline void Process(const Dilation2DBackpropFilterTilingData* tilingD
 
     if (tilingData->routeSingleTapSmall != 0) {
         const int32_t outHW = static_cast<int32_t>(tilingData->outH * tilingData->outW);
-        asc_vf_call<SingleTapSmallSimt<T>>(dim3(256), static_cast<int32_t>(tilingData->batch * outHW), outHW,
-                                           static_cast<int32_t>(tilingData->depth), tilingData->isNCHW, outBackpropGm,
-                                           yGm);
+        const int32_t spatial = static_cast<int32_t>(tilingData->batch * outHW);
+        const int32_t depth = static_cast<int32_t>(tilingData->depth);
+        if (spatial == 1) {
+            asc_vf_call<SingleTapChannelSimt<T, 1>>(dim3(256), outHW, depth, tilingData->isNCHW, outBackpropGm, yGm);
+        } else if (spatial == 2) {
+            asc_vf_call<SingleTapChannelSimt<T, 2>>(dim3(256), outHW, depth, tilingData->isNCHW, outBackpropGm, yGm);
+        } else {
+            asc_vf_call<SingleTapSmallSimt<T>>(dim3(256), spatial, outHW, depth, tilingData->isNCHW, outBackpropGm,
+                                               yGm);
+        }
         SetFlag<HardEvent::V_S>(0);
         WaitFlag<HardEvent::V_S>(0);
         return;
@@ -1985,7 +2005,10 @@ __aicore__ inline void Process(const Dilation2DBackpropFilterTilingData* tilingD
                                 (static_cast<int64_t>(tilingData->depth) <=
                                  32 * static_cast<int64_t>(tilingData->needCoreNum)) &&
                                 (r6Plane >= 1) && (r6Plane <= 16) && (r6FoldOffBytes + r6FoldBytes <= r6WsBytes);
-    if (tilingData->routeIndex32 != 0 && tilingData->depth >= 128) {
+    // The host proves every index fits int32. Small filter planes also
+    // benefit from native-width index arithmetic on shallow channels, without
+    // changing group ownership or the floating-point reduction order.
+    if (tilingData->routeIndex32 != 0 && (tilingData->depth >= 128 || r6Plane <= 4)) {
         LaunchTypedScan<T, int32_t>(tilingData, uintdivPtr, xGm, filterGm, outBackpropGm, wsBuf, spatialTotal,
                                     comboLaunch, oneSlotLaunch, filterResidentLaunch, idxRouteLaunch);
     } else {

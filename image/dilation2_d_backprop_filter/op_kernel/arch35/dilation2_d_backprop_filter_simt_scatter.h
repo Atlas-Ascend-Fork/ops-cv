@@ -32,23 +32,18 @@
  *        target t in [0, filterSize) is owned by exactly one warp; the 32
  *        lanes split the core's element slice into 32 contiguous idx
  *        intervals (lane ascending); each lane accumulates out_backprop in
- *        ascending idx where posBuf[idx] == t; the lane partials are folded in
- *        ascending lane order by asc_shfl, and lane 0 writes
- *        perCorePartials[core * filterSize + t]
+ *        ascending idx where posBuf[idx] == t; a compensated warp tree merges
+ *        the lane partials, and lane 0 writes their high and low components
  *   D3 CrossCoreMergeSimt (dim3(1024), one warp per filter target)
- *        lanes cover the core range in ascending core id (multi-round when
- *        needCoreNum > 32); the rounds are folded core-ascending and
- *        y[target] is written with '=' for every filter target
+ *        each lane accumulates every 32nd core's high/low partials; a fixed
+ *        compensated warp tree merges them and writes every y[target]
  *
- * Determinism: no float atomics. The accumulation grouping is a fixed
- * function of (element index, core order) only — never of needCoreNum or of
- * the thread count — so changing the launch width cannot change the
- * accumulation order (this is the structural difference from the baseline
- * tree reduction, whose merge grouping depends on needCoreNum).
+ * Determinism: no float atomics. For a given tiling, each input has a fixed
+ * owner and the reduction order is independent of device scheduling.
  *
  * Workspace layout (user workspace, 128B aligned by the host):
  *   [0, 4*totalElements)                       posBuf   (int32 per element)
- *   [.., +4*needCoreNum*filterSize)            perCorePartials (float)
+ *   [.., +8*needCoreNum*filterSize)            perCorePartials (high/low floats)
  *
  * Kernel-side members are shape-gated at tiling time; the host never selects
  * this route by case id / CSV row / fixed shape list (capacity predicate only)
@@ -67,6 +62,7 @@
 #include "simt_api/math_constants.h"
 #include "simt_api/math_functions.h"
 #include "dilation2_d_backprop_filter_tiling_data.h"
+#include "dilation2_d_backprop_filter_sum.h"
 
 namespace NsDilation2DBackpropFilter {
 using namespace AscendC;
@@ -269,9 +265,8 @@ __simt_vf__ __aicore__ __launch_bounds__(kThreadNum) inline void ScanMaterialize
 // lanes split the core's element slice into 32 contiguous idx intervals (lane
 // ascending, the interval math is lane-invariant); each lane scans its own
 // interval in ascending idx and accumulates out_backprop where posBuf == t.
-// The lane partials are folded in ascending lane order, so the accumulation
-// order is (interval, ascending idx) x ascending lane — independent of the
-// launch width.
+// Both the local accumulation and the fixed warp tree preserve rounding
+// residuals; the resulting high/low pair is published to the final merge.
 // ============================================================================
 template <typename T>
 __simt_vf__ __aicore__ __launch_bounds__(kThreadNum) inline void TargetReduceSimt(
@@ -310,21 +305,18 @@ __simt_vf__ __aicore__ __launch_bounds__(kThreadNum) inline void TargetReduceSim
 
     for (int64_t t = warpInCore; t < filterSize; t += warpsPerCore) {
         T sum = static_cast<T>(0);
+        T correction = static_cast<T>(0);
         for (int64_t idx = laneBegSafe; idx < laneEndSafe; ++idx) {
             if (posBuf[idx] == static_cast<int32_t>(t)) {
-                sum += outBackpropGm[idx];
+                AddCompensated(outBackpropGm[idx], sum, correction);
             }
         }
-        // Lane-ascending fold: every lane converges to the same bitwise sum.
-        // The folded value must be the stable lane partial (folding the running
-        // accumulator would feedback into itself).
-        const T laneSum = sum;
-        sum = static_cast<T>(0);
-        for (int32_t j = 0; j < static_cast<int32_t>(kLaneNum); ++j) {
-            sum += asc_shfl(laneSum, j, static_cast<int32_t>(kLaneNum));
-        }
+        // Fixed warp tree, retaining both components for the cross-core merge.
+        ReduceCompensatedWarp(sum, correction);
         if (lane == 0) {
-            perCorePartials[static_cast<int64_t>(coreId) * filterSize + t] = sum;
+            const int64_t offset = static_cast<int64_t>(coreId) * filterSize + t;
+            perCorePartials[offset] = sum;
+            perCorePartials[static_cast<int64_t>(needCoreNum) * filterSize + offset] = correction;
         }
     }
 }
@@ -332,11 +324,9 @@ __simt_vf__ __aicore__ __launch_bounds__(kThreadNum) inline void TargetReduceSim
 // ============================================================================
 // Phase D3: cross-core ordered merge (one warp per filter target)
 //
-// Cores are folded in ascending core id; when needCoreNum > 32 the fold runs
-// in rounds of 32 cores (round r covers cores r*32 .. r*32+31) and each round
-// is folded lane-ascending before the next round is added. y[target] is
-// written with '=' for every target in [0, filterSize), i.e. the full filter
-// tensor is overwritten.
+// Lane j owns cores j, j+32, ... and retains their rounding residuals. The
+// fixed warp tree rounds only when writing the final output, rather than
+// discarding each core's low component before the cross-core reduction.
 // ============================================================================
 template <typename T>
 __simt_vf__ __aicore__ __launch_bounds__(kThreadNum) inline void CrossCoreMergeSimt(int64_t filterSize,
@@ -353,15 +343,18 @@ __simt_vf__ __aicore__ __launch_bounds__(kThreadNum) inline void CrossCoreMergeS
 
     for (int64_t t = warpInCore; t < filterSize; t += warpsPerCore) {
         T sum = static_cast<T>(0);
+        T correction = static_cast<T>(0);
         for (int64_t base = 0; base < uNeedCoreNum; base += static_cast<int64_t>(kLaneNum)) {
             const int64_t core = base + static_cast<int64_t>(lane);
             const T v = (core < uNeedCoreNum) ? perCorePartials[core * filterSize + t] : static_cast<T>(0);
-            for (int32_t j = 0; j < static_cast<int32_t>(kLaneNum); ++j) {
-                sum += asc_shfl(v, j, static_cast<int32_t>(kLaneNum));
-            }
+            const T low = (core < uNeedCoreNum) ? perCorePartials[(uNeedCoreNum + core) * filterSize + t] :
+                                                  static_cast<T>(0);
+            AddCompensated(v, sum, correction);
+            AddCompensated(low, sum, correction);
         }
+        ReduceCompensatedWarp(sum, correction);
         if (lane == 0) {
-            yGm[t] = sum;
+            yGm[t] = sum + correction;
         }
     }
 }
