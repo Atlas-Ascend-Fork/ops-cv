@@ -12,8 +12,32 @@ file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOUR
 if(NOT ENABLE_TEST AND NOT BENCHMARK)
     list(REMOVE_ITEM CURRENT_DIRS tests)
 endif()
+# op_host/ 和 op_graph/ 由 add_all_modules_sources 统一处理，不走子目录遍历避免重复注册
+list(REMOVE_ITEM CURRENT_DIRS op_host op_graph)
 foreach(SUB_DIR ${CURRENT_DIRS})
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SUB_DIR}/CMakeLists.txt")
         add_subdirectory(${SUB_DIR})
     endif()
 endforeach()
+
+# 跨代隔离：ascend910b/ascend910_93 用 op_host/ 顶层 tiling（5HD），
+# ascend950/ascend350 额外编入 op_host/arch35/ tiling（ND）。
+# add_all_modules_sources 按 npuArch 匹配 tiling 目录，ascend950 与 ascend350 同为 dav_3510，
+# 命中 arch35 目录；ascend910b/ascend910_93 命中 arch22 目录（仅顶层 tiling）。
+set(SUPPORT_COMPUTE_UNIT "ascend910b" "ascend910_93" "ascend950" "ascend350")
+set(SUPPORT_TILING_DIR "arch22" "arch22" "arch35" "arch35")
+add_all_modules_sources(
+    OPTYPE three_interpolate_backward
+    ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
+    DISABLE_IN_OPP TRUE
+)
+
+# arch35 tiling 仅在 arch35 构建中编入，_tiling.cpp 用 ENABLE_ARCH35_TILING 守卫防止非 arch35
+# 构建引用未编入的 Tiling4ThreeInterpolateBackwardRegbase 符号。
+if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950" OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend350")
+    if(TARGET ${OPHOST_NAME}_tiling_obj)
+        target_compile_definitions(${OPHOST_NAME}_tiling_obj PRIVATE ENABLE_ARCH35_TILING)
+    endif()
+endif()
