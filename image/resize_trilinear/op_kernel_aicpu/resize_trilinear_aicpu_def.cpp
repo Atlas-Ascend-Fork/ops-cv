@@ -27,6 +27,9 @@ public:
         this->Output("y").DataType({ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_DOUBLE});
         this->Attr("align_corners").AttrType(OPTIONAL).Bool(false);
         this->Attr("half_pixel_centers").AttrType(OPTIONAL).Bool(false);
+        // 源仓信息库未配置 opsFlag（有效值为 OPEN，允许 GE 尝试 Host CPU 常量折叠），
+        // 公共配置默认为 CLOSE，此处显式覆盖为 OPEN 以保持折叠策略与迁移前一致。
+        this->AICPU().ExtendCfgInfo(OP_INFO_OPS_FLAG.c_str(), OPEN_OPS_FLAG.c_str());
     }
 };
 
