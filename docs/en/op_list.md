@@ -630,6 +630,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
+    <td><a href="../../image/blend_face_bg_part_one/README_en.md">blend_face_bg_part_one</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Accumulates a face image into three background buffers over a rectangle, supporting float32/uint8 face images and in-place outputs.</td>
+  </tr>
+  <tr>
+    <td>image</td>
     <td><a href="../../image/blend_face_bg_part_two/README.md">blend_face_bg_part_two</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -810,6 +820,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/iou/README_en.md">iou</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Computes IoU/IoF between two sets of rectangles with aligned/cross layouts and FP16/FP32 inputs.</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/iou3d/README.md">iou3d</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -910,6 +930,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/rotated_iou/README_en.md">rotated_iou</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Computes IoU/IoF between two sets of 2-D rotated boxes with trans/is_cross combinations and FP32 inputs.</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/rotated_overlaps/README.md">rotated_overlaps</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -967,6 +997,16 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>AI Core</td>
     <td>Performs data rearrangement and activation processing on the detection feature map of the YOLOv2/v3 object detection network, and converts the original convolution output into three outputs: detection box coordinates, target confidence, and category probability.</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_boxes_encode/README_en.md">yolo_boxes_encode</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Encodes anchor and ground-truth boxes into YOLO regression deltas, supporting high-precision and high-performance modes with FP16/FP32 inputs.</td>
   </tr>
   <tr>
     <td>objdetect</td>

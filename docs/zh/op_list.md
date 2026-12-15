@@ -628,6 +628,16 @@
   </tr>
   <tr>
     <td>image</td>
+    <td><a href="../../image/blend_face_bg_part_one/README.md">blend_face_bg_part_one</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>完成人脸融合背景第一阶段的矩形区域累加，支持float32/uint8人脸图与原地输出。</td>
+  </tr>
+  <tr>
+    <td>image</td>
     <td><a href="../../image/blend_face_bg_part_two/README.md">blend_face_bg_part_two</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -808,6 +818,16 @@
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/iou/README.md">iou</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>计算两组矩形框之间的IoU/IoF，支持aligned/cross布局与FP16/FP32输入。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/iou3d/README.md">iou3d</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -908,6 +928,16 @@
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/rotated_iou/README.md">rotated_iou</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>计算两组二维旋转框之间的IoU/IoF，支持trans/is_cross组合与FP32输入。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/rotated_overlaps/README.md">rotated_overlaps</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -965,6 +995,16 @@
     <td>&check;</td>
     <td>AI Core</td>
     <td>对YOLOv2/v3目标检测网络的检测特征图进行数据重组和激活处理，将原始卷积输出转换为检测框坐标、目标置信度和类别概率三个输出。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_boxes_encode/README.md">yolo_boxes_encode</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>将锚框与真实框编码为YOLO回归delta，支持高精度/高性能模式与FP16/FP32输入。</td>
   </tr>
   <tr>
     <td>objdetect</td>
