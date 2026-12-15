@@ -18,6 +18,7 @@
 #include "opdev/op_log.h"
 #include "opdev/shape_utils.h"
 #include "opdev/platform.h"
+#include "op_api/aclnn_check.h"
 
 using namespace op;
 
@@ -72,7 +73,7 @@ const aclTensor* ROIAlignGrad(const aclTensor* gradOutput, const aclTensor* boxe
            roiEndMode);
 
     // A5(Regbase)不转私有格式，直接用 4D ViewShape + ND 格式；其他芯片经 TransData 转 5D，沿用 StorageShape
-    bool is950 = (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_3510);
+    bool is950 = IsRegBase(GetCurrentPlatformInfo().GetCurNpuArch());
     if (is950) {
         return ROIAlignGradRegbase(gradOutput, boxes, roisN, inputShape, pooledHeight, pooledWidth, spatialScale,
                                    samplingRatio, roiEndMode, executor);

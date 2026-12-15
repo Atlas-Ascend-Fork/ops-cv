@@ -24,6 +24,7 @@
 #include "opdev/data_type_utils.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/platform.h"
+#include "op_api/aclnn_check.h"
 #include "aclnn_kernels/common/op_error_check.h"
 
 using namespace op;
@@ -255,7 +256,7 @@ aclnnStatus aclnnRoiAlignV2BackwardGetWorkspaceSize(const aclTensor* gradOutput,
     CHECK_RET(boxesContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // A5不需要转为私有格式，直接按原格式传入；其他芯片需要转为私有格式NC1HWC0
-    bool is950 = (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_3510);
+    bool is950 = IsRegBase(GetCurrentPlatformInfo().GetCurNpuArch());
     const aclTensor* gradOutputForCompute = gradOutputContiguous;
     const aclTensor* roiAlignBackwardOut = nullptr;
     if (!is950) {

@@ -46,6 +46,8 @@ public:
             .ExtendCfgInfo("opFile.value", "rgb2_yuv422_apt")
             .ExtendCfgInfo("opInterface.value", "rgb2_yuv422");
         this->AICore().AddConfig("ascend950", aicoreConfig);
+        this->AICore().AddConfig("ascend960dt", aicoreConfig);
+        this->AICore().AddConfig("ascend960pr", aicoreConfig);
         this->AICore().AddConfig("ascend350", aicoreConfig);
     }
 };
