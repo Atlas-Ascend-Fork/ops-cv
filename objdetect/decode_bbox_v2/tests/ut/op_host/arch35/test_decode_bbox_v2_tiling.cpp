@@ -9,7 +9,10 @@
  */
 
 #include <iostream>
+#include <map>
+#include <string>
 #include <gtest/gtest.h>
+#include "base/err_mgr.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
 #include "../../../../op_kernel/arch35/decode_bbox_v2_tiling_struct.h"
@@ -228,6 +231,45 @@ TEST_F(DecodeBboxV2Tiling, dbv2_invalid_dtype_int64)
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
 
+TEST_F(DecodeBboxV2Tiling, dbv2_invalid_scales_length)
+{
+    struct DecodeBboxV2CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "DecodeBboxV2",
+        {
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("scales",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f})),
+            gert::TilingContextPara::OpAttr("decode_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.0f)),
+            gert::TilingContextPara::OpAttr("reversed_box", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+    auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    ASSERT_NE(messages[0].error_id, nullptr);
+    EXPECT_EQ(std::string(messages[0].error_id.get()), "EZ0025");
+    std::map<std::string, std::string> args;
+    for (size_t i = 0; i < messages[0].args_key.size(); ++i) {
+        ASSERT_NE(messages[0].args_key[i], nullptr);
+        ASSERT_NE(messages[0].args_value[i], nullptr);
+        args[messages[0].args_key[i].get()] = messages[0].args_value[i].get();
+    }
+    EXPECT_EQ(args.at("param_name"), "scales");
+    EXPECT_EQ(args.at("incorrect_size"), "3");
+    EXPECT_EQ(args.at("correct_size"), "4");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+
 TEST_F(DecodeBboxV2Tiling, dbv2_invalid_zero_scale)
 {
     struct DecodeBboxV2CompileInfo {
@@ -248,5 +290,19 @@ TEST_F(DecodeBboxV2Tiling, dbv2_invalid_zero_scale)
             gert::TilingContextPara::OpAttr("reversed_box", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+    auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    ASSERT_NE(messages[0].error_id, nullptr);
+    EXPECT_EQ(std::string(messages[0].error_id.get()), "EZ0026");
+    std::map<std::string, std::string> args;
+    for (size_t i = 0; i < messages[0].args_key.size(); ++i) {
+        ASSERT_NE(messages[0].args_key[i], nullptr);
+        ASSERT_NE(messages[0].args_value[i], nullptr);
+        args[messages[0].args_key[i].get()] = messages[0].args_value[i].get();
+    }
+    EXPECT_EQ(args.at("param_name"), "scales");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
