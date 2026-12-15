@@ -40,14 +40,14 @@
 | [aclnnThreeInterpolateBackward](../../image/three_interpolate_backward/docs/aclnnThreeInterpolateBackward.md) | 根据grad_x、idx、weight进行三点插值计算梯度得到grad_y。      |默认非确定性实现，不支持配置开启|默认确定性实现| - |
 | [aclnnUpsampleNearest1d](../../image/resize_nearest_neighbor_v2/docs/aclnnUpsampleNearest1d.md) | 对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
 | [aclnnUpsampleNearest2d](../../image/resize_nearest_neighbor_v2/docs/aclnnUpsampleNearest2d.md) | 对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
-| [aclnnUpsampleTrilinear3d](../../image/resize_upsample_trilinear/docs/aclnnUpsampleTrilinear3d.md) | 对由多个输入通道组成的输入信号应用三线性插值算法进行上采样。 |默认确定性实现|默认确定性实现| - |
+| [aclnnUpsampleTrilinear3d](../../image/resize_upsample_trilinear/docs/aclnnUpsampleTrilinear3d.md) | 对由多个输入通道组成的输入信号应用三线性插值算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
 | [aclnnUpsampleBicubic2d](../../image/upsample_bicubic2d/docs/aclnnUpsampleBicubic2d.md) | 对由多个输入通道组成的输入信号应用2D双三次上采样。           |默认确定性实现|默认确定性实现| - |
 | [aclnnUpsampleBicubic2dAA](../../image/upsample_bicubic2d_aa/docs/aclnnUpsampleBicubic2dAA.md) | 对由多个输入通道组成的输入信号应用双三次抗锯齿算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
-| [aclnnUpsampleBicubic2dAAGrad](../../image/upsample_bicubic2d_aa_grad/docs/aclnnUpsampleBicubic2dAAGrad.md) | [aclnnUpsampleBicubic2dAA](../../image/upsample_bicubic2d_aa/docs/aclnnUpsampleBicubic2dAA.md)的反向传播。 |默认确定性实现|默认非确定性实现，支持配置开启| - |
+| [aclnnUpsampleBicubic2dAAGrad](../../image/upsample_bicubic2d_aa_grad/docs/aclnnUpsampleBicubic2dAAGrad.md) | [aclnnUpsampleBicubic2dAA](../../image/upsample_bicubic2d_aa/docs/aclnnUpsampleBicubic2dAA.md)的反向传播。 |默认确定性实现|默认非确定性实现，支持配置开启| 默认非确定性实现，支持配置开启 |
 | [aclnnUpsampleBicubic2dBackward](../../image/upsample_bicubic2d_grad/docs/aclnnUpsampleBicubic2dBackward.md) | [aclnnUpsampleBicubic2d](../../image/upsample_bicubic2d/docs/aclnnUpsampleBicubic2d.md)的反向传播。 |默认非确定性实现，支持配置开启|默认非确定性实现，支持配置开启| - |
 | [aclnnUpsampleBilinear2d](../../image/upsample_bilinear2d/docs/aclnnUpsampleBilinear2d.md) | 对由多个输入通道组成的输入信号应用2D双线性上采样。|默认确定性实现|默认确定性实现| - |
-| [aclnnUpsampleBilinear2dAA](../../image/upsample_bilinear2d_aa/docs/aclnnUpsampleBilinear2dAA.md) | 对由多个输入通道组成的输入信号应用2D双线性抗锯齿上采样。|默认确定性实现|默认确定性实现| - |
-| [aclnnUpsampleBilinear2dAABackward](../../image/upsample_bilinear2d_aa_backward/docs/aclnnUpsampleBilinear2dAABackward.md) | [aclnnUpsampleBilinear2dAA](../../image/upsample_bilinear2d_aa/docs/aclnnUpsampleBilinear2dAA.md)的反向传播。 |默认确定性实现|默认非确定性实现，支持配置开启| - |
+| [aclnnUpsampleBilinear2dAA](../../image/upsample_bilinear2d_aa/docs/aclnnUpsampleBilinear2dAA.md) | 对由多个输入通道组成的输入信号应用2D双线性抗锯齿上采样。|默认确定性实现|默认确定性实现| 默认确定性实现 |
+| [aclnnUpsampleBilinear2dAABackward](../../image/upsample_bilinear2d_aa_backward/docs/aclnnUpsampleBilinear2dAABackward.md) | [aclnnUpsampleBilinear2dAA](../../image/upsample_bilinear2d_aa/docs/aclnnUpsampleBilinear2dAA.md)的反向传播。 |默认确定性实现|默认非确定性实现，支持配置开启| 默认非确定性实现，支持配置开启 |
 | [aclnnUpsampleBilinear2dBackward](../../image/resize_bilinear_v2_grad/docs/aclnnUpsampleBilinear2dBackward.md) | [aclnnUpsampleBilinear2d](../../image/upsample_bilinear2d/docs/aclnnUpsampleBilinear2d.md)的反向传播。 |默认非确定性实现，支持配置开启|默认非确定性实现，支持配置开启| 默认非确定性实现，支持配置开启 |
 | [aclnnUpsampleBilinear2dBackwardV2](../../image/upsample_bilinear2d_grad/docs/aclnnUpsampleBilinear2dBackwardV2.md) | [aclnnUpsampleBilinear2d](../../image/upsample_bilinear2d/docs/aclnnUpsampleBilinear2d.md)的反向传播。 |默认确定性实现|默认非确定性实现，支持配置开启| - |
 | [aclnnUpsampleLinear1d](../../image/upsample_linear1d/docs/aclnnUpsampleLinear1d.md) | 对由多个输入通道组成的输入信号应用线性插值算法进行上采样。 |默认确定性实现|默认确定性实现| - |
@@ -59,11 +59,11 @@
 | [aclnnUpsampleNearest1dV2](../../image/upsample_nearest3d/docs/aclnnUpsampleNearest1dV2.md) | 对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
 | [aclnnUpsampleNearest2dV2](../../image/upsample_nearest3d/docs/aclnnUpsampleNearest2dV2.md) | 对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
 | [aclnnUpsampleNearest3d](../../image/upsample_nearest3d/docs/aclnnUpsampleNearest3d.md) | 对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
-| [aclnnUpsampleNearest3dBackward](../../image/upsample_nearest3d_grad/docs/aclnnUpsampleNearest3dBackward.md) | [aclnnUpsampleNearest3d](../../image/upsample_nearest3d/docs/aclnnUpsampleNearest3d.md)的反向传播。 |默认确定性实现|默认确定性实现| - |
-| [aclnnUpsampleNearestExact1dBackward](../../image/upsample_nearest_exact2d_grad/docs/aclnnUpsampleNearestExact1dBackward.md) | [aclnnUpsampleNearestExact1d](../../image/upsample_nearest/docs/aclnnUpsampleNearestExact1d.md)的反向传播。 |默认确定性实现|默认确定性实现| - |
-| [aclnnUpsampleNearestExact2dBackward](../../image/upsample_nearest_exact2d_grad/docs/aclnnUpsampleNearestExact2dBackward.md) | [aclnnUpsampleNearestExact2d](../../image/upsample_nearest/docs/aclnnUpsampleNearestExact2d.md)的反向传播。 |默认确定性实现|默认确定性实现| - |
-| [aclnnUpsampleNearestExact3d](../../image/upsample_nearest_exact3d/docs/aclnnUpsampleNearestExact3d.md) | 对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。 |默认确定性实现|默认确定性实现| - |
-| [aclnnUpsampleNearestExact3dBackward](../../image/upsample_nearest_exact3d_grad/docs/aclnnUpsampleNearestExact3dBackward.md) | [aclnnUpsampleNearestExact3d](../../image/upsample_nearest_exact3d/docs/aclnnUpsampleNearestExact3d.md)的反向传播。 |默认确定性实现|默认确定性实现| - |
+| [aclnnUpsampleNearest3dBackward](../../image/upsample_nearest3d_grad/docs/aclnnUpsampleNearest3dBackward.md) | [aclnnUpsampleNearest3d](../../image/upsample_nearest3d/docs/aclnnUpsampleNearest3d.md)的反向传播。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
+| [aclnnUpsampleNearestExact1dBackward](../../image/upsample_nearest_exact2d_grad/docs/aclnnUpsampleNearestExact1dBackward.md) | [aclnnUpsampleNearestExact1d](../../image/upsample_nearest/docs/aclnnUpsampleNearestExact1d.md)的反向传播。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
+| [aclnnUpsampleNearestExact2dBackward](../../image/upsample_nearest_exact2d_grad/docs/aclnnUpsampleNearestExact2dBackward.md) | [aclnnUpsampleNearestExact2d](../../image/upsample_nearest/docs/aclnnUpsampleNearestExact2d.md)的反向传播。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
+| [aclnnUpsampleNearestExact3d](../../image/upsample_nearest_exact3d/docs/aclnnUpsampleNearestExact3d.md) | 对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
+| [aclnnUpsampleNearestExact3dBackward](../../image/upsample_nearest_exact3d_grad/docs/aclnnUpsampleNearestExact3dBackward.md) | [aclnnUpsampleNearestExact3d](../../image/upsample_nearest_exact3d/docs/aclnnUpsampleNearestExact3d.md)的反向传播。 |默认确定性实现|默认确定性实现| 默认确定性实现 |
 | [aclnnUpsampleTrilinear3dBackward](../../image/upsample_trilinear3d_backward/docs/aclnnUpsampleTrilinear3dBackward.md) | [aclnnUpsampleTrilinear3d](../../image/resize_upsample_trilinear/docs/aclnnUpsampleTrilinear3d.md)的反向传播。 |默认确定性实现|默认确定性实现| - |
 | [aclnnCIoU](../../objdetect/ciou/docs/aclnnCIoU.md)          | 用于边界框回归的损失函数，在IoU的基础上同时考虑了中心点距离、宽高比和重叠面积，以更全面地衡量预测框与真实框之间的差异。 | - |默认确定性实现| - |
 | [aclnnIou](../../objdetect/iou_v2/docs/aclnnIou.md)          | 计算两组矩形框（预测框bBox与真值框gtBox）的交并比（IoU）或前景交叉比（IOF），用于评估其重叠程度。 |默认确定性实现|默认确定性实现| - |
