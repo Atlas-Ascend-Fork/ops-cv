@@ -228,7 +228,9 @@ ge::graphStatus UpsampleBicubic2dAAGradRegbaseTiling::CheckInputParams()
                 ReportBicubicGradMissingArgument(context_->GetNodeName(), "gradOutput", "input shape is missing"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(outY == nullptr,
-                ReportBicubicGradTilingError(context_->GetNodeName(), "output shape container is missing"),
+                ReportBicubicGradTilingError(context_->GetNodeName(),
+                                             "output shape is null in the tiling context; check the TilingContext "
+                                             "construction"),
                 return ge::GRAPH_FAILED);
     auto inputShape = EnsureNotScalar(inputX->GetStorageShape());
     auto outShape = EnsureNotScalar(outY->GetStorageShape());
@@ -274,9 +276,12 @@ ge::graphStatus UpsampleBicubic2dAAGradRegbaseTiling::CheckInputShapeAndAttr()
                     "N and C dimensions must match"),
                 return ge::GRAPH_FAILED);
     auto* attrs = context_->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr,
-                ReportBicubicGradTilingError(context_->GetNodeName(), "attribute container is missing"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        attrs == nullptr,
+        ReportBicubicGradTilingError(context_->GetNodeName(),
+                                     "operator attributes are null in the tiling context; check the TilingContext "
+                                     "construction"),
+        return ge::GRAPH_FAILED);
     auto outputSize = attrs->GetAttrPointer<gert::ContinuousVector>(CONST_0);
     OP_CHECK_IF(
         outputSize == nullptr,
@@ -411,7 +416,9 @@ ge::graphStatus UpsampleBicubic2dAAGradRegbaseTiling::Init()
     if (tilingData_ == nullptr) {
         tilingData_ = context_->GetTilingData<UpsampleBicubic2dAAGradRegBaseTilingData>();
         OP_CHECK_IF(tilingData_ == nullptr,
-                    ReportBicubicGradTilingError(context_->GetNodeName(), "tiling data container is missing"),
+                    ReportBicubicGradTilingError(context_->GetNodeName(), "tiling data buffer is null in the tiling "
+                                                                          "context; check the TilingContext "
+                                                                          "construction"),
                     return ge::GRAPH_FAILED);
     }
     baseTiling_.isDeterministic = context_->GetDeterministic();
@@ -441,7 +448,9 @@ ge::graphStatus UpsampleBicubic2dAAGradRegbaseTiling::DoTiling()
     context_->SetBlockDim(baseTiling_.realCoreNum);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_IF(workspaces == nullptr,
-                ReportBicubicGradTilingError(context_->GetNodeName(), "workspace size container is missing"),
+                ReportBicubicGradTilingError(context_->GetNodeName(), "workspace size buffer is null in the tiling "
+                                                                      "context; check the TilingContext "
+                                                                      "construction"),
                 return ge::GRAPH_FAILED);
     workspaces[0] = WORKSPACE_SIZE;
     if (isDeterministic == 1 && schId == 0) {
