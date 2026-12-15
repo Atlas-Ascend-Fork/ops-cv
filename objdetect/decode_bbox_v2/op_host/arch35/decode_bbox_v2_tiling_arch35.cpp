@@ -112,14 +112,15 @@ ge::graphStatus CheckInputs(gert::TilingContext* ctx, int64_t& dim0, bool& rever
     const auto* scalesVec = attrs->GetListFloat(0);
     int64_t scalesLen = (scalesVec != nullptr) ? static_cast<int64_t>(scalesVec->GetSize()) : kScalesLen;
     if (scalesLen != kScalesLen) {
-        OP_LOGE(nodeName, "scales length must be 4, got %ld", scalesLen);
+        OP_LOGE_FOR_INVALID_LISTSIZE(nodeName, "scales", std::to_string(scalesLen).c_str(), "4");
         return ge::GRAPH_FAILED;
     }
     if (scalesVec != nullptr) {
         const float* data = scalesVec->GetData();
         for (int64_t i = 0; i < kScalesLen; i++) {
             if (data[i] == 0.0f) {
-                OP_LOGE(nodeName, "scales[%ld] must be non-zero, got %f", i, data[i]);
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "scales", std::to_string(data[i]).c_str(),
+                                                      "The value of scales cannot be zero");
                 return ge::GRAPH_FAILED;
             }
             scales[i] = data[i];
