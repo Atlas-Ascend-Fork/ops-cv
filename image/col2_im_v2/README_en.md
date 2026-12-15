@@ -69,6 +69,13 @@ The summation subscripts must satisfy $h = h\_col \times strideH - padH + h\_k \
       <td>ND</td>
     </tr>
     <tr>
+      <td>y</td>
+      <td>Output</td>
+      <td>col2im computation result. It corresponds to y in the formula. The shape is (N, C, outH, outW), and the dtype is the same as that of x.</td>
+      <td>FLOAT, FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>dilation</td>
       <td>Attr</td>
       <td>Dilation intervals of the sliding window (dilH, dilW). It is a ListInt of length 2. Each element must be greater than 0.</td>
@@ -88,13 +95,6 @@ The summation subscripts must satisfy $h = h\_col \times strideH - padH + h\_k \
       <td>Sliding window stride (strideH, strideW). It is a ListInt of length 2. Each element must be greater than 0.</td>
       <td>ListInt</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>y</td>
-      <td>Output</td>
-      <td>col2im computation result. It corresponds to y in the formula. The shape is (N, C, outH, outW), and the dtype is the same as that of x.</td>
-      <td>FLOAT, FLOAT16</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 
@@ -120,7 +120,7 @@ The summation subscripts must satisfy $h = h\_col \times strideH - padH + h\_k \
   <tr>
     <td>Graph mode invocation</td>
     <td><a href="./examples/test_geir_col2_im_v2.cpp">test_geir_col2_im_v2</a></td>
-    <td>Refer to <a href="../../docs/zh/invocation/quick_op_invocation.md">Operator Invocation</a> to complete operator compilation and verification.</td>
+    <td>Calls the Col2ImV2 operator by constructing a graph in the <a href="./op_graph/col2_im_v2_proto.h">operator IR</a> mode. Refer to the <a href="../../docs/en/invocation/quick_op_invocation.md">Operator Invocation</a> to complete operator compilation and verification.</td>
   </tr>
 </tbody>
 </table>

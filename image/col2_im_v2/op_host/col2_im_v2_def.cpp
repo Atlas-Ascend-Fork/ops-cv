@@ -23,26 +23,23 @@ public:
         // dtype 组合（共 2 组，位置一一对应）：
         //   组1: x=fp32, output_size=int32, kernel_size=int32, y=fp32
         //   组2: x=fp16, output_size=int32, kernel_size=int32, y=fp16
-        this->Input("x")                                        // 输入x定义
-            .ParamType(REQUIRED)                                // 必选输入
-            .DataType({ge::DT_FLOAT, ge::DT_FLOAT16})           // 支持数据类型
-            .Format({ge::FORMAT_ND, ge::FORMAT_ND})             // 支持format格式
-            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND}) // 未确定大小shape对应format格式
-            .AutoContiguous();                                  // 内存自动连续化
+        this->Input("x")                                         // 输入x定义
+            .ParamType(REQUIRED)                                 // 必选输入
+            .DataType({ge::DT_FLOAT, ge::DT_FLOAT16})            // 支持数据类型
+            .Format({ge::FORMAT_ND, ge::FORMAT_ND})              // 支持format格式
+            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND}); // 未确定大小shape对应format格式
         this->Input("output_size")
             .ParamType(REQUIRED)
             .ValueDepend(REQUIRED) // 值依赖输入
             .DataType({ge::DT_INT32, ge::DT_INT32})
             .Format({ge::FORMAT_ND, ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND})
-            .AutoContiguous();
+            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND});
         this->Input("kernel_size")
             .ParamType(REQUIRED)
             .ValueDepend(REQUIRED) // 值依赖输入
             .DataType({ge::DT_INT32, ge::DT_INT32})
             .Format({ge::FORMAT_ND, ge::FORMAT_ND})
-            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND})
-            .AutoContiguous();
+            .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND});
         this->Output("y") // 输出y定义
             .ParamType(REQUIRED)
             .DataType({ge::DT_FLOAT, ge::DT_FLOAT16})

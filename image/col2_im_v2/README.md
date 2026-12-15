@@ -67,6 +67,13 @@ $$
       <td>ND</td>
     </tr>
     <tr>
+      <td>y</td>
+      <td>输出</td>
+      <td>col2im计算结果，公式中的y，shape为(N, C, outH, outW)，dtype与x相同。</td>
+      <td>FLOAT、FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>dilation</td>
       <td>属性</td>
       <td>滑窗空洞间隔(dilH, dilW)，长度为2的ListInt，元素取值大于0。</td>
@@ -86,13 +93,6 @@ $$
       <td>滑窗步长(strideH, strideW)，长度为2的ListInt，元素取值大于0。</td>
       <td>ListInt</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>y</td>
-      <td>输出</td>
-      <td>col2im计算结果，公式中的y，shape为(N, C, outH, outW)，dtype与x相同。</td>
-      <td>FLOAT、FLOAT16</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 
@@ -118,7 +118,7 @@ $$
   <tr>
     <td>图模式调用</td>
     <td><a href="./examples/test_geir_col2_im_v2.cpp">test_geir_col2_im_v2</a></td>
-    <td>参见<a href="../../docs/zh/invocation/quick_op_invocation.md">算子调用</a>完成算子编译和验证。</td>
+    <td>通过<a href="./op_graph/col2_im_v2_proto.h">算子IR</a>构图方式调用Col2ImV2算子，参见<a href="../../docs/zh/invocation/quick_op_invocation.md">算子调用</a>完成算子编译和验证。</td>
   </tr>
 </tbody>
 </table>

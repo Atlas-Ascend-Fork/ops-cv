@@ -171,23 +171,23 @@ static ge::graphStatus ValidateAttr(gert::TilingContext* context, Col2ImV2Geom& 
 {
     OP_CHECK_IF(
         ReadAttrVec(context, kDilationAttrIdx, "dilation", 1, geom.dilationH, geom.dilationW) != ge::GRAPH_SUCCESS,
-        OP_LOGE(context, "ReadAttrVec dilation failed"), return ge::GRAPH_FAILED);
+        OP_LOGE_WITHOUT_REPORT(context, "ReadAttrVec dilation failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ReadAttrVec(context, kPaddingAttrIdx, "padding", 0, geom.paddingH, geom.paddingW) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ReadAttrVec padding failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "ReadAttrVec padding failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ReadAttrVec(context, kStrideAttrIdx, "stride", 1, geom.strideH, geom.strideW) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ReadAttrVec stride failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "ReadAttrVec stride failed"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
 // ========== ValidateInputs 调度器 ==========
 static ge::graphStatus ValidateInputs(gert::TilingContext* context, Col2ImV2Geom& geom)
 {
-    OP_CHECK_IF(ValidateDtype(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateDtype failed"),
+    OP_CHECK_IF(ValidateDtype(context) != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context, "ValidateDtype failed"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateShape(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateShape failed"),
+    OP_CHECK_IF(ValidateShape(context) != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context, "ValidateShape failed"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateAttr(context, geom) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateAttr failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateAttr(context, geom) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateAttr failed"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -210,6 +210,26 @@ static ge::graphStatus ReadConstSize(gert::TilingContext* context, int32_t idx, 
     return ge::GRAPH_SUCCESS;
 }
 
+// ========== ValidateColHW（ho/wo 零值扫描与 int64 乘法溢出校验）==========
+static ge::graphStatus ValidateColHW(gert::TilingContext* context, const Col2ImV2Geom& geom)
+{
+    // 除法守卫要求除数非零，先排除 colH/colW 为 0 的情形
+    OP_CHECK_IF(
+        geom.colH <= 0 || geom.colW <= 0,
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context->GetNodeName(), "output_size, kernel_size, dilation, padding, stride",
+            ("colH=" + std::to_string(geom.colH) + ", colW=" + std::to_string(geom.colW)).c_str(), "ho/wo must be > 0"),
+        return ge::GRAPH_FAILED);
+    // ho*wo 随后与 x.dim(2) 做相等比较，乘法前保证乘积不溢出 int64
+    OP_CHECK_IF(geom.colH > INT64_MAX / geom.colW,
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "output_size, kernel_size, dilation, padding, stride",
+                    ("colH=" + std::to_string(geom.colH) + ", colW=" + std::to_string(geom.colW)).c_str(),
+                    "ho*wo must be <= INT64_MAX"),
+                return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
 // ========== 跨参数约束与 32 位值域保护 ==========
 static ge::graphStatus ComputeGeometry(gert::TilingContext* context, Col2ImV2Geom& geom)
 {
@@ -224,7 +244,15 @@ static ge::graphStatus ComputeGeometry(gert::TilingContext* context, Col2ImV2Geo
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(geom.paddingH > (INT64_MAX - geom.outH) / 2 || geom.paddingW > (INT64_MAX - geom.outW) / 2 ||
                     geom.kernelH - 1 > INT64_MAX / geom.dilationH || geom.kernelW - 1 > INT64_MAX / geom.dilationW,
-                OP_LOGE(context, "Sliding-window padding or dilation term exceeds INT64_MAX"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "output_size, kernel_size, dilation, padding",
+                    ("output_size=(" + std::to_string(geom.outH) + ", " + std::to_string(geom.outW) +
+                     "), kernel_size=(" + std::to_string(geom.kernelH) + ", " + std::to_string(geom.kernelW) +
+                     "), dilation=(" + std::to_string(geom.dilationH) + ", " + std::to_string(geom.dilationW) +
+                     "), padding=(" + std::to_string(geom.paddingH) + ", " + std::to_string(geom.paddingW) + ")")
+                        .c_str(),
+                    "2*padding + output_size and dilation*(kernel_size-1) must be <= INT64_MAX"),
+                return ge::GRAPH_FAILED);
     // 整数除法向零截断，先拒绝负分子，避免将非法窗口算为 1。
     const int64_t numeratorH = geom.outH + 2 * geom.paddingH - geom.dilationH * (geom.kernelH - 1) - 1;
     const int64_t numeratorW = geom.outW + 2 * geom.paddingW - geom.dilationW * (geom.kernelW - 1) - 1;
@@ -236,6 +264,8 @@ static ge::graphStatus ComputeGeometry(gert::TilingContext* context, Col2ImV2Geo
                 return ge::GRAPH_FAILED);
     geom.colH = numeratorH / geom.strideH + 1;
     geom.colW = numeratorW / geom.strideW + 1;
+    OP_CHECK_IF(ValidateColHW(context, geom) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateColHW failed"), return ge::GRAPH_FAILED);
     // x.dim(2) 必须等于 ho*wo
     OP_CHECK_IF(xShape.GetDim(2) != geom.colH * geom.colW,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "x",
@@ -314,21 +344,21 @@ static ge::graphStatus Col2ImV2TilingFunc(gert::TilingContext* context)
 {
     // 1. validate inputs (dtype/shape/attr)
     Col2ImV2Geom geom;
-    OP_CHECK_IF(ValidateInputs(context, geom) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateInputs failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateInputs(context, geom) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ValidateInputs failed"), return ge::GRAPH_FAILED);
     // 2. read const tensor values (值依赖输入)
     OP_CHECK_IF(ReadConstSize(context, kOutputSizeIdx, "output_size", geom.outH, geom.outW) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ReadConstSize output_size failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "ReadConstSize output_size failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ReadConstSize(context, kKernelSizeIdx, "kernel_size", geom.kernelH, geom.kernelW) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ReadConstSize kernel_size failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "ReadConstSize kernel_size failed"), return ge::GRAPH_FAILED);
     // 3. cross-param checks + geometry
-    OP_CHECK_IF(ComputeGeometry(context, geom) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ComputeGeometry failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ComputeGeometry(context, geom) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "ComputeGeometry failed"), return ge::GRAPH_FAILED);
     // 4. platform info
     uint64_t ubSize;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
     // 5. fill tiling data
     Col2ImV2TilingData* tiling = context->GetTilingData<Col2ImV2TilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
