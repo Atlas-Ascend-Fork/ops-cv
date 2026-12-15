@@ -153,7 +153,7 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
       <td>inputSize(aclIntArray*)</td>
       <td>输入</td>
       <td>表示输出`gradInput`的空间大小。</td>
-      <td><ul><li>size为5，且最后三个元素均大于零。</li><li>当输入`gradOut`的数据格式为NCDHW时，表示输出`gradInput`分别在N、C、D、H和W维度上的空间大小；当输入`gradOut`的数据格式为NDHWC时，表示输出`gradInput`分别在N、D、H、W和C维度上的空间大小。</li></ul></td>
+      <td><ul><li>size为5，且最后三个元素均大于零。</li><li>表示输出`gradInput`分别在N、C、D、H和W维度上的空间大小。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -277,6 +277,11 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
     </tr>
     <tr>
       <td>gradInput在D、H、W维度上的size与inputSize[2]、inputSize[3]、inputSize[4]不一致。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>gradOut与gradInput的数据格式不一致。</td>
     </tr>
   </tbody></table>
 

@@ -204,6 +204,11 @@ aclnnStatus aclnnUpsampleNearest1dV2(
     <tr>
       <td>self的C维或者L维的取值小于等于0。</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>self、out均为非空Tensor时，out的N维或C维与self不一致。</td>
+    </tr>
   </tbody></table>
 
 ## aclnnUpsampleNearest1dV2
