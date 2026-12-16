@@ -48,6 +48,18 @@
   - align\_corners=False，half\_pixel\_centers=False：$h = \min(\lfloor h' \times \text{scaleH} \rfloor, H_{in} - 1)$
   - align\_corners=True，half\_pixel\_centers=True：非法组合，不支持，详见[约束说明](#约束说明)。
 
+  说明：scales取默认值，或scales的分量与$H_{out}/H_{in}$、$W_{out}/W_{in}$一致时，按上述映射得到的源下标不会超出$[0, H_{in} - 1]$与$[0, W_{in} - 1]$。在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上，align\_corners=False且scales的分量大于0时，反向累加不进行上述$\min$钳位：若按该分量的倒数计算的源下标超出上界（仅在scales与尺寸比不一致时出现），这些输出位置的梯度不累加到任何输入位置；但$H_{in} = H_{out}$且$W_{in} = W_{out}$时梯度原样回传，显式scales不参与计算。其余情形下，等价地，$y(N, C, h, w)$是以下范围内输出位置梯度的累加和，与接口[aclnnUpsampleNearest2dBackward](../upsample_nearest2d_grad/docs/aclnnUpsampleNearest2dBackward.md)文档中的计算公式一致（该文档公式中的scaleH、scaleW与本文的scaleH、scaleW互为倒数，显式scales时即入参`scalesH`、`scalesW`的取值，代换后公式相同）：
+
+  $$
+  \text{srcH} = \min(\lceil h / \text{scaleH} - o \rceil, H_{out}), \quad \text{srcHUp} = \min(\lceil (h + 1) / \text{scaleH} - o \rceil, H_{out})
+  $$
+
+  $$
+  h' \in [\text{srcH}, \text{srcHUp}), \quad w' \in [\text{srcW}, \text{srcWUp})
+  $$
+
+  其中srcW、srcWUp按W方向同法计算，$o$在half\_pixel\_centers=True时取0.5，否则取0。
+
 ## 参数说明
 
 <table style="undefined;table-layout: fixed; width: 1550px"><colgroup>

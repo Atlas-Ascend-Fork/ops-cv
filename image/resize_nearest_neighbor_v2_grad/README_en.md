@@ -50,6 +50,18 @@ English | [简体中文](./README.md)
   - align\_corners=False, half\_pixel\_centers=False: $h = \min(\lfloor h' \times \text{scaleH} \rfloor, H_{in} - 1)$
   - align\_corners=True, half\_pixel\_centers=True: illegal combination, not supported. For details, see [Constraints](#constraints).
 
+  Note: When `scales` takes the default value, or its components are consistent with $H_{out}/H_{in}$ and $W_{out}/W_{in}$, the source indices obtained through the mapping above never fall outside $[0, H_{in} - 1]$ or $[0, W_{in} - 1]$. On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, when align\_corners=False and a component of `scales` is greater than 0, the backward accumulation does not apply the $\min$ clamping above: if the source index computed from the reciprocal of that component exceeds the upper bound (which happens only when `scales` is inconsistent with the size ratio), the gradients of these output positions are not accumulated to any input position; when $H_{in} = H_{out}$ and $W_{in} = W_{out}$, however, the gradient is passed through unchanged and the explicit `scales` does not participate in the calculation. In the remaining cases, $y(N, C, h, w)$ is equivalently the accumulated sum of the gradients of the output positions in the following ranges, consistent with the calculation formula in the document of the [aclnnUpsampleNearest2dBackward](../upsample_nearest2d_grad/docs/aclnnUpsampleNearest2dBackward_en.md) interface, where the scaleH and scaleW in that document's formulas are the reciprocals of the scaleH and scaleW in this README (equal to the values of the parameters `scalesH` and `scalesW` when `scales` is explicit), so the formulas are identical after the substitution:
+
+  $$
+  \text{srcH} = \min(\lceil h / \text{scaleH} - o \rceil, H_{out}), \quad \text{srcHUp} = \min(\lceil (h + 1) / \text{scaleH} - o \rceil, H_{out})
+  $$
+
+  $$
+  h' \in [\text{srcH}, \text{srcHUp}), \quad w' \in [\text{srcW}, \text{srcWUp})
+  $$
+
+  In the formulas, srcW and srcWUp are calculated in the same way along the W direction, and $o$ is 0.5 when half\_pixel\_centers=True and 0 otherwise.
+
 ## Parameter Description
 
 <table style="undefined;table-layout: fixed; width: 1550px"><colgroup>

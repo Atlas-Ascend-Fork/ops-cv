@@ -611,6 +611,10 @@ class ResizeNearestNeighborV2GradTestSpec:
                     )
                 coord = (dst + 0.5) * s if self.half_pixel_centers else dst * s
                 idx = torch.floor(coord).long()
+                # Not clamped: an explicit scale that disagrees with the size
+                # ratio pushes trailing positions past in_len - 1, and
+                # ``_scatter_axis`` drops them exactly as the golden does.
+                return idx
             return torch.clamp(idx, max=in_len - 1)
 
         def _scatter_axis(self, g, axis, in_len, scale):
@@ -622,7 +626,12 @@ class ResizeNearestNeighborV2GradTestSpec:
             acc = torch.zeros(
                 (flat.shape[0], int(in_len)), dtype=g.dtype, device=g.device
             )
-            acc.index_add_(-1, idx, flat)
+            keep = idx < in_len
+            acc.index_add_(
+                -1,
+                idx[keep],
+                flat.index_select(-1, keep.nonzero(as_tuple=True)[0]),
+            )
             return acc.reshape(*lead, int(in_len)).movedim(-1, axis).contiguous()
 
         def __call__(self, grads, size, **kwargs):
@@ -641,7 +650,14 @@ class ResizeNearestNeighborV2GradTestSpec:
 
             s_h, s_w = self.scales
             explicit = s_h is not None or s_w is not None
-            if not self.align_corners and not explicit:
+            out_hw = [int(g_nchw.shape[-2]), int(g_nchw.shape[-1])]
+            if out_hw == [h_in, w_in]:
+                # Same-size pass-through, mirroring the golden
+                # (``_nearest_grad_2d`` returns the gradient unchanged before
+                # any dispatch) and the device's ALL_COPY tiling path: the
+                # explicit scales never participate when out == in.
+                gx = g_nchw.clone()
+            elif not self.align_corners and not explicit:
                 # autograd through the public forward API
                 x = torch.zeros(
                     (
@@ -761,9 +777,10 @@ class AclnnUpsampleNearest2dBackwardTestSpec:
         Path independence from the golden: the golden calls the ATen backward
         entry (or the ``tf.raw_ops`` / transpose routes) directly, while this
         reference differentiates a FORWARD call - the public
-        ``F.interpolate`` where it can express the case, the ATen forward
-        otherwise - and only falls back to the explicit transposed scatter on
-        the combinations where a native entry is measurably unfaithful.
+        ``F.interpolate`` where it can express the case - and only falls back
+        to the explicit transposed scatter on the combinations where a native
+        entry is measurably unfaithful (align_corners, and explicit scales,
+        whose out-of-range source indices ATen clamps instead of dropping).
         """
 
         def __init__(
@@ -790,11 +807,14 @@ class AclnnUpsampleNearest2dBackwardTestSpec:
             normalized by the caller - the two entries disagree on how an
             unset scale is spelled, not on what it means.
 
-            Only align_corners leaves the native entries, because it has no
-            ATen nearest equivalent. Everything else dispatches to ATen so
-            that the golden inherits its scales contract verbatim, including
-            the ``out == in`` / ``out == 2*in`` short-circuit that the plain
-            backward applies and the exact one does not.
+            Only align_corners and explicit scales leave the native entries:
+            align_corners has no ATen nearest equivalent, and the ATen
+            backward of an explicit scale clamps the out-of-range source
+            index (or drops the scale on the ``out == in`` / ``out == 2*in``
+            short-circuit) instead of dropping the position like the device
+            does. Default scales dispatch to ATen so the reference inherits
+            its contract verbatim; ``out == in`` is a same-size pass-through
+            with the scale ignored, as on the device.
             """
             import torch.nn.functional as F
 
@@ -805,28 +825,28 @@ class AclnnUpsampleNearest2dBackwardTestSpec:
                 # align_corners has no ATen nearest equivalent at all.
                 gx = self._scatter_axis(g_nchw, -2, h_in, s_h)
                 return self._scatter_axis(gx, -1, w_in, s_w)
-            x = torch.zeros(
-                (int(g_nchw.shape[0]), int(g_nchw.shape[1]), h_in, w_in),
-                dtype=g_nchw.dtype,
-                device=self.device,
-                requires_grad=True,
-            )
+            if [out_h, out_w] == [h_in, w_in]:
+                # Same-size pass-through, as the golden and the device's
+                # ALL_COPY tiling path do; the explicit scale never
+                # participates when out == in.
+                return g_nchw.clone()
             if s_h is None and s_w is None:
+                x = torch.zeros(
+                    (int(g_nchw.shape[0]), int(g_nchw.shape[1]), h_in, w_in),
+                    dtype=g_nchw.dtype,
+                    device=self.device,
+                    requires_grad=True,
+                )
                 mode = "nearest-exact" if self.half_pixel_centers else "nearest"
                 y = F.interpolate(x, size=(out_h, out_w), mode=mode)
-            else:
-                # F.interpolate derives the output length from scale_factor,
-                # so it cannot express "explicit scale + declared output
-                # length"; differentiate the ATen forward of the same
-                # semantic instead of dropping the scale.
-                fwd = (
-                    torch.ops.aten._upsample_nearest_exact2d
-                    if self.half_pixel_centers
-                    else torch.ops.aten.upsample_nearest2d
-                )
-                y = fwd(x, [out_h, out_w], s_h, s_w)
-            (gx,) = torch.autograd.grad(y, x, grad_outputs=g_nchw)
-            return gx
+                (gx,) = torch.autograd.grad(y, x, grad_outputs=g_nchw)
+                return gx
+            # Explicit scales: the ATen backward clamps out-of-range source
+            # indices (or drops the scale on out == in / out == 2*in), while
+            # the device accumulates without the clamp and drops the
+            # out-of-range positions; share the golden's scatter semantics.
+            gx = self._scatter_axis(g_nchw, -2, h_in, s_h)
+            return self._scatter_axis(gx, -1, w_in, s_w)
 
         def __call__(
             self,
