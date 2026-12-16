@@ -3,7 +3,7 @@
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Not supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -30,7 +30,7 @@
   $findices$ records the face index corresponding to the minimum depth of each pixel, and $barycentric$ records the perspective-corrected interpolation of the barycentric coordinates of each vertex relative to the face recorded in $findices$.
   The Z-Buffer used in the computation records the minimum depth $z_{\min}(x, y)$ of each pixel $(x, y)$ and the triangle face index $\text{face\_idx}(x, y)$ corresponding to that depth.
 
-The computation process is as follows:
+  The computation process is as follows:
   For each triangle face $f$ in space:
 
   1. Convert the three vertex coordinates $(v_0, v_1, v_2)$ of $f$ to screen coordinates $(v_{s0}, v_{s1}, v_{s2})$
@@ -61,7 +61,7 @@ The computation process is as follows:
          \quad \text{face\_idx}(x_i, y_i) \gets \min(\text{face\_idx}(x_i, y_i),\ f)
          $$
 
-After processing all triangular faces in space according to the above steps, for each pixel $v_i = (x_i, y_i)$ on the screen of size $height * width$:
+  After processing all triangular faces in space according to the above steps, for each pixel $v_i = (x_i, y_i)$ on the screen of size $height * width$:
 
   1. Take the face index $f_{idx}$ corresponding to $v_i$ from the Z-Buffer, $findices (x_i, y_i) \gets f_{idx}$
   2. Convert the three vertex coordinates $(v_0, v_1, v_2)$ of $f_{idx}$ to screen coordinates $(v_{s0}, v_{s1}, v_{s2})$
@@ -70,7 +70,7 @@ After processing all triangular faces in space according to the above steps, for
   5. Compute the perspective-corrected interpolation $(\tilde{\alpha}, \tilde{\beta}, \tilde{\gamma})$ using $(\alpha, \beta, \gamma)$
   6. $barycentric(x_i, y_i) \gets (\tilde{\alpha}, \tilde{\beta}, \tilde{\gamma})$
 
-The specific computation methods involved are as follows:
+  The specific computation methods involved are as follows:
 
   - Convert vertex $v = (x, y, z, w)$ to screen coordinate $v_s = (x_s, y_s, z_s)$
 
@@ -109,7 +109,7 @@ The specific computation methods involved are as follows:
     depth\_thres = d(x, y) * 0.49999 + 0.5 + occlusion\_truncation
     $$
 
-  - Determine whether a vertex is inside the triangle based on the barycentric coordinates $(\alpha, \beta, \gamma)$
+  - Determine whether a point is inside the triangle based on the barycentric coordinates $(\alpha, \beta, \gamma)$:
     If $\alpha >= 0$ and $\beta >= 0$ and $\gamma >= 0$, the point is inside the triangle (including on the triangle edge); otherwise, the point is not inside the triangle.
   - Compute the perspective-corrected interpolation $(\lambda_0^{corrected}, \lambda_1^{corrected}, \lambda_2^{corrected})$ by combining the barycentric coordinates $(\lambda_0, \lambda_1, \lambda_2)$ and the three triangle vertex coordinates $v_0 = (x_0, y_0, z_0, w_0)$, $v_1 = (x_1, y_1, z_1, w_1)$, and $v_2 = (x_2, y_2, z_2, w_2)$
 
@@ -121,7 +121,7 @@ The specific computation methods involved are as follows:
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the aclnnRasterizerGetWorkspaceSize API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the aclnnRasterizer API to perform the computation.
 
-```Cpp
+```cpp
 aclnnStatus aclnnRasterizerGetWorkspaceSize(
     const aclTensor *v,
     const aclTensor *f,
@@ -136,7 +136,7 @@ aclnnStatus aclnnRasterizerGetWorkspaceSize(
     aclOpExecutor   **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRasterizer(
     void          *workspace,
     uint64_t       workspaceSize,
@@ -160,7 +160,7 @@ aclnnStatus aclnnRasterizer(
   </colgroup>
   <thead>
     <tr>
-      <th>Parameter</th>
+      <th>Parameter Name</th>
       <th>Input/Output</th>
       <th>Description</th>
       <th>Instruction</th>
@@ -194,7 +194,7 @@ aclnnStatus aclnnRasterizer(
       <td>dOptional(aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the input tensor of the depth map, used to compute the depth threshold.</td>
-      <td><ul><li>Optional input; empty tensors are supported.</li><li>This parameter does not take effect.</li></ul></td>
+      <td><ul><li>Optional input; empty tensors are supported.</li><li>When the tensor is non-empty, the shape is (height, width).</li><li>This parameter does not take effect.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>2</td>
@@ -282,6 +282,7 @@ aclnnStatus aclnnRasterizer(
     </tr>
   </tbody>
   </table>
+
 - **Return Value**
 
   aclnnStatus: returns a status code. For details, see [aclnn_return_code](../../../docs/en/context/aclnn_return_code.md).
@@ -295,7 +296,7 @@ aclnnStatus aclnnRasterizer(
     </colgroup>
     <thead>
       <tr>
-        <th>Error Code</th>
+        <th>Return Code</th>
         <th>Error Code</th>
         <th>Description</th>
       </tr>
@@ -363,6 +364,8 @@ aclnnStatus aclnnRasterizer(
     </tr>
   </tbody>
   </table>
+
+- **Return Value**
 
   aclnnStatus: returns a status code. For details, see [aclnn_return_code](../../../docs/en/context/aclnn_return_code.md).
 
