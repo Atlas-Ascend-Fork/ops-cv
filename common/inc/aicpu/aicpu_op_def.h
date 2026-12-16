@@ -17,9 +17,11 @@
 namespace ops {
 const std::string CV_AICPU_KERNEL_SO = "libcv_aicpu_kernels.so";
 const std::string OP_INFO_WORKSPACESIZE = "opInfo.workspaceSize";
-const std::string DEFAULT_WORKSPACE_SIZE = "100";                    // 记录AICPU算子日志信息内存大小，单位 KB
-const std::string OP_INFO_FORMAT_AGNOSTIC = "opInfo.formatAgnostic"; // 是否格式敏感，默认不敏感
+const std::string DEFAULT_WORKSPACE_SIZE = "100"; // 记录AICPU算子日志信息内存大小，单位 KB
+const std::string OP_INFO_FORMAT_AGNOSTIC = "opInfo.formatAgnostic";
+// 格式敏感（默认）。GE 按算子声明的输入输出格式处理。
 const std::string FALSE_FORMAT_AGNOSTIC = "False";
+// 格式不敏感。GE 可根据相邻算子的布局选择本算子的输入输出格式。
 const std::string TRUE_FORMAT_AGNOSTIC = "True";
 const std::string OP_INFO_OPS_FLAG = "opInfo.opsFlag"; // 是否支持常量折叠，默认不支持
 const std::string CLOSE_OPS_FLAG = "OPS_FLAG_CLOSE";
