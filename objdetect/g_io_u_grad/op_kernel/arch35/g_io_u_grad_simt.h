@@ -36,6 +36,10 @@ using namespace AscendC;
 template <typename INDEX_SIZE_T>
 static constexpr uint32_t THREAD_NUM_LAUNCH_BOUND = std::is_same_v<INDEX_SIZE_T, uint32_t> ? 1024u : 512u;
 
+// Max N for the uint32_t index path: the largest GM index is 3 * N + idx (idx < N), i.e. 4N - 1,
+// which must not wrap in 32-bit unsigned arithmetic
+static constexpr int64_t MAX_N_UINT32_INDEX = static_cast<int64_t>(UINT32_MAX) / 4;
+
 static constexpr float EPS = 1e-9f;
 
 // ===================== Type conversion helpers =====================
@@ -456,8 +460,8 @@ __aicore__ inline void Process(GM_ADDR dy, GM_ADDR bboxes, GM_ADDR gtboxes, GM_A
     __gm__ T* gtboxes_gm = (__gm__ T*)gtboxes;
     __gm__ T* dbboxes_gm = (__gm__ T*)dbboxes;
     __gm__ T* dgtboxes_gm = (__gm__ T*)dgtboxes;
-    // R003: Index width selection — uint32_t for N ≤ INT32_MAX (typical N≤15360)
-    if (totalElements <= static_cast<int64_t>(INT32_MAX)) {
+    // R003: Index width selection — uint32_t only while 4N - 1 fits uint32_t (N <= MAX_N_UINT32_INDEX), else uint64_t
+    if (totalElements <= MAX_N_UINT32_INDEX) {
         using INDEX_SIZE_T = uint32_t;
         INDEX_SIZE_T n = static_cast<INDEX_SIZE_T>(totalElements);
         asc_vf_call<OpGIoUGradSimtKernel<T, TRANS, INDEX_SIZE_T>>(dim3(THREAD_NUM_LAUNCH_BOUND<INDEX_SIZE_T>), n, dy_gm,
