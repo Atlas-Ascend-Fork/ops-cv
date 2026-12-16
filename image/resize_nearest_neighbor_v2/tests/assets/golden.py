@@ -34,11 +34,13 @@ F     T     aten::_upsample_nearest_exact* raw_ops.ResizeNearestNeighbor(F,T)
 T     F     (no ATen align_corners)        raw_ops.ResizeNearestNeighbor(T,F)
 ===== ===== ============================== ==================================
 
-Verified equivalences (notes/verify_math.py, notes/verify_1d_align.py):
+Verified equivalences (arange identity input, gathered values compared
+bit-for-bit against the kernel index rule):
 
 * ATen nearest / nearest-exact reproduce the kernel index rule
-  ``floor(dst*scale)`` / ``floor((dst+0.5)*scale)`` exactly, across 15 shape
-  pairs including the degenerate in==1 / out==1 ends.
+  ``floor(dst*scale)`` / ``floor((dst+0.5)*scale)`` exactly, across identity,
+  up/down-sampling and non-integral-ratio (in, out) length pairs, including
+  the degenerate in==1 / out==1 ends.
 * ``tf.raw_ops.ResizeNearestNeighbor(align_corners=True)`` reproduces the
   kernel's ``roundf(dst*(in-1)/(out-1))`` rule exactly.
 * The ``scales`` attribute is an out/in factor; the kernel uses ``1/scales``
@@ -66,20 +68,21 @@ Verified equivalences (notes/verify_math.py, notes/verify_1d_align.py):
   because it is an input domain the kernel accepts.
 
 1D align_corners uses the TF 2D interface with the length mapped onto H and
-W==1. This replaces the earlier hand-rolled NumPy index math: measured over 17
-length pairs and fp16/fp32/fp64/uint8/bf16, the degenerate W==1 / out==1 case
-is exact and does NOT degenerate into 0/0 (notes/verify_1d_align.py), so no
-NumPy coordinate arithmetic is needed anywhere in this file. NumPy is used
-only as a data container (bit-exact uint16 bridging for bfloat16).
+W==1. This replaces the earlier hand-rolled NumPy index math: measured with an
+arange identity input over fp16/fp32/fp64/uint8/bf16, the degenerate W==1 /
+out==1 case is exact and does NOT degenerate into 0/0, so no NumPy coordinate
+arithmetic is needed anywhere in this file. NumPy is used only as a data
+container (bit-exact uint16 bridging for bfloat16).
 
 Layout handling is kept separate from coordinate semantics: physical views are
 normalized to channels-first NCHW before the framework call and restored
 afterwards. Only the formats the OpDef declares are handled (NCHW / NHWC, plus
 the channels-first aliases ND / NCL).
 
-``customize_inputs`` injects a deterministic -0.0/+0.0 pair into float inputs
-so every case verifies bitwise signed-zero pass-through on the device
-(well-defined for a pure gather).
+``customize_inputs`` writes a deterministic -0.0/+0.0 pair at the two leading
+flat positions of float inputs (kernel and ACLNN paths alike), so every case
+verifies bitwise pass-through of -0.0 on the device, and of +0.0 whenever its
+index map gathers the pair's second element (well-defined for a pure gather).
 """
 
 import os
@@ -430,9 +433,9 @@ def _nearest_1d(x_ncl, out_len, align_corners, half_pixel_centers, scale, backen
     """1D nearest on a (N,C,L) tensor via a standard framework API.
 
     align_corners has no ATen 1D equivalent, so the length is mapped onto H
-    with W==1 and the TF 2D interface is used. Verified exact over 17 length
-    pairs and fp16/fp32/fp64/uint8/bf16, including in==1 / out==1
-    (notes/verify_1d_align.py) - no NumPy coordinate math is required.
+    with W==1 and the TF 2D interface is used. Verified exact against the
+    kernel index rule on an arange identity input, including in==1 / out==1
+    - no NumPy coordinate math is required.
     """
     _check_combo(align_corners, half_pixel_centers)
     if backend == "auto":
@@ -500,23 +503,42 @@ def _nearest_reference(
 
 
 def _inject_signed_zeros_np(x):
-    """Signed-zero boundary injection on a numpy array (kernel mode)."""
+    """Signed-zero injection on a numpy array (kernel mode).
+
+    Writes the -0.0/+0.0 pair at the two leading flat positions only
+    (``x.flat[0]`` / ``x.flat[1]``). The index map of every delivered kernel
+    case starts at 0, so each gathers input position (n=0, c=0, h=0, w=0) at
+    its first output element and -0.0 reaches every delivered float case's
+    output; +0.0 is w=1 of that row in NCHW and channel 1 in NHWC, gathered
+    whenever the case's index map covers it.
+
+    The former blanket per-row overwrite (``x[..., 0]`` / ``x[..., 1]``) made
+    every (n, c, h) row bitwise identical along the first two columns. A case
+    whose gather domain lies inside those columns (``k_nchw_fp32_out1_tf``,
+    output 1x1, samples w=0 only) then compared bit-for-bit equal between a
+    correct and a wrong H index. Overwriting a single leading pair keeps every
+    other row random, so any N/C/H/W index confusion changes at least one
+    sampled element.
+    """
     if not isinstance(x, np.ndarray) or x.ndim < 1 or x.size < 1:
         return
     if np.issubdtype(x.dtype, np.floating) or str(x.dtype) == "bfloat16":
-        x[..., 0] = -0.0
-        if x.shape[-1] > 1:
-            x[..., 1] = 0.0
+        x.flat[0] = -0.0
+        if x.size > 1:
+            x.flat[1] = 0.0
 
 
 def _inject_signed_zeros(x):
-    """In-place signed-zero boundary injection for forward (pure-gather) tests.
+    """Signed-zero injection on a torch tensor (ACLNN mode).
 
-    Writes a deterministic -0.0 / +0.0 pair into the input so that every
-    float-dtype case verifies bitwise pass-through of both zero signs on the
-    device: for a pure gather this is well-defined (CPU aten and NPU both
-    copy the sign bit through, verified empirically). Integer dtypes are
-    skipped (no signed zero exists).
+    Torch counterpart of ``_inject_signed_zeros_np`` and, like it, writes the
+    -0.0/+0.0 pair at the two leading flat positions only, so the per-row
+    overwrite that hid index confusion behind identical rows (see that
+    function) is not repeated on the ACLNN path. The ACLNN path mutates ``x``
+    in place and discards the return value, so the write addresses the
+    original tensor through its multi-index; a flattened view could be a copy
+    for a non-contiguous ``x`` and the injection would be lost. Integer dtypes
+    are skipped (no signed zero exists).
     """
     if (
         torch.is_tensor(x)
@@ -524,9 +546,9 @@ def _inject_signed_zeros(x):
         and x.numel() >= 1
         and x.dtype.is_floating_point
     ):
-        x[..., 0] = -0.0
-        if x.shape[-1] > 1:
-            x[..., 1] = 0.0
+        x[tuple(int(i) for i in np.unravel_index(0, x.shape))] = -0.0
+        if x.numel() > 1:
+            x[tuple(int(i) for i in np.unravel_index(1, x.shape))] = 0.0
 
 
 def _tp_axis_index(
@@ -539,7 +561,7 @@ def _tp_axis_index(
     is ``align_corners`` only - F.interpolate's nearest modes carry no
     align_corners - so rather than dropping those cases or substituting a
     different coordinate semantic, the index is built from verified torch ops
-    (checked against the kernel rule, notes/verify_tp.py).
+    (checked against the kernel rule on an arange identity input).
 
     Explicit scales reach the same branch: ``F.interpolate`` cannot express
     them at all, since ``scale_factor`` makes it derive the output length
@@ -993,7 +1015,7 @@ class AclnnUpsampleNearest2dTestSpec:
 #
 # So the E2E goldens build the index map with ``_tp_axis_index`` - torch
 # primitives implementing the Ascend coordinate rule directly, already checked
-# against the kernel rule (notes/verify_tp.py, verify_scales.py) - and gather
+# against the kernel rule on an arange identity input - and gather
 # with ``index_select``. That path never calls the 2D entry under test.
 
 

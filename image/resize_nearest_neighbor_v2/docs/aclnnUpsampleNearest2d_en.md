@@ -26,7 +26,7 @@
 
 ## Function
 
-- Description: Apply nearest-neighbor interpolation to upsample an input signal composed of multiple input channels. If the input shape is (N, C, H, W), the output shape is (N, C, outputSize[0], outputSize[1]).
+- Description: Apply nearest-neighbor interpolation to upsample an input signal composed of multiple input channels. When the data format is NCHW, if the input shape is (N, C, H, W), the output shape is (N, C, outputSize[0], outputSize[1]); when the data format is NHWC, if the input shape is (N, H, W, C), the output shape is (N, outputSize[0], outputSize[1], C).
 - Formula:
 
   $$
@@ -40,6 +40,8 @@
   $$
   out(N, C, h_{dst}, w_{dst}) = self(N, C, h_{src}, w_{src})
   $$
+
+  N, C, H, and W in the formula all denote logical axes (h and w are the indices along the H and W axes respectively), and their positions are determined by the data format: when the data format is NCHW, the axes of `self` and `out` are ordered as (N, C, H, W); when the data format is NHWC, the axes of `self` and `out` are ordered as (N, H, W, C), in which case H, W, and C are at dimension indices 1, 2, and 3 (0-based).
 
 ## Function Prototype
 
@@ -110,7 +112,7 @@ aclnnStatus aclnnUpsampleNearest2d(
       <td>out(aclTensor*)</td>
       <td>Output</td>
       <td>The `out` in the formula, indicating the upsampling output result.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The data type and data format must be the same as those of input parameter self.</li><li>The N and C axes of the shape are the same as those of input parameter self.</li></ul></td>
+      <td><ul><li>Empty tensors are not supported.</li><li>The data type and data format must be the same as those of input parameter self.</li><li>The N and C axes of the shape are the same as those of input parameter self, and the sizes of the H and W axes are outputSize[0] and outputSize[1] respectively. The axes are ordered as (N, C, H, W) when the data format is NCHW, and as (N, H, W, C) when the data format is NHWC.</li></ul></td>
       <td>FLOAT32, BFLOAT16, FLOAT16, DOUBLE, UINT8</td>
       <td>NCHW, NHWC</td>
       <td>4</td>
