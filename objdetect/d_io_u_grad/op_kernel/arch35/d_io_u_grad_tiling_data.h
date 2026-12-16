@@ -15,7 +15,7 @@
 
 struct DIoUGradTilingData {
     int32_t needCoreNum = 0;
-    int32_t totalNum = 0;
+    int64_t totalNum = 0;
     bool trans = true;
     bool is_cross = false;
     int32_t mode = 0;

@@ -40,31 +40,31 @@ using Idx = typename IdxTypeHelper<Use32Bit>::type;
 
 template <typename T, bool Trans, bool IsCross, bool Use32Bit>
 __simt_vf__ __aicore__ __launch_bounds__(Use32Bit ? 1024 : 512) inline void DIoUGradSimtKernel(
-    int32_t totalNum, __gm__ T* dy, __gm__ T* bboxes, __gm__ T* gtboxes, __gm__ T* dbboxes, __gm__ T* dgtboxes)
+    int64_t totalNum, __gm__ T* dy, __gm__ T* bboxes, __gm__ T* gtboxes, __gm__ T* dbboxes, __gm__ T* dgtboxes)
 {
     using GIdx = Idx<Use32Bit>;
+    const GIdx boxNum = static_cast<GIdx>(totalNum);
     GIdx gridStride = static_cast<GIdx>(blockDim.x * gridDim.x);
 
-    for (GIdx boxIdx = static_cast<GIdx>(blockIdx.x * blockDim.x + threadIdx.x); boxIdx < static_cast<GIdx>(totalNum);
+    for (GIdx boxIdx = static_cast<GIdx>(blockIdx.x * blockDim.x + threadIdx.x); boxIdx < boxNum;
          boxIdx += gridStride) {
         float dyVal = static_cast<float>(dy[boxIdx]);
 
-        GIdx n = static_cast<GIdx>(totalNum);
-        float inBx = static_cast<float>(bboxes[0 * n + boxIdx]);
-        float inBy = static_cast<float>(bboxes[1 * n + boxIdx]);
-        float inBw = static_cast<float>(bboxes[2 * n + boxIdx]);
-        float inBh = static_cast<float>(bboxes[3 * n + boxIdx]);
+        float inBx = static_cast<float>(bboxes[0 * boxNum + boxIdx]);
+        float inBy = static_cast<float>(bboxes[1 * boxNum + boxIdx]);
+        float inBw = static_cast<float>(bboxes[2 * boxNum + boxIdx]);
+        float inBh = static_cast<float>(bboxes[3 * boxNum + boxIdx]);
 
         GIdx gtIdx;
         if constexpr (IsCross) {
-            gtIdx = static_cast<GIdx>(boxIdx % n);
+            gtIdx = static_cast<GIdx>(boxIdx % boxNum);
         } else {
             gtIdx = boxIdx;
         }
-        float inGx = static_cast<float>(gtboxes[0 * n + gtIdx]);
-        float inGy = static_cast<float>(gtboxes[1 * n + gtIdx]);
-        float inGw = static_cast<float>(gtboxes[2 * n + gtIdx]);
-        float inGh = static_cast<float>(gtboxes[3 * n + gtIdx]);
+        float inGx = static_cast<float>(gtboxes[0 * boxNum + gtIdx]);
+        float inGy = static_cast<float>(gtboxes[1 * boxNum + gtIdx]);
+        float inGw = static_cast<float>(gtboxes[2 * boxNum + gtIdx]);
+        float inGh = static_cast<float>(gtboxes[3 * boxNum + gtIdx]);
 
         float bx1, by1, bx2, by2;
         float gx1, gy1, gx2, gy2;
@@ -247,15 +247,15 @@ __simt_vf__ __aicore__ __launch_bounds__(Use32Bit ? 1024 : 512) inline void DIoU
             outDgh = dgy2;
         }
 
-        dbboxes[0 * n + boxIdx] = static_cast<T>(outDbx);
-        dbboxes[1 * n + boxIdx] = static_cast<T>(outDby);
-        dbboxes[2 * n + boxIdx] = static_cast<T>(outDbw);
-        dbboxes[3 * n + boxIdx] = static_cast<T>(outDbh);
+        dbboxes[0 * boxNum + boxIdx] = static_cast<T>(outDbx);
+        dbboxes[1 * boxNum + boxIdx] = static_cast<T>(outDby);
+        dbboxes[2 * boxNum + boxIdx] = static_cast<T>(outDbw);
+        dbboxes[3 * boxNum + boxIdx] = static_cast<T>(outDbh);
 
-        dgtboxes[0 * n + gtIdx] = static_cast<T>(outDgx);
-        dgtboxes[1 * n + gtIdx] = static_cast<T>(outDgy);
-        dgtboxes[2 * n + gtIdx] = static_cast<T>(outDgw);
-        dgtboxes[3 * n + gtIdx] = static_cast<T>(outDgh);
+        dgtboxes[0 * boxNum + gtIdx] = static_cast<T>(outDgx);
+        dgtboxes[1 * boxNum + gtIdx] = static_cast<T>(outDgy);
+        dgtboxes[2 * boxNum + gtIdx] = static_cast<T>(outDgw);
+        dgtboxes[3 * boxNum + gtIdx] = static_cast<T>(outDgh);
     }
 }
 
