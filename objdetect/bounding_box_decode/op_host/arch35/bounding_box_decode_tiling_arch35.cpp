@@ -313,13 +313,14 @@ static void FillTilingData(gert::TilingContext* ctx, BoundingBoxDecodeTilingData
     // wh_ratio_clip 对齐 A2 基线（canndev tbe clamp_denorm_detal:458-522，主链无条件调用）：
     // Host 预计算 whMaxRatio = |ln(wh_ratio_clip)|，kernel 在反标准化后将 dw/dh 裁剪到
     // ±whMaxRatio 再进入 exp（默认 0.016 → ±4.1352）。PreCheck 已保证 clipPtr 非空且 > 0。
-    const float* clipPtr = attrs->GetFloat(3);
-    td->whMaxRatio = fabsf(logf(*clipPtr));
-    // Compute the exact clipping scales from the FP32 GE attribute. Evaluating
-    // exp(±whMaxRatio) instead accumulates logf and exp error at the boundary.
-    const double clip = static_cast<double>(*clipPtr);
-    td->whMaxScale = static_cast<float>(std::max(clip, 1.0 / clip));
-    td->whMinScale = static_cast<float>(std::min(clip, 1.0 / clip));
+    const float clip = *attrs->GetFloat(3);
+    const double limit = std::abs(std::log(static_cast<double>(clip)));
+    td->whMaxRatio = static_cast<float>(limit);
+    // FP16 inputs are decoded in FP32, including the rounded log bound.
+    // For FP32 outputs keep the original bound until rounding the scale.
+    const double scaleLimit = sizeofT == sizeof(uint16_t) ? td->whMaxRatio : limit;
+    td->whMaxScale = static_cast<float>(std::exp(scaleLimit));
+    td->whMinScale = static_cast<float>(std::exp(-scaleLimit));
 
     if (isEmpty) {
         // empty branch: coreNum=1, compute fields=0 (kernel short-circuits via td.dim0==0).

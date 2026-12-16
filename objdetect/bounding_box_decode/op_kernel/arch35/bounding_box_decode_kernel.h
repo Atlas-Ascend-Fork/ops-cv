@@ -33,11 +33,7 @@ constexpr int64_t kMaxInputSlots = 2;
 constexpr int64_t kMaxOutputSlots = 1;
 static constexpr uint32_t VL_F32 = 256U / sizeof(float); // 64
 
-// High-precision exp constants (Cody-Waite range reduction for fp32 path).
-// exp(dw) = 2^n * exp(r), where dw = n*ln2 + r, |r| <= ln2/2 ≈ 0.347.
-// The 2^n scaling is exact (power-of-2 multiply = IEEE exponent shift, zero
-// mantissa rounding). NPU Reg::Exp on the reduced range [-0.347, 0.347] is
-// more accurate than on the full input range, matching libm expf more closely.
+// Cody-Waite reduction for both dtypes: exp(dw) = 2^n * exp(r), |r| <= ln(2)/2.
 constexpr float kInvLn2 = 1.44269502162933349609375f; // 0x3fb8aa3b, 1/ln(2)
 constexpr float kLn2Hi = 0.693145751953125f; // 0x3f317000, ln(2) high (12 sig bits → n*ln2Hi exact for |n|<2048)
 constexpr float kLn2Lo = 1.428606765330187045e-06f; // ln(2) - kLn2Hi, low residual
@@ -113,8 +109,17 @@ __simd_vf__ inline void DeltaDeStdVF(__ubuf__ float* dxOut, __ubuf__ float* dwOu
             AscendC::Reg::LoadAlign(dLo, dChLo + off);
             AscendC::Reg::LoadAlign(dHi, dChHi + off);
         }
-        AscendC::Reg::Muls<float>(dx, dLo, stdsLo, mask);
-        AscendC::Reg::Adds<float>(dx, dx, meansLo, mask);
+        if constexpr (std::is_same_v<T, float>) {
+            // Center offsets are multiplied by the anchor size. Avoid amplifying
+            // the rounding error of dLo * stdsLo in the decoded coordinate.
+            AscendC::Reg::RegTensor<float> mean;
+            AscendC::Reg::Duplicate<float>(dx, stdsLo);
+            AscendC::Reg::Duplicate<float>(mean, meansLo);
+            AscendC::Reg::FusedMulDstAdd<float>(dx, dLo, mean, mask);
+        } else {
+            AscendC::Reg::Muls<float>(dx, dLo, stdsLo, mask);
+            AscendC::Reg::Adds<float>(dx, dx, meansLo, mask);
+        }
         AscendC::Reg::Muls<float>(dw, dHi, stdsHi, mask);
         AscendC::Reg::Adds<float>(dw, dw, meansHi, mask);
         // A2 基线 clamp_denorm_detal：dw = min(dw, +whMaxRatio) 后 max(dw, -whMaxRatio)。
@@ -138,15 +143,8 @@ __simd_vf__ inline void DeltaDeStdVF(__ubuf__ float* dxOut, __ubuf__ float* dwOu
 //   Reads pw/pcx/dx/dw from calc slots, writes gw/gx. Slot reuse safe:
 //   all inputs loaded to registers before any store. DESIGN §5.2 S3c/S3h.
 //
-//   Template parameter T selects the exp implementation:
-//   - T=float (fp32 path): custom Cody-Waite+Taylor FMA exp (~0.5 ULP/step,
-//     matching libm expf to meet fp32 rtol=atol=1e-5, DESIGN §4.3/§7.2).
-//   - T=half (fp16 path): NPU Reg::Exp hardware instruction. The fp16
-//     tolerance (rtol=atol=1e-3) is 100× more lenient than fp32, so the
-//     hardware exp's ~1 ULP error is sufficient. Using Reg::Exp for fp16
-//     also aligns the kernel's exp with np.exp (which uses the same vexp
-//     instruction family on SIMD platforms), reducing catastrophic-
-//     cancellation-induced mare spikes at near-zero outputs.
+//   Both output types need FP32 range reduction before exp. Near a zero
+//   endpoint the subtraction can expose even a single ULP of scale error.
 // =========================================================================
 template <typename T>
 __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOut, __ubuf__ float* pwIn,
@@ -158,7 +156,7 @@ __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOu
     for (uint16_t i = 0; i < repeatTime; ++i) {
         uint32_t off = static_cast<uint32_t>(i) * VL_F32;
         AscendC::Reg::MaskReg mask = AscendC::Reg::UpdateMask<float>(remaining);
-        AscendC::Reg::RegTensor<float> pw, pcx, dx, dw, gw, gx, expDw, tmp;
+        AscendC::Reg::RegTensor<float> pw, pcx, dx, dw, gw, expDw;
         AscendC::Reg::LoadAlign(pw, pwIn + off);
         AscendC::Reg::LoadAlign(pcx, pcxIn + off);
         AscendC::Reg::LoadAlign(dx, dxIn + off);
@@ -178,11 +176,9 @@ __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOu
         AscendC::Reg::CompareScalar<uint32_t, AscendC::CMPMODE::EQ>(ninfMask, (AscendC::Reg::RegTensor<uint32_t>&)dw,
                                                                     kF32NInf, mask);
 
-        if constexpr (std::is_same_v<T, float>) {
-            // ---- fp32 path: high-precision Cody-Waite+Taylor FMA exp ----
+        {
             // dw = n*ln2 + r (|r| <= ln2/2),  exp(dw) = 2^n * exp(r)
-            // 2^n is exact (IEEE exponent shift). FMA Horner gives 0.5 ULP
-            // per step, matching libm expf for fp32 rtol=atol=1e-5.
+            // Split off the linear term so its low bits survive range reduction.
             // Range guards fix 2^n bit-pattern wrap for |dw| > ~88.7.
             AscendC::Reg::RegTensor<float> t, nF, r, poly, coef;
             AscendC::Reg::RegTensor<int32_t> nI, biased;
@@ -192,8 +188,15 @@ __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOu
             AscendC::Reg::Muls<float>(r, nF, kLn2Hi, mask);
             AscendC::Reg::Sub<float>(r, dw, r, mask);
             AscendC::Reg::Muls<float>(t, nF, kLn2Lo, mask);
+            // hi = dw - n * ln2Hi, t = n * ln2Lo, r = hi - t.
+            // FastTwoSum(1, hi) is valid here because |hi| < 1.
+            AscendC::Reg::RegTensor<float> base, tail;
+            AscendC::Reg::Adds<float>(base, r, 1.0f, mask);
+            AscendC::Reg::Adds<float>(tail, base, -1.0f, mask);
+            AscendC::Reg::Sub<float>(tail, r, tail, mask);
+            AscendC::Reg::Sub<float>(tail, tail, t, mask);
             AscendC::Reg::Sub<float>(r, r, t, mask);
-            // exp(r) via degree-7 Taylor, FMA Horner
+            // exp(r) = base + (tail + r^2 * P(r)), P starts at 1/2!
             AscendC::Reg::Duplicate<float>(poly, 1.9841269841269841e-04f);
             AscendC::Reg::Duplicate<float>(coef, 1.3888888888888889e-03f);
             AscendC::Reg::FusedMulDstAdd<float>(poly, r, coef, mask);
@@ -205,30 +208,21 @@ __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOu
             AscendC::Reg::FusedMulDstAdd<float>(poly, r, coef, mask);
             AscendC::Reg::Duplicate<float>(coef, 5.0000000000000000e-01f);
             AscendC::Reg::FusedMulDstAdd<float>(poly, r, coef, mask);
-            AscendC::Reg::Duplicate<float>(coef, 1.0000000000000000e+00f);
-            AscendC::Reg::FusedMulDstAdd<float>(poly, r, coef, mask);
-            AscendC::Reg::Duplicate<float>(coef, 1.0000000000000000e+00f);
-            AscendC::Reg::FusedMulDstAdd<float>(poly, r, coef, mask);
+            AscendC::Reg::Mul<float>(r, r, r, mask);
+            AscendC::Reg::FusedMulDstAdd<float>(poly, r, tail, mask);
+            AscendC::Reg::Add<float>(poly, base, poly, mask);
             AscendC::Reg::Adds<int32_t>(biased, nI, kExpBias, mask);
             AscendC::Reg::ShiftLefts<int32_t, int16_t>(biased, biased, kExpShift, mask);
             AscendC::Reg::Mul<float>(expDw, poly, (AscendC::Reg::RegTensor<float>&)biased, mask);
-        } else {
-            // ---- fp16 path: NPU hardware Reg::Exp ----
-            // fp16 tolerance (1e-3) is 100× more lenient than fp32 (1e-5),
-            // so the hardware exp's ~1 ULP error is well within tolerance.
-            // Using the same vexp instruction family as np.exp reduces
-            // ULP divergence at near-zero outputs (catastrophic cancellation).
-            AscendC::Reg::Exp<float>(expDw, dw, mask);
         }
-        // Override for ±Inf and |dw| beyond valid exp range (both paths).
+        // Override for ±Inf and |dw| beyond the supported exponent range.
         AscendC::Reg::Select(expDw, infReg, expDw, ovfMask);   // dw >= 89 → +Inf
         AscendC::Reg::Select(expDw, zeroReg, expDw, udfMask);  // dw <= -88 → 0
         AscendC::Reg::Select(expDw, infReg, expDw, infMask);   // dw == +Inf → +Inf
         AscendC::Reg::Select(expDw, zeroReg, expDw, ninfMask); // dw == -Inf → 0
-        if constexpr (std::is_same_v<T, half>) {
-            // At a clipping boundary, exp(±abs(log(r))) is exactly max/min(r, 1/r).
-            // Use the scales computed directly from r to avoid logf/exp rounding
-            // error being amplified by coordinate cancellation before the fp16 cast.
+        {
+            // Use the host-computed scales at both clipping boundaries to
+            // avoid amplifying exp rounding errors in near-zero coordinates.
             AscendC::Reg::MaskReg maxScaleMask, minScaleMask;
             AscendC::Reg::RegTensor<float> maxScaleReg, minScaleReg;
             AscendC::Reg::Duplicate(maxScaleReg, whMaxScale);
@@ -239,10 +233,16 @@ __simd_vf__ inline void DecodeGwGxVF(__ubuf__ float* gwOut, __ubuf__ float* gxOu
             AscendC::Reg::Select(expDw, minScaleReg, expDw, minScaleMask);
         }
         AscendC::Reg::Mul<float>(gw, pw, expDw, mask);
-        AscendC::Reg::Mul<float>(tmp, pw, dx, mask);
-        AscendC::Reg::Add<float>(gx, pcx, tmp, mask);
+        if constexpr (std::is_same_v<T, float>) {
+            // Keep the product unrounded until the anchor center is added.
+            AscendC::Reg::FusedMulDstAdd<float>(dx, pw, pcx, mask);
+        } else {
+            // The FP16 decode uses separate FP32 operations before the final cast.
+            AscendC::Reg::Mul<float>(dx, pw, dx, mask);
+            AscendC::Reg::Add<float>(dx, pcx, dx, mask);
+        }
         AscendC::Reg::StoreAlign(gwOut + off, gw, mask);
-        AscendC::Reg::StoreAlign(gxOut + off, gx, mask);
+        AscendC::Reg::StoreAlign(gxOut + off, dx, mask);
     }
 }
 

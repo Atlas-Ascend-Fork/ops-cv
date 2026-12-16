@@ -36,16 +36,20 @@ class BoundingBoxDecodeTestSpec:
     ):
         x_dtype = anchor_box.dtype
 
-        means = [float(v) for v in means]
-        stds = [float(v) for v in stds]
+        # GE binds Float and ListFloat before TTK promotes the input tensors.
+        # Preserve that attribute precision even when the reference runs in FP64.
+        means = [float(np.float32(v)) for v in means]
+        stds = [float(np.float32(v)) for v in stds]
         max_h = float(max_shape[0])
         max_w = float(max_shape[1])
         # 裁剪到 [0, W-1]/[0, H-1]（最后有效像素），与 CANN 内置版及 CheckValid 契约一致
         clip_h = max_h - 1.0
         clip_w = max_w - 1.0
 
-        a = torch.from_numpy(anchor_box.astype(np.float32))
-        d = torch.from_numpy(deltas.astype(np.float32))
+        # Preserve TTK's promoted FP64 inputs. Native FP16 still needs FP32 arithmetic.
+        compute_dtype = np.float32 if x_dtype == np.float16 else x_dtype
+        a = torch.from_numpy(anchor_box.astype(compute_dtype, copy=False))
+        d = torch.from_numpy(deltas.astype(compute_dtype, copy=False))
 
         a_x1, a_y1, a_x2, a_y2 = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
         dx_in, dy_in, dw_in, dh_in = d[:, 0], d[:, 1], d[:, 2], d[:, 3]
@@ -63,7 +67,7 @@ class BoundingBoxDecodeTestSpec:
         # A2 基线 canndev tbe clamp_denorm_detal：反标准化后 dw/dh 裁剪到
         # ±|ln(wh_ratio_clip)| 再进入 exp（默认 0.016 → ±4.1352）。
         # torch.clamp 对 NaN 原样传播，与 kernel 的 NaN 处理路径一致。
-        max_ratio = abs(float(np.log(float(wh_ratio_clip))))
+        max_ratio = abs(float(np.log(float(np.float32(wh_ratio_clip)))))
         dw = torch.clamp(dw, -max_ratio, max_ratio)
         dh = torch.clamp(dh, -max_ratio, max_ratio)
 
@@ -105,13 +109,20 @@ class BoundingBoxDecodeTestSpec:
             self.max_w = float(max_shape[1])
             self.clip_h = self.max_h - 1.0
             self.clip_w = self.max_w - 1.0
-            self.means = [float(v) for v in means]
-            self.stds = [float(v) for v in stds]
+            self.means = [float(np.float32(v)) for v in means]
+            self.stds = [float(np.float32(v)) for v in stds]
             # A2 基线 clamp_denorm_detal 阈值：|ln(wh_ratio_clip)|
-            self.wh_max_ratio = abs(float(np.log(float(wh_ratio_clip))))
+            self.wh_max_ratio = abs(float(np.log(float(np.float32(wh_ratio_clip)))))
 
-        def __call__(self, anchor_box, deltas, **kwargs):
-            a = anchor_box.to(torch.float32)
+        def __call__(self, rois=None, deltas=None, **kwargs):
+            # TTK binds the GE input by name. Keep the legacy anchor_box keyword for direct callers.
+            if "anchor_box" in kwargs:
+                if rois is not None:
+                    raise TypeError("Specify only one of rois and anchor_box")
+                rois = kwargs["anchor_box"]
+            if rois is None or deltas is None:
+                raise TypeError("Both rois and deltas are required")
+            a = rois.to(torch.float32)
             d = deltas.to(torch.float32)
 
             a_x1, a_y1, a_x2, a_y2 = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
@@ -151,7 +162,7 @@ class BoundingBoxDecodeTestSpec:
             oy2 = torch.clamp(oy2, 0.0, self.clip_h)
 
             boxes = torch.stack([ox1, oy1, ox2, oy2], dim=1)
-            return [boxes.to(anchor_box.dtype)]
+            return [boxes.to(rois.dtype)]
 
     third_party = {
         "torch": TorchImpl,
