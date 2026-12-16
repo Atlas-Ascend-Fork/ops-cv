@@ -27,4 +27,4 @@ foreach(SUB_DIR ${CURRENT_DIRS})
     endif()
 endforeach()
 
-add_all_modules_sources(DEPENDENCIES resize_nearest_neighbor_v2 resize_bilinear_v2)
+add_all_modules_sources(DEPENDENCIES resize_nearest_neighbor_v2 resize_bilinear_v2 HOSTCPU TRUE)

@@ -30,6 +30,9 @@ public:
     explicit Resize(const char* name) : OpDef(name)
     {
         ApplyCvAicpuDefaultCfg(*this);
+        // canndev 旧设备信息库 [Resize] 段省略 opsInfo.opsFlag，GE 侧有效值为 OPEN（允许常量折叠尝试）；
+        // 公共默认配置继承 OPS_FLAG_CLOSE 会构成行为变化，此处显式还原为 OPEN。
+        this->AICPU().ExtendCfgInfo(OP_INFO_OPS_FLAG.c_str(), OPEN_OPS_FLAG.c_str());
         this->Input("x").DataType({ge::DT_INT8, ge::DT_UINT8, ge::DT_INT16, ge::DT_UINT16, ge::DT_INT32, ge::DT_INT64,
                                    ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_DOUBLE});
         this->Input("roi").ParamType(OPTIONAL).DataType({ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_DOUBLE});
