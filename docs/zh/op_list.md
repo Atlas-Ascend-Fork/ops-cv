@@ -395,6 +395,16 @@
     <td>&check;</td>
     <td>AI CPU</td>
     <td>使用三线性插值将输入5-D Tensor调整到指定的新深度、新高度和新宽度。</td>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/upsample_trilinear3d/README.md">upsample_trilinear3d</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>使用三线性插值对输入5-D Tensor按output_size或scales上采样。</td>
+  </tr>
   </tr>
     <tr>
     <td>image</td>

@@ -387,6 +387,16 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>AI CPU</td>
     <td>Resizes a 5-D input Tensor to the specified new depth, new height and new width using trilinear interpolation.</td>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/upsample_trilinear3d/README_en.md">upsample_trilinear3d</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Upsamples a 5-D input Tensor with trilinear interpolation to the size given by output_size or scales.</td>
+  </tr>
   </tr>
     <tr>
     <td>image</td>
