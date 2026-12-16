@@ -8,21 +8,42 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-# 四个平台共用 host tiling；设备架构选择仍由公共 PyPTO 构建负责。
-set(SYNC_RESIZE_BILINEAR_V2_GRAD_COMPUTE_UNIT ascend350 ascend950 ascend960dt ascend960pr)
+set(SUPPORT_COMPUTE_UNIT "DAV_3510" "DAV_9201" "DAV_9202")
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 
-if(ASCEND_COMPUTE_UNIT IN_LIST SYNC_RESIZE_BILINEAR_V2_GRAD_COMPUTE_UNIT)
-    # 缺少 PyPTO 时连同 tests 跳过；codegen 必须先于 tiling 源文件注册。
-    require_pypto_pro(sync_resize_bilinear_v2_grad)
-    enable_pypto_kernel(sync_resize_bilinear_v2_grad)
-
-    if(ENABLE_TEST OR BENCHMARK)
-        add_subdirectory(tests)
+# ascend310n 与 ascend960pr 同属 DAV_9202，但本算子未注册 ascend310n。
+string(TOUPPER "${ASCEND_COMPUTE_UNIT}" _targets)
+list(REMOVE_ITEM _targets ASCEND310N)
+set(_tiling_soc "")
+foreach(_target IN LISTS _targets)
+    get_npu_arch_by_soc_version("${_target}" _arch)
+    string(TOUPPER "${_arch}" _arch)
+    if(_target IN_LIST SUPPORT_COMPUTE_UNIT OR _arch IN_LIST SUPPORT_COMPUTE_UNIT)
+        string(TOLOWER "${_target}" _tiling_soc)
+        break()
     endif()
+endforeach()
+
+if(NOT _tiling_soc)
+    # 非支持平台仅登记算子，供 --ops 校验。
+    add_all_modules_sources(OPTYPE sync_resize_bilinear_v2_grad ACLNNTYPE aclnn_exclude)
+    return()
 endif()
 
-# 非支持平台也需登记算子，通过 --ops 校验；host tiling 按 COMPUTE_UNIT 裁剪。
-# add_all_modules_sources 会自动把 PYPTO_GEN_DIR 加入 tiling 的 include 路径。
+require_pypto_pro(sync_resize_bilinear_v2_grad)
+# 仅生成共用的 tiling 头文件时固定使用 ascend950。
+set(_saved_soc "${ASCEND_COMPUTE_UNIT}")
+set(ASCEND_COMPUTE_UNIT "ascend950")
+enable_pypto_kernel(sync_resize_bilinear_v2_grad)
+set(ASCEND_COMPUTE_UNIT "${_saved_soc}")
+add_ops_compile_options(SyncResizeBilinearV2Grad OPTIONS --cce-auto-sync=off)
+
+if(ENABLE_TEST OR BENCHMARK)
+    add_subdirectory(tests)
+endif()
+
+# 公共接口只匹配单个 SoC；多 SoC 构建按首个支持的目标注册共用的 arch35。
+set(ASCEND_COMPUTE_UNIT "${_tiling_soc}")
 add_all_modules_sources(OPTYPE sync_resize_bilinear_v2_grad ACLNNTYPE aclnn_exclude
-                        COMPUTE_UNIT ${SYNC_RESIZE_BILINEAR_V2_GRAD_COMPUTE_UNIT}
-                        TILING_DIR arch35 arch35 arch35 arch35)
+                        COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR})
+set(ASCEND_COMPUTE_UNIT "${_saved_soc}")
