@@ -53,6 +53,9 @@ constexpr AscendC::Reg::CastTrait kF32ToI32Trunc = {AscendC::Reg::RegLayout::UNK
 constexpr AscendC::Reg::CastTrait kI32ToF32 = {AscendC::Reg::RegLayout::UNKNOWN, AscendC::Reg::SatMode::NO_SAT,
                                                AscendC::Reg::MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_NONE};
 constexpr AscendC::Reg::DivSpecificMode kHighPrecisionDiv = {AscendC::Reg::MaskMergeMode::ZEROING, true};
+// Largest screen-space barycentric overshoot of [0, 1] that is treated as float32
+// rounding noise in RecomputeBaryNumeratorVF (128 ulp of 1.0).
+constexpr float kScreenBaryOvershoot = 1.52587890625e-05f; // 2^-16
 
 __simd_vf__ inline void InitWinnerVF(__ubuf__ float* bestQ, __ubuf__ int32_t* bestFace, __ubuf__ float* bestB0,
                                      __ubuf__ float* bestB1, __ubuf__ float* bestB2, uint32_t tileLen)
@@ -621,7 +624,7 @@ __simd_vf__ inline void RecomputeBaryNumeratorVF(__ubuf__ float* packet, __ubuf_
     RegTensor<float> area, safeArea, numerator, value, other, one, zero, clipW;
     RegTensor<float> absArea, scaleF;
     RegTensor<int32_t> intTmp, winnerFace, faceReg;
-    MaskReg active, selected, nonDeg;
+    MaskReg active, selected, nonDeg, belowRange, aboveRange, nearRange;
 
     active = UpdateMask<float>(valid);
     selected = active;
@@ -681,6 +684,29 @@ __simd_vf__ inline void RecomputeBaryNumeratorVF(__ubuf__ float* packet, __ubuf_
         Sub(value, one, value, selected);
         Sub(value, value, other, selected);
     }
+
+    // The centre of a covered pixel lies inside the closed projected triangle, so
+    // its exact screen-space barycentric coordinates are in [0, 1]. The float32
+    // recompute above can leave that range by rounding on a closed edge: when
+    // beta + gamma == 1 exactly, fl(fl(1 - beta) - gamma) may come out negative
+    // and the perspective division below would publish a negative weight for
+    // all-positive w. Project such an overshoot back onto [0, 1] here, before
+    // the division by clipW: a negative clipW must still be able to yield a
+    // negative perspective-correct weight for mixed-sign w, so NormalizeBaryVF
+    // must not clamp. Only an overshoot within kScreenBaryOvershoot of the
+    // interval is rounding noise. A value farther away comes from a loss of
+    // significance upstream (very thin triangles, huge projected coordinates);
+    // it can still carry the dominant perspective term, and zeroing it would
+    // amplify the error in NormalizeBaryVF, so it is left unchanged. NaN fails
+    // every comparison and is passed through as is.
+    Compares<float, AscendC::CMPMODE::LT>(belowRange, value, 0.0f, selected);
+    Compares<float, AscendC::CMPMODE::GE>(nearRange, value, -kScreenBaryOvershoot, selected);
+    And(belowRange, belowRange, nearRange, selected);
+    Select<float>(value, zero, value, belowRange);
+    Compares<float, AscendC::CMPMODE::GT>(aboveRange, value, 1.0f, selected);
+    Compares<float, AscendC::CMPMODE::LE>(nearRange, value, 1.0f + kScreenBaryOvershoot, selected);
+    And(aboveRange, aboveRange, nearRange, selected);
+    Select<float>(value, one, value, aboveRange);
 
     const uint32_t row = kFaceCoordBase + component * kFaceVertexStride;
     LoadAlign<float, LoadDist::DIST_BRC_B32>(clipW, packet + row + 3U * kFaceCoordSlotFloats);
