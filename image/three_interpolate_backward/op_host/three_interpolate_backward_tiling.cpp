@@ -350,7 +350,13 @@ static ge::graphStatus Tiling4ThreeInterpolateBackward(gert::TilingContext* cont
     // ascend950（arch35）regbase 芯片分发到 ND 确定性行私有 tiling
     if (Ops::Cv::OpTiling::IsRegbaseSocVersion(context)) {
         OP_LOGI(context, "Enter Tiling4ThreeInterpolateBackwardRegbase");
+#ifdef ENABLE_ARCH35_TILING
+        // arch35 tiling 仅在该 SoC 构建中编译进来（见 op_host/CMakeLists.txt）
         return Tiling4ThreeInterpolateBackwardRegbase(context);
+#else
+        OP_LOGE(context, "arch35 tiling is not built for this SoC.");
+        return ge::GRAPH_FAILED;
+#endif
     }
 
     auto grad_x_desc = context->GetInputDesc(INDEX_INPUT_GRAD_X);
