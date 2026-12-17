@@ -10,6 +10,9 @@ on:
         required: false
         type: string
         default: ''
+      ut_type:
+        required: true
+        type: string
 
 jobs:
   JOB_ut:
@@ -65,7 +68,7 @@ jobs:
         with:
           ut_process: ${{ steps.ut.outputs.ut_process }}
           workspace: ${{ steps.process_checkout.outputs.path }}
-          ut_type: ops-cv
+          ut_type: ${{ inputs.ut_type }}
           target_branch: ${{ env.TARGET_BRANCH }}
           git_token: ${{ secrets.GIT_TOKEN }}
       -

@@ -86,9 +86,6 @@ if [ "${GIT_TARGET_BRANCH}x" = "masterx" ]; then
         ops=$(echo "$ops_line" | tail -n1)
         echo "ops: ${ops}"
         LOG_DO sh build.sh -u --ops="$ops" -j16 --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH}
-    elif [ "${GE_ST_RT2}X" == "classifyX" ]; then
-        cd "${WORKSPACE}/CI/cann/pipeline/bin/common"
-        python3 count_files.py "${WORKSPACE}/classify_rule.yaml" ops-cv "${WORKSPACE}" "${WORKSPACE}"
     elif [ "${ut_type}X" == "kernelX" ]; then
         LOG_DO sh build.sh -u --cov --opkernel -f "pr_filelist.txt" -j16 --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH}
     else
