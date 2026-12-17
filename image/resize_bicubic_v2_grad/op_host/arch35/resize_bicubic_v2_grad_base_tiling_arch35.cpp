@@ -324,10 +324,21 @@ ge::graphStatus ResizeBicubicV2GradBaseTiling::GetAttrInfo()
         return ge::GRAPH_FAILED);
     size_t attrNum = attrs->GetAttrNum();
     if (attrNum > NUM_0) {
-        inputInfo_.alignCorners = *(attrs->GetAttrPointer<bool>(NUM_0)) ? 1 : 0;
+        auto alignCornersAttr = attrs->GetAttrPointer<bool>(NUM_0);
+        OP_CHECK_IF(alignCornersAttr == nullptr,
+                    error_report::ReportTilingStageError(
+                        context_->GetNodeName(),
+                        "alignCorners attr is null in the tiling context; check the TilingContext construction"),
+                    return ge::GRAPH_FAILED);
+        inputInfo_.alignCorners = *alignCornersAttr ? 1 : 0;
     }
     if (attrNum > NUM_1) {
         auto scales = attrs->GetAttrPointer<gert::ContinuousVector>(NUM_1);
+        OP_CHECK_IF(scales == nullptr,
+                    error_report::ReportTilingStageError(
+                        context_->GetNodeName(),
+                        "scales attr is null in the tiling context; check the TilingContext construction"),
+                    return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             scales->GetSize() != NUM_2,
             OP_LOGE_FOR_INVALID_LISTSIZE(context_->GetNodeName(), "scales", std::to_string(scales->GetSize()).c_str(),
