@@ -297,13 +297,27 @@ def _inject_signed_zeros(x):
 
 
 def _inject_signed_zeros_np(x):
-    """Signed-zero boundary injection on a numpy array (kernel mode)."""
+    """Signed-zero injection on a numpy array (kernel mode).
+
+    Writes the -0.0/+0.0 pair at the two leading flat positions only
+    (``x.flat[0]`` / ``x.flat[1]``). Output position (0, 0, 0) always gathers
+    the input's leading row, so -0.0 reaches every float case's output; +0.0
+    follows whenever w=1 is gathered by the case's geometry.
+
+    The former blanket per-row overwrite (``x[..., 0]`` / ``x[..., 1]``) made
+    every (d, h) row bitwise identical along the first two columns. Cases whose
+    gather domain is fully covered by those columns (output 1x1x1, or the
+    W-restricted 5x1x2 gather) then compared bit-for-bit equal between a
+    correct and a wrong H/D index, hiding axis-binding bugs in the kernel.
+    Overwriting a single leading pair keeps every other row random, so any
+    D/H/W index confusion changes at least one sampled element.
+    """
     if not isinstance(x, np.ndarray) or x.ndim < 1 or x.size < 1:
         return
     if np.issubdtype(x.dtype, np.floating) or str(x.dtype) == "bfloat16":
-        x[..., 0] = -0.0
-        if x.shape[-1] > 1:
-            x[..., 1] = 0.0
+        x.flat[0] = -0.0
+        if x.size > 1:
+            x.flat[1] = 0.0
 
 
 def _out_spatial_3d(output_size, kwargs, x_shape):

@@ -240,8 +240,8 @@ aclnnStatus aclnnUpsampleNearest3d(
       <td>The input parameter is a required input, output, or required attribute, and is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>The data type of self is not within the supported range, or the data type of self differs from that of out.</td>
     </tr>
     <tr>
@@ -258,6 +258,9 @@ aclnnStatus aclnnUpsampleNearest3d(
     </tr>
     <tr>
       <td>D, H, and W in the shape of out are not equal to outputSize.</td>
+    </tr>
+    <tr>
+      <td>N and C in the shape of out are not equal to the corresponding N and C of self.</td>
     </tr>
   </tbody></table>
 

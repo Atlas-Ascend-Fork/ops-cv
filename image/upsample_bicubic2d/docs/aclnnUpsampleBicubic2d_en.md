@@ -148,7 +148,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>scalesH(double)</td>
       <td>Input</td>
       <td>The multiplier for the height dimension of the specified spatial size, corresponding to `scalesH` in the formula.</td>
-      <td>-</td>
+      <td><ul><li>A finite value greater than 0 is recommended.</li><li>Effective when alignCorners is false and the value is greater than 0: the equivalent scale is 1/scalesH (see the formula in the "Function" section), and self, outputSize, and scalesH must satisfy the rounding relationship in the "Constraints" section; otherwise 161002 is returned.</li><li>Not effective when the value is 0 (equivalent to leaving this multiplier unspecified), a negative finite value, or -inf: the equivalent scale is derived as self.dim(2)/outputSize[0], and consistency with outputSize is not validated in this case.</li><li>Not involved in the equivalent-scale computation when alignCorners is true.</li><li>A value of NaN or +inf fails the input validation and 161002 is returned.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -158,7 +158,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>scalesW (double)</td>
       <td>Input</td>
       <td>Specifies the width dimensional multiplier of the spatial size, corresponding to `scalesW` in the formula.</td>
-      <td>-</td>
+      <td><ul><li>A finite value greater than 0 is recommended.</li><li>Effective when alignCorners is false and the value is greater than 0: the equivalent scale is 1/scalesW (see the formula in the "Function" section), and self, outputSize, and scalesW must satisfy the rounding relationship in the "Constraints" section; otherwise 161002 is returned.</li><li>Not effective when the value is 0 (equivalent to leaving this multiplier unspecified), a negative finite value, or -inf: the equivalent scale is derived as self.dim(3)/outputSize[1], and consistency with outputSize is not validated in this case.</li><li>Not involved in the equivalent-scale computation when alignCorners is true.</li><li>A value of NaN or +inf fails the input validation and 161002 is returned.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -168,7 +168,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the output tensor after upsampling, corresponding to `out` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The data type and data format must be consistent with `self`.</li><li>The shape supports 4 dimensions: (batch, channel, height, width), where batch and channel are derived from the 0th and 1st dimensions of the input `self`, respectively, and height and width are derived from the first and second values of `outputSize`, respectively.</li></ul></td>
+      <td><ul><li>Empty tensors are not supported.</li><li>The data type and data format must be consistent with `self`.</li><li>The shape supports 4 dimensions. When the data format is NCHW or ND, the axes are ordered as (batch, channel, height, width), where batch and channel are derived from the 0th and 1st dimensions of the input `self` respectively, and height and width are derived from the first and second values of `outputSize` respectively; when the data format is NHWC, the axes are ordered as (batch, height, width, channel), where batch is derived from the 0th dimension of the input `self`, height and width are derived from the first and second values of `outputSize` respectively, and channel is derived from the 3rd dimension of the input `self`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>NCHW, ND, NHWC</td>
       <td>4</td>

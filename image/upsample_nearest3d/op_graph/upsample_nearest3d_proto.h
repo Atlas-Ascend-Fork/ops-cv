@@ -32,7 +32,8 @@ namespace ge {
 *@li scales: An optional listFloat. Defaults to none.
 * The scale array along each dimension, contain 3 elements: scale_depth, scale_height, scale_width.
 * The number of elements of 'scales' must be three.
-*At least one of scales and output_size must exist; both cannot be None.
+*Exactly one of scales and output_size must be provided (non-empty), the other must be left
+*empty. Providing both or providing neither fails shape inference and the operator rejects execution.
 
 *@par Outputs:
 *y: A 5-D tensor. The format must be NCDHW. Must be one of the following dtypes:

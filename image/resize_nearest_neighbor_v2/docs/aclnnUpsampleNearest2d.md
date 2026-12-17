@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。如果输入shape为(N, C, H, W)，则输出shape为(N, C, outputSize[0], outputSize[1])。
+- 接口功能：对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。数据格式为NCHW时，如果输入shape为(N, C, H, W)，则输出shape为(N, C, outputSize[0], outputSize[1])；数据格式为NHWC时，如果输入shape为(N, H, W, C)，则输出shape为(N, outputSize[0], outputSize[1], C)。
 - 计算公式：
 
   $$
@@ -37,6 +37,8 @@
   $$
   out(N, C, h_{dst}, w_{dst}) = self(N, C, h_{src}, w_{src})
   $$
+
+  公式中的N、C、H、W均表示逻辑轴（h、w分别为沿H轴、W轴的下标），轴的位置由数据格式决定：数据格式为NCHW时，`self`和`out`的轴序为(N, C, H, W)；数据格式为NHWC时，`self`和`out`的轴序为(N, H, W, C)，此时H、W、C的维度索引分别为1、2、3（从0开始计数）。
 
 ## 函数原型
 
@@ -108,7 +110,7 @@ aclnnStatus aclnnUpsampleNearest2d(
       <td>out(aclTensor*)</td>
       <td>输出</td>
       <td>公式中的`out`，表示进行上采样的输出结果。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型和数据格式需要与入参self保持一致。</li><li>shape的N轴、C轴与入参self保持一致。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>数据类型和数据格式需要与入参self保持一致。</li><li>shape的N轴、C轴与入参self保持一致，H轴、W轴的维度大小分别为outputSize[0]、outputSize[1]。数据格式为NCHW时，轴序为(N, C, H, W)；数据格式为NHWC时，轴序为(N, H, W, C)。</li></ul></td>
       <td>FLOAT32、BFLOAT16、FLOAT16、DOUBLE、UINT8</td>
       <td>NCHW、NHWC</td>
       <td>4</td>
