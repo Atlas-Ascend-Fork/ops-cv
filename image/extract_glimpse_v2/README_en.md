@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Supported |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -83,30 +84,30 @@ $$
     </tr>
     <tr>
       <td>centered</td>
-      <td>Attr</td>
+      <td>Optional attr</td>
       <td>Whether the offset coordinates are centered relative to the image. Default value: true.</td>
-      <td>Bool</td>
+      <td>BOOL</td>
       <td>-</td>
     </tr>
     <tr>
       <td>normalized</td>
-      <td>Attr</td>
+      <td>Optional attr</td>
       <td>Whether the offset coordinates are normalized to [-1, 1]. Default value: true.</td>
-      <td>Bool</td>
+      <td>BOOL</td>
       <td>-</td>
     </tr>
     <tr>
       <td>uniform_noise</td>
-      <td>Attr</td>
+      <td>Optional attr</td>
       <td>Whether to use uniform noise (the current implementation supports only false). Default value: true.</td>
-      <td>Bool</td>
+      <td>BOOL</td>
       <td>-</td>
     </tr>
     <tr>
       <td>noise</td>
-      <td>Attr</td>
+      <td>Optional attr</td>
       <td>Noise type (the current implementation supports only "zero"). Default value: "uniform".</td>
-      <td>String</td>
+      <td>STRING</td>
       <td>-</td>
     </tr>
   </tbody></table>
@@ -132,7 +133,7 @@ $$
 | size contains a negative element | InferShape |
 | size contains a 0 element | Tiling |
 | the input dtype is not FLOAT (size is not INT32, or offsets is not FLOAT) | Tiling |
-| uniform_noise=true or noise is not "zero" | Tiling |
+| uniform_noise = true or noise is not "zero" | Tiling |
 | the total number of output elements overflows int64 | Tiling |
 
 ## Invocation Description

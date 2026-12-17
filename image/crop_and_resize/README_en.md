@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Supported |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -18,7 +19,7 @@ English | [简体中文](./README.md)
 - Operator function: This operator extracts multiple crop regions from the input image and resizes them to the specified size. It supports bilinear interpolation and nearest-neighbor interpolation.
 - Computation formula:
 
-  The shape of the input x is (batch, image_height, image_width, depth). For the $i$-th box ($i \in [0, num\_boxes)$), let $b = box\_index[i]$ and $(y_1, x_1, y_2, x_2) = boxes[i]$. The crop_size of the cropped image has the shape (crop_height, crop_width). The value of the output $y$ at position $(i, p_y, p_x, d)$ is computed by the following formulas.
+  The shape of the input x is (batch, image_height, image_width, depth). For the $i$-th box ($i \in [0, num\_boxes)$), let $b = box\_index[i]$ and $(y_1, x_1, y_2, x_2) = boxes[i]$. The crop_size of the cropped image specifies the height crop_height and the width crop_width. The value of the output $y$ at position $(i, p_y, p_x, d)$ is computed by the following formulas.
 
   - When method = bilinear:
 
@@ -164,7 +165,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>crop_size</td>
       <td>Input</td>
-      <td>A 1-D Tensor that contains 2 elements. Its shape is (crop_height, crop_width). All cropped image regions are resized to this size. The aspect ratio of the image content is not preserved. crop_height and crop_width must be positive numbers. It corresponds to `crop_size` in the computation formula description.</td>
+      <td>A 1-D Tensor that contains 2 elements, and its shape is (2,). The values of the two elements are crop_height and crop_width, respectively. All cropped image regions are resized to this size. The aspect ratio of the image content is not preserved. crop_height and crop_width must be positive numbers. It corresponds to `crop_size` in the computation formula description.</td>
       <td>INT32</td>
       <td>ND</td>
     </tr>
@@ -197,13 +198,11 @@ This operator provides two implementations: **AiCore** and **AiCpu**. In graph m
 
 **AiCore implementation constraints:**
 
-- Data types: x supports only FLOAT16/FLOAT. boxes supports FLOAT/FLOAT16 (the data type of y is the same as that of boxes).
-- The input shape must be static. Dynamic shapes are executed by AiCpu.
-- method supports only bilinear.
-- Neither crop_height nor crop_width exceeds 16, and crop_height × crop_width ≤ 32765.
-- num_boxes (boxes.shape[0]) must satisfy 50 < num_boxes ≤ 4000.
-- depth (the number of channels, x.shape[3]) must satisfy 256 ≤ depth ≤ 2048.
-- image_height × image_width ≤ 65530 (when x is FLOAT16) / 32765 (when x is FLOAT).
+- Data types: x supports FLOAT16, FLOAT, UINT8, UINT16, INT8, INT16, INT32, and INT64. boxes supports FLOAT and FLOAT16 (the data type of y is the same as that of boxes). box_index and crop_size are INT32.
+- x is a 4D tensor whose data format can be ND, NHWC, or NCHW. boxes is 2D and its second dimension is 4. box_index is 1D, and its length equals the first dimension of boxes. crop_size is a 1D tensor with the length of 2.
+- batch, image_height, image_width, depth, crop_height, and crop_width must be positive, and num_boxes cannot be negative.
+- method supports bilinear and nearest, and bilinear_v2 is executed by AiCpu.
+- Dynamic shapes are supported, and the actual shape is checked by tiling at runtime.
 
 **AiCpu implementation capabilities:**
 
@@ -212,6 +211,6 @@ This operator provides two implementations: **AiCore** and **AiCpu**. In graph m
 
 ## Invocation Description
 
-| Invocation Method | Invocation Sample | Description |
+| Invocation Method | Sample Code | Description |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | Graph mode invocation | [test_geir_crop_and_resize](./examples/test_geir_crop_and_resize.cpp) | Calls the CropAndResize operator by constructing a graph in the [operator IR](./op_graph/crop_and_resize_proto.h) mode. |

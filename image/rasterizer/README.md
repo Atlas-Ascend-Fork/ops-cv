@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -54,9 +55,9 @@
   按上述步骤对空间中所有的三角形面片进行处理后，对大小为$height * width$的屏幕上每个像素点$v_i = (x_i, y_i)$：
 
   1. 取Z-Buffer中$v_i$对应的面片索引$f_{idx}$，$findices (x_i, y_i) \gets f_{idx}$
-  2. 将$f$的三个顶点坐标$(v_0, v_1, v_2)$转换为屏幕坐标$(v_{s0}, v_{s1}, v_{s2})$
+  2. 将$f_{idx}$的三个顶点坐标$(v_0, v_1, v_2)$转换为屏幕坐标$(v_{s0}, v_{s1}, v_{s2})$
   3. 计算$v_i$的中心点坐标$v_c$
-  4. 计算$v_c$相对于三角形$f$的重心坐标$(\alpha, \beta, \gamma)$
+  4. 计算$v_c$相对于三角形$f_{idx}$的重心坐标$(\alpha, \beta, \gamma)$
   5. 使用$(\alpha, \beta, \gamma)$计算透视矫正插值$(\tilde{\alpha}, \tilde{\beta}, \tilde{\gamma})$
   6. $barycentric(x_i, y_i) \gets (\tilde{\alpha}, \tilde{\beta}, \tilde{\gamma})$
 
@@ -70,7 +71,7 @@
     z_s = z / w * 0.49999 + 0.5
     $$
 
-  - 点$v$相对于三角形 $(v_0, v_1, v_2)$的重心坐标$(\alpha, \beta, \gamma)$
+  - 点$v$相对于三角形$(v_0, v_1, v_2)$的重心坐标$(\alpha, \beta, \gamma)$
 
     1. 分别计算三角形$(v_0, v_1, v_2)$、$(v_0, v, v_2)$和$(v_0, v_1, v)$的有向面积$area$、$beta\_tri$和$gamma\_tri$
     2. 若$area$为0，则$\alpha = \beta = \gamma = -1$，否则
@@ -87,7 +88,7 @@
     area = (x_2 - x_0) * (y_1 - y_0) - (x_1 - x_0) * (y_2 - y_0)
     $$
 
-  - 结合重心坐标$(\alpha, \beta, \gamma)$和三角形屏幕坐标$(v_0 = (x_0, y_0, z_0), v_1 = (x_1, y_1, z_1), v_2 = (x_2, y_2, z_2))$计算像素点$v = (x, y)$ 的深度$depth$
+  - 结合重心坐标$(\alpha, \beta, \gamma)$和三角形屏幕坐标$(v_0 = (x_0, y_0, z_0), v_1 = (x_1, y_1, z_1), v_2 = (x_2, y_2, z_2))$计算像素点$v = (x, y)$的深度$depth$
 
     $$
     depth = \alpha * z_0 + \beta * z_1 + \gamma * z_2
@@ -99,7 +100,7 @@
     depth\_thres = d(x, y) * 0.49999 + 0.5 + occlusion\_truncation
     $$
 
-  - 根据重心坐标$(\alpha, \beta, \gamma)$判断顶点是否在三角形内
+  - 根据重心坐标$(\alpha, \beta, \gamma)$判断点是否在三角形内：
     如果$\alpha >= 0$且$\beta >= 0$且$\gamma >= 0$则点在三角形内（包括在三角形边上），否则点不在三角形内。
   - 结合重心坐标$(\lambda_0, \lambda_1, \lambda_2)$以及三角形的三个顶点坐标$v_0 = (x_0, y_0, z_0, w_0)$，$v_1 = (x_1, y_1, z_1, w_1)$和$v_2 = (x_2, y_2, z_2, w_2)$计算透视矫正插值$(\lambda_0^{corrected}, \lambda_1^{corrected}, \lambda_2^{corrected})$
 
@@ -108,8 +109,6 @@
     $$
 
 ## 参数说明
-
-- **参数说明**：
 
   <table style="undefined;table-layout: fixed; width: 1005px"><colgroup>
   <col style="width: 170px">
@@ -149,29 +148,29 @@
       <td>ND</td>
     </tr>
     <tr>
-      <td>height</td>
-      <td>输入</td>
-      <td><ul><li>表示屏幕高度。</li><li>取值范围为[1,4096]。</li></ul></td>
-      <td>INT64</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>width</td>
-      <td>输入</td>
+      <td>属性</td>
       <td><ul><li>表示屏幕宽度。</li><li>取值范围为[1,4096]。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
+      <td>height</td>
+      <td>属性</td>
+      <td><ul><li>表示屏幕高度。</li><li>取值范围为[1,4096]。</li></ul></td>
+      <td>INT64</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>occlusion_truncation</td>
-      <td>输入</td>
+      <td>属性</td>
       <td><ul><li>遮挡截断，用于计算深度阈值，此参数不生效但需要传入。</li><li>默认值为0.0。</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>use_depth_prior</td>
-      <td>输入</td>
+      <td>属性</td>
       <td><ul><li>表示是否应用深度先验，此参数不生效但需要传入。</li><li>默认值为0，当前仅支持取值为0。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
@@ -194,7 +193,7 @@
 
 ## 约束说明
 
-- 仅支持useDepthPrior为0的输入场景，参数d、occlusionTruncation、useDepthPrior在实际计算中不生效。
+- 仅支持use_depth_prior为0的输入场景，参数d、occlusion_truncation、use_depth_prior在实际计算中不生效。
 
 ## 调用说明
 

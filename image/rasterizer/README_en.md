@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Supported  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -55,9 +56,9 @@ English | [简体中文](./README.md)
   After all triangle faces in space are processed by the preceding steps, for each pixel $v_i = (x_i, y_i)$ on the screen of size $height * width$:
 
   1. Take the face index $f_{idx}$ corresponding to $v_i$ from the Z-Buffer, $findices (x_i, y_i) \gets f_{idx}$
-  2. Convert the three vertex coordinates $(v_0, v_1, v_2)$ of $f$ into screen coordinates $(v_{s0}, v_{s1}, v_{s2})$
+  2. Convert the three vertex coordinates $(v_0, v_1, v_2)$ of $f_{idx}$ into screen coordinates $(v_{s0}, v_{s1}, v_{s2})$
   3. Calculate the center point coordinate $v_c$ of $v_i$
-  4. Calculate the barycentric coordinates $(\alpha, \beta, \gamma)$ of $v_c$ with respect to triangle $f$
+  4. Calculate the barycentric coordinates $(\alpha, \beta, \gamma)$ of $v_c$ with respect to triangle $f_{idx}$
   5. Use $(\alpha, \beta, \gamma)$ to calculate the perspective-corrected interpolation $(\tilde{\alpha}, \tilde{\beta}, \tilde{\gamma})$
   6. $barycentric(x_i, y_i) \gets (\tilde{\alpha}, \tilde{\beta}, \tilde{\gamma})$
 
@@ -109,8 +110,6 @@ English | [简体中文](./README.md)
 
 ## Parameter Description
 
-- **Parameter description**:
-
   <table style="undefined;table-layout: fixed; width: 1005px"><colgroup>
   <col style="width: 170px">
   <col style="width: 170px">
@@ -149,29 +148,29 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>height</td>
-      <td>Input</td>
-      <td><ul><li>Represents the screen height.</li><li>The value range is [1,4096].</li></ul></td>
-      <td>INT64</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>width</td>
-      <td>Input</td>
+      <td>Attr</td>
       <td><ul><li>Represents the screen width.</li><li>The value range is [1,4096].</li></ul></td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
+      <td>height</td>
+      <td>Attr</td>
+      <td><ul><li>Represents the screen height.</li><li>The value range is [1,4096].</li></ul></td>
+      <td>INT64</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>occlusion_truncation</td>
-      <td>Input</td>
+      <td>Attr</td>
       <td><ul><li>Occlusion truncation, used to calculate the depth threshold; this parameter does not take effect but must be passed in.</li><li>The default value is 0.0.</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>use_depth_prior</td>
-      <td>Input</td>
+      <td>Attr</td>
       <td><ul><li>Represents whether to apply the depth prior; this parameter does not take effect but must be passed in.</li><li>The default value is 0, and currently only 0 is supported.</li></ul></td>
       <td>INT64</td>
       <td>-</td>
@@ -194,7 +193,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Only the input scenario with useDepthPrior set to 0 is supported, and the parameters d, occlusionTruncation, and useDepthPrior do not take effect in the actual calculation.
+- Only the input scenario with use_depth_prior set to 0 is supported, and the parameters d, occlusion_truncation, and use_depth_prior do not take effect in the actual calculation.
 
 ## Invocation Description
 

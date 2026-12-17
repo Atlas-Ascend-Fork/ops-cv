@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                     |     √    |
 | <term>Ascend 950PR&950DT系列产品</term>                     |     √    |
 | <term>Atlas A3系列产品</term>    |    √     |
 | <term>Atlas A2系列产品</term>    |    √     |
@@ -18,19 +19,19 @@
 - 计算公式：
 
 $$
-\text{对于每个 batch item } i:
+\text{对于每个batch item } i:
 $$
 $$
-\text{1. 坐标变换: } offset\_y, offset\_x \text{ (根据 normalized/centered 属性)}
+\text{1. 坐标变换：} offset\_y, offset\_x \text{（根据normalized/centered属性）}
 $$
 $$
-\text{2. 裁剪区域: } [start\_y, end\_y) \times [start\_x, end\_x) \text{ (clamp 到图像边界)}
+\text{2. 裁剪区域：} [start\_y, end\_y) \times [start\_x, end\_x) \text{（clamp到图像边界）}
 $$
 $$
-\text{3. 数据拷贝: } glimpse[i][base\_y:base\_y+copy\_h][base\_x:base\_x+copy\_w][:] = input[i][start\_y:end\_y][start\_x:end\_x][:]
+\text{3. 数据拷贝：} glimpse[i][base\_y:base\_y+copy\_h][base\_x:base\_x+copy\_w][:] = input[i][start\_y:end\_y][start\_x:end\_x][:]
 $$
 $$
-\text{4. 越界填充: } glimpse \text{ 中未拷贝区域填零 (noise="zero")}
+\text{4. 越界填充：} glimpse \text{ 中未拷贝区域填零（noise="zero"）}
 $$
 
 ## 参数说明
@@ -81,30 +82,30 @@ $$
     </tr>
     <tr>
       <td>centered</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>偏移坐标是否相对于图像居中。默认值：true。</td>
-      <td>Bool</td>
+      <td>BOOL</td>
       <td>-</td>
     </tr>
     <tr>
       <td>normalized</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>偏移坐标是否归一化到[-1, 1]。默认值：true。</td>
-      <td>Bool</td>
+      <td>BOOL</td>
       <td>-</td>
     </tr>
     <tr>
       <td>uniform_noise</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>是否使用均匀分布噪声（当前实现仅支持false）。默认值：true。</td>
-      <td>Bool</td>
+      <td>BOOL</td>
       <td>-</td>
     </tr>
     <tr>
       <td>noise</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>噪声类型（当前实现仅支持"zero"）。默认值："uniform"。</td>
-      <td>String</td>
+      <td>STRING</td>
       <td>-</td>
     </tr>
   </tbody></table>
@@ -130,7 +131,7 @@ $$
 | size元素存在负值 | InferShape |
 | size元素存在0 | Tiling |
 | 输入dtype非FLOAT（size非INT32、offsets非FLOAT） | Tiling |
-| uniform_noise=true 或 noise非"zero" | Tiling |
+| uniform_noise = true或noise非"zero" | Tiling |
 | 输出元素总数溢出int64 | Tiling |
 
 ## 调用说明

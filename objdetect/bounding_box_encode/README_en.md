@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Supported  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -73,20 +74,20 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>means</td>
-      <td>Attr</td>
+      <td>Optional attr</td>
       <td>Mean offsets for encoding. The length is 4. The default value is [0.0, 0.0, 0.0, 0.0].</td>
       <td>ListFloat</td>
       <td>-</td>
     </tr>
     <tr>
       <td>stds</td>
-      <td>Attr</td>
+      <td>Optional attr</td>
       <td>Standard deviation scaling values for encoding. The length is 4, and no element can be 0. The default value is [1.0, 1.0, 1.0, 1.0].</td>
       <td>ListFloat</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>deltas</td>
+      <td>delats</td>
       <td>Output</td>
       <td>Output tensor of encoding offsets. The data type is the same as that of anchor_box, and the shape is the same as that of anchor_box.</td>
       <td>FLOAT16, FLOAT</td>
@@ -101,7 +102,7 @@ English | [简体中文](./README.md)
 - The lengths of means and stds must be 4, and no element of stds can be 0.
 - The coordinate format is the standard (x1, y1, x2, y2) format, that is, the top-left and bottom-right coordinates.
 - The width and height calculations in the formula include a +1 offset (w = x2 - x1 + 1, h = y2 - y1 + 1). This ensures that the width and height are at least 1 and prevents division by zero.
-- Empty tensors are supported (an empty output is returned when N=0).
+- Empty tensors are supported (an empty output is returned when N = 0).
 
 ## Invocation Description
 

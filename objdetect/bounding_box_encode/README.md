@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -17,7 +18,7 @@
 
 - 计算公式：
 
-  先将输入坐标 $(x_1, y_1, x_2, y_2)$ 转换为中心点+宽高格式：
+  先将输入坐标$(x_1, y_1, x_2, y_2)$转换为中心点+宽高格式：
 
   $$
   cx = (x_1 + x_2) / 2, \quad cy = (y_1 + y_2) / 2, \quad w = x_2 - x_1 + 1, \quad h = y_2 - y_1 + 1
@@ -71,20 +72,20 @@
     </tr>
     <tr>
       <td>means</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>编码均值偏移量，长度为4。默认值为[0.0, 0.0, 0.0, 0.0]。</td>
       <td>ListFloat</td>
       <td>-</td>
     </tr>
     <tr>
       <td>stds</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td>编码标准差缩放量，长度为4，各元素不可为0。默认值为[1.0, 1.0, 1.0, 1.0]。</td>
       <td>ListFloat</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>deltas</td>
+      <td>delats</td>
       <td>输出</td>
       <td>编码偏移量输出张量。数据类型与anchor_box一致，shape与anchor_box相同。</td>
       <td>FLOAT16、FLOAT</td>
@@ -99,7 +100,7 @@
 - means和stds的长度必须为4，stds各元素不可为0。
 - 坐标格式为标准(x1, y1, x2, y2)格式，即左上角和右下角坐标。
 - 公式中宽高计算包含+1偏移（w = x2 - x1 + 1, h = y2 - y1 + 1），保证宽高至少为1，防止除零。
-- 支持空Tensor（N=0时返回空输出）。
+- 支持空Tensor（N = 0时返回空输出）。
 
 ## 调用说明
 
