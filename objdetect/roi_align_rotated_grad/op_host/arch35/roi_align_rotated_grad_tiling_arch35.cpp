@@ -14,10 +14,15 @@
  * \file roi_align_rotated_grad_tiling_arch35.cpp
  * \brief Tiling implementation for roi_align_rotated_grad operator
  *
- * Tiling 策略（MDE §2.1/§3.2）：
- *   并行单位 unit = 输出空间行(row) × C 段(32 通道)，totalUnits = B*H*W*ceil(C/32)；
- *   needCoreNum = min(AIV 核数, totalUnits)（下限 1，无 PER_CORE_MIN，无单核限制路径）；
- *   无用户 workspace（输出归属方案无核间数据交换），仅注册系统 workspace。
+ * Tiling 策略：
+ *   并行单位 unit = 输出空间像素 × C 段(32 通道)，totalUnits = B*H*W*ceil(C/32)；
+ *   行块桶索引：roi 数较多且输出图较大时，把 roi 按 y 包围盒归入 (batch, 行块) 桶，
+ *   单位只扫描所属桶内的 roi（桶表占用 workspace，超限则退化为直接扫描）；
+ *   分片并行：totalUnits 不足以填满全部 VF 线程时，每个单位的 roi 表拆成 chunks 个分片、单位内的 bin
+ *   按 ph 行拆成 phChunks 片，各分片部分和写入 workspace，kernel 末尾按分片序归约；
+ *   totalWork = totalUnits * chunks * phChunks；
+ *   needCoreNum = min(AIV 核数, totalWork)（下限 1，无 PER_CORE_MIN，无单核限制路径）；
+ *   用户 workspace = roi 预处理表 + 行块桶表 + 分片部分和（另有系统 workspace）。
  */
 
 #include <algorithm>
@@ -34,9 +39,9 @@
 
 namespace optiling {
 
-// ══ 常量（MDE §3.2：与 kernel 侧编译期常量一致）════════════════════════════
+// ══ 常量（：与 kernel 侧编译期常量一致）════════════════════════════
 static constexpr int64_t C_SEG_SIZE = 32;          // C 段大小（kernel 侧 C_SEG_SIZE 同值）
-static constexpr uint32_t DCACHE_SIZE = 32 * 1024; // DCache 预留（MDE §3.2/§4.4）
+static constexpr uint32_t DCACHE_SIZE = 32 * 1024; // DCache 预留
 static constexpr uint32_t STATIC_UB_ESTIMATE = 0;  // 无静态 __ubuf__ 数组（动态 UB 仅 64B magic 数组）
 
 // ══ 输入索引常量（SE §6.3 表1 输入行顺序）══════════════════════════════════
@@ -59,7 +64,7 @@ static constexpr size_t ROIS_RANK = 2;             // rois 2 维 [6, N] 转置�
 static constexpr int64_t ROI_FIELD_NUM = 6;        // rois 第 0 维固定 6（字段数）
 static constexpr size_t Y_GRAD_SHAPE_LEN = 4;      // y_grad_shape 长度 4（[B,H,W,C]）
 static constexpr int64_t DIM_LIMIT = 1024;         // 910B README 约束：C/PH/PW ∈ [0,1024]
-static constexpr int64_t INT32_LIMIT = 2147483647; // kernel int32 消费上界（VF 参数窄化契约，CODE.18/1）
+static constexpr int64_t INT32_LIMIT = 2147483647; // kernel int32 消费上界（VF 参数窄化契约）
 static constexpr size_t BATCH_DIM = 0;
 static constexpr size_t HEIGHT_DIM = 1;
 static constexpr size_t WIDTH_DIM = 2;
@@ -166,7 +171,7 @@ static ge::graphStatus ValidateAttr(gert::TilingContext* context)
                                                   "each element must be greater than or equal to 0");
             return ge::GRAPH_FAILED;
         }
-        // 上界为 kernel int32 消费契约：B/H/W 经 VF 参数窄化（CODE.18/1）
+        // 上界为 kernel int32 消费契约：B/H/W 经 VF 参数窄化
         if (yGradShape->GetData()[i] > INT32_LIMIT) {
             const std::string actual = std::to_string(yGradShape->GetData()[i]);
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(OpNameOf(context), "y_grad_shape", actual.c_str(),
@@ -196,7 +201,7 @@ static ge::graphStatus ValidateAttr(gert::TilingContext* context)
     }
 
     // SE "参数约束"小节单参数约束: sampling_ratio ≥ 0（C9，0 = 稠密采样）；
-    // 上界为 kernel int32 消费契约：SR_FIXED 分支 gridH = sampling_ratio（CODE.18/1）
+    // 上界为 kernel int32 消费契约：SR_FIXED 分支 gridH = sampling_ratio
     const int64_t* samplingRatio = attrs->GetAttrPointer<int64_t>(kSamplingRatioIdx);
     if (!RequireNotNull(context, samplingRatio, "samplingRatio")) {
         return ge::GRAPH_FAILED;
@@ -263,7 +268,7 @@ static ge::graphStatus ValidateShape(gert::TilingContext* context)
                                                "the number of x_grad and rois must be the same");
         return ge::GRAPH_FAILED;
     }
-    // kernel int32 消费契约：N = x_grad.dim(0) = rois.dim(1) 经 VF 参数窄化（CODE.18/1）
+    // kernel int32 消费契约：N = x_grad.dim(0) = rois.dim(1) 经 VF 参数窄化
     if (xGradShape.GetDim(0) > INT32_LIMIT) {
         const std::string actual = "[" + std::to_string(xGradShape.GetDim(0)) + "]";
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(OpNameOf(context), "x_grad", actual.c_str(),
@@ -316,9 +321,8 @@ static ge::graphStatus ValidateInputs(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-// ══ TilingData 填充（MDE §3.2 ComputeTiling）════════════════════════════════
-static ge::graphStatus ComputeTiling(gert::TilingContext* context, RoiAlignRotatedGradTilingData* tiling,
-                                     int64_t coreNum)
+// ══ TilingData 填充（ ComputeTiling）════════════════════════════════
+static ge::graphStatus ComputeTiling(gert::TilingContext* context, RoiAlignRotatedGradTilingData* tiling)
 {
     auto attrs = context->GetAttrs();
     if (!RequireNotNull(context, attrs, "attrs")) {
@@ -353,16 +357,136 @@ static ge::graphStatus ComputeTiling(gert::TilingContext* context, RoiAlignRotat
     tiling->aligned = aligned ? 1 : 0;
     tiling->clockwise = clockwise ? 1 : 0;
 
-    // ---- 3. segsPerRow / totalUnits（MDE §2.1）----
+    // ---- 3. segsPerRow / totalUnits----
     tiling->segsPerRow = (tiling->channelNum + C_SEG_SIZE - 1) / C_SEG_SIZE; // C=0 → 0
-    tiling->totalUnits = tiling->batchSize * tiling->height * tiling->width * tiling->segsPerRow;
-
-    // ---- 4. 核数（MDE §2.1 公式：min(AIV, totalUnits)，下限 1；无 PER_CORE_MIN）----
-    tiling->needCoreNum = std::min(coreNum, tiling->totalUnits);
-    if (tiling->needCoreNum <= 0) {
-        tiling->needCoreNum = 1; // totalUnits == 0（空输出）兜底，VF 循环体不执行
+    // 逐因子相乘，中间值超过 int32 上界即停止（避免乘积溢出后绕过 TilingFunc 中的校验）
+    const int64_t unitFactors[3] = {tiling->height, tiling->width, tiling->segsPerRow};
+    int64_t units = tiling->batchSize;
+    // 任一因子为 0 时输出为空（单位总数为 0），不做上限检查
+    const bool emptyOutput = (units == 0) || (unitFactors[0] == 0) || (unitFactors[1] == 0) || (unitFactors[2] == 0);
+    if (emptyOutput) {
+        units = 0;
+    } else {
+        for (int32_t i = 0; i < 3; ++i) {
+            if (units > INT32_LIMIT / std::max<int64_t>(unitFactors[i], 1)) {
+                units = INT32_LIMIT + 1;
+                break;
+            }
+            units *= unitFactors[i];
+        }
     }
+    tiling->totalUnits = units;
+
     return ge::GRAPH_SUCCESS;
+}
+
+// ══ 行块桶索引 / 分片并行 / workspace 分段（与 kernel 侧 Process 逐字段一致）═══════════════
+static constexpr int64_t kVfThreadNum = 128;    // VF 线程数（kernel 侧 THREAD_NUM 同值）
+static constexpr int64_t kBucketMinRoiNum = 64; // roi 数不超过该值时不建桶（单位直接扫描全部 roi）
+static constexpr int64_t kBucketListCapEntries = 16LL << 20; // 桶表容量上限（桶数 × roi 数，int32 条目）
+static constexpr int64_t kChunkCap = 1024;
+
+// 不超过 v 的最大 2 的幂（v >= 1）
+static int64_t FloorPow2(int64_t v)
+{
+    int64_t p = 1;
+    while ((p << 1) <= v) {
+        p <<= 1;
+    }
+    return p;
+}
+// 分片数上限（roi 表分片 / ph 行分片各自封顶）
+static constexpr int64_t kActiveCapUnits = 1LL << 21; // 活跃单位表容量（输出单位数，8MB）
+static constexpr int64_t kPartialSlotCap = 1LL << 18; // 分片部分和槽位总数上限（262144 槽 = 32MB）
+static constexpr int64_t kWsAlign = 512;              // workspace 分段对齐（字节）
+
+static int64_t AlignUpInt64(int64_t value, int64_t align) { return (value + align - 1) / align * align; }
+
+// 返回用户 workspace 字节数，并把调度字段写入 TilingData
+static int64_t ComputeScheduleAndWorkspace(RoiAlignRotatedGradTilingData* tiling, int64_t coreNum)
+{
+    const int64_t batchSize = tiling->batchSize;
+    const int64_t height = tiling->height;
+    const int64_t roiNum = tiling->roiNum;
+    const int64_t units = tiling->totalUnits;
+
+    // 1) 行块桶索引：行块从 16 行起按 2 倍放大，直到 桶数 × roi 数 不超过桶表容量上限；
+    //    放大到每 batch 仅 1 个行块仍超限，或 roi 数很少 / 输出为空时不建桶
+    int64_t rowBlockSize = 16;
+    int64_t numRowBlocks = (height + rowBlockSize - 1) / rowBlockSize;
+    int64_t useBuckets = 0;
+    if (roiNum > kBucketMinRoiNum && height > 0 && batchSize > 0) {
+        while (true) {
+            const int64_t buckets = batchSize * numRowBlocks;
+            if (buckets <= kBucketListCapEntries && roiNum <= kBucketListCapEntries / buckets) {
+                useBuckets = 1;
+                break;
+            }
+            if (numRowBlocks == 1) {
+                break;
+            }
+            rowBlockSize *= 2;
+            numRowBlocks = (height + rowBlockSize - 1) / rowBlockSize;
+        }
+    }
+    if (rowBlockSize > INT32_LIMIT) {
+        rowBlockSize = INT32_LIMIT;
+    }
+    const int64_t numBuckets = (useBuckets != 0) ? batchSize * numRowBlocks : 0;
+
+    // 2) 分片并行（两级）：
+    //    a. roi 表分片 chunks：输出单位数不足以填满全部 VF 线程时，每个单位把其 roi 表切成 chunks 片；
+    //    b. ph 行分片 phChunks：roi 很少但 bin 很多时，单位内的 bin 再按 ph 行切片；
+    //    两级分片的部分和写入 workspace，槽位总数 totalWork 受 kPartialSlotCap 约束。
+    const int64_t threads = coreNum * kVfThreadNum;
+    // 分片并行度目标取 2 倍 VF 线程数：每个输出单位的 roi 表 / bin 区间切得足够细，才能让全部线程都有活干
+    const int64_t parTarget = 2 * threads;
+    int64_t chunks = 1;
+    if (units > 0 && units < parTarget) {
+        chunks = std::min((parTarget + units - 1) / units, std::max<int64_t>(roiNum, 1));
+        chunks = std::min(chunks, kChunkCap);
+        chunks = FloorPow2(chunks); // kernel 侧按下标移位解码，分片数取 2 的幂
+    }
+    int64_t phChunks = 1;
+    if (units > 0) {
+        const int64_t perUnit = std::max<int64_t>(units * chunks, 1);
+        phChunks = std::min(kPartialSlotCap / std::max<int64_t>(perUnit, 1), std::min(parTarget, kChunkCap));
+        phChunks = std::max<int64_t>(phChunks, 1);
+        phChunks = std::min(phChunks, tiling->pooledHeight);
+        phChunks = FloorPow2(phChunks);
+    }
+    tiling->totalWork = units * chunks * phChunks;
+    tiling->chunks = static_cast<int32_t>(chunks);
+    tiling->phChunks = static_cast<int32_t>(phChunks);
+    tiling->useBuckets = static_cast<int32_t>(useBuckets);
+    tiling->numRowBlocks = static_cast<int32_t>(numRowBlocks);
+    tiling->rowBlockSize = static_cast<int32_t>(rowBlockSize);
+    tiling->numBuckets = static_cast<int32_t>(numBuckets);
+    // 输出很大（单位数不少于全部 VF 线程）时才建活跃单位表：小输出靠分片即可填满线程
+    tiling->useActive = (units >= threads) ? 1 : 0;
+    tiling->dstElems = tiling->batchSize * tiling->height * tiling->width * tiling->channelNum;
+
+    // 3) workspace 分段（每段按 kWsAlign 对齐；偏移写入 TilingData，kernel 侧按同一偏移取址）
+    int64_t offset = 0;
+    const auto take = [&offset](int64_t bytes) {
+        const int64_t current = offset;
+        offset += AlignUpInt64(bytes, kWsAlign);
+        return current;
+    };
+    tiling->wsTabI = take(roiNum * 4 * 8);          // roi 整数表 [N][8]
+    tiling->wsTabF = take(roiNum * 4 * 32);         // roi 浮点表 [N][32]
+    tiling->wsPre = take(roiNum * 4 * 8);           // roi 预筛表 [N][8]
+    tiling->wsCount = take(numBuckets * 4);         // 桶内 roi 数 [numBuckets]
+    tiling->wsList = take(numBuckets * roiNum * 4); // 桶内 roi 索引 [numBuckets][N]
+    // 分片槽位数上限 kPartialSlotCap：kernel 侧每单位分片数受同一预算约束（活跃单位表模式下槽位只分给
+    //    参与散布的单位），直写模式（每单位 1 个分片）不占用槽位，因此不随输出单位数线性申请
+    const int64_t slots = std::min(tiling->totalWork, kPartialSlotCap);
+    tiling->wsPartial = take(slots * C_SEG_SIZE * 4); // 分片部分和 [slots][32]
+    tiling->wsValid = take(slots * 4);                // 分片有效位 [slots]
+    tiling->wsSched = take(64 * 4);                   // 分片方案 [6]（int32）
+    const int64_t activeCap = (units < kActiveCapUnits) ? units : kActiveCapUnits;
+    tiling->wsActive = take((activeCap + 1) * 4); // 活跃输出单位表 [activeCap] + 计数
+    return std::max<int64_t>(offset, kWsAlign);
 }
 
 // ══ DumpTilingData (DFX: 打印 TilingData 全部标量字段，仅 Debug 构建生效) ══════
@@ -371,15 +495,21 @@ static void DumpTilingData(gert::TilingContext* context, const RoiAlignRotatedGr
     OP_LOGD(context,
             "RoiAlignRotatedGradTilingData: needCoreNum=%ld, batchSize=%ld, height=%ld, width=%ld, "
             "channelNum=%ld, roiNum=%ld, pooledHeight=%ld, pooledWidth=%ld, samplingRatio=%ld, "
-            "segsPerRow=%ld, totalUnits=%ld, spatialScale=%.6f, aligned=%d, clockwise=%d",
+            "segsPerRow=%ld, totalUnits=%ld, spatialScale=%.6f, aligned=%d, clockwise=%d, "
+            "totalWork=%ld, chunks=%d, phChunks=%d, useBuckets=%d, numRowBlocks=%d, rowBlockSize=%d, numBuckets=%d, "
+            "dstElems=%ld, wsTabI=%ld, wsTabF=%ld, wsPre=%ld, wsCount=%ld, wsList=%ld, wsPartial=%ld, wsValid=%ld, "
+            "wsSched=%ld, wsActive=%ld",
             tiling->needCoreNum, tiling->batchSize, tiling->height, tiling->width, tiling->channelNum, tiling->roiNum,
             tiling->pooledHeight, tiling->pooledWidth, tiling->samplingRatio, tiling->segsPerRow, tiling->totalUnits,
-            tiling->spatialScale, tiling->aligned, tiling->clockwise);
+            tiling->spatialScale, tiling->aligned, tiling->clockwise, tiling->totalWork, tiling->chunks,
+            tiling->phChunks, tiling->useBuckets, tiling->numRowBlocks, tiling->rowBlockSize, tiling->numBuckets,
+            tiling->dstElems, tiling->wsTabI, tiling->wsTabF, tiling->wsPre, tiling->wsCount, tiling->wsList,
+            tiling->wsPartial, tiling->wsValid, tiling->wsSched, tiling->wsActive);
 }
 
-// ══ workspace：本算子无用户 workspace，仅注册系统 workspace（MDE §3.2）══════
+// ══ workspace：用户 workspace（roi 预处理表 / 行块桶表 / 分片部分和）+ 系统 workspace ══════════════
 // ⚠️ GetWorkspaceSizes 必须无条件调用（框架内部需要系统 workspace）
-static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
+static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, int64_t userWorkspaceBytes)
 {
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     uint64_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
@@ -387,11 +517,12 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
     if (!RequireNotNull(context, currentWorkspace, "currentWorkspace")) {
         return ge::GRAPH_FAILED;
     }
-    currentWorkspace[0] = static_cast<size_t>(sysWorkspaceSize);
+    // 用户 workspace（roi 预处理表 / 行块桶表 / 分片部分和）+ 系统 workspace
+    currentWorkspace[0] = static_cast<size_t>(userWorkspaceBytes) + static_cast<size_t>(sysWorkspaceSize);
     return ge::GRAPH_SUCCESS;
 }
 
-// ══ TilingFunc 主入口（MDE §3.2 伪代码流程）══════════════════════════════════
+// ══ TilingFunc 主入口（ 伪代码流程）══════════════════════════════════
 static ge::graphStatus RoiAlignRotatedGradTilingFunc(gert::TilingContext* context)
 {
     uint64_t ubSize;
@@ -415,18 +546,34 @@ static ge::graphStatus RoiAlignRotatedGradTilingFunc(gert::TilingContext* contex
         return ge::GRAPH_FAILED;
     }
 
-    if (ComputeTiling(context, tiling, coreNum) != ge::GRAPH_SUCCESS) {
+    if (ComputeTiling(context, tiling) != ge::GRAPH_SUCCESS) {
         OP_LOGE_WITHOUT_REPORT(OpNameOf(context), "ComputeTiling failed; propagate the first error");
         return ge::GRAPH_FAILED;
     }
+    // kernel 侧活跃单位表以 int32 存储单位编号，输出单位总数不得超过 int32 上界
+    if (tiling->totalUnits > INT32_LIMIT) {
+        ReportTilingFailure(context, "totalUnits is " + std::to_string(tiling->totalUnits) + " and must not exceed " +
+                                         std::to_string(INT32_LIMIT));
+        return ge::GRAPH_FAILED;
+    }
+
+    // 核数：min(AIV 核数, 工作项总数)，下限 1（空输出兜底，VF 循环体不执行）
+    const int64_t userWorkspaceBytes = ComputeScheduleAndWorkspace(tiling, coreNum);
+    tiling->needCoreNum = std::min(coreNum, std::max<int64_t>(tiling->totalWork, 1));
 
     DumpTilingData(context, tiling);
 
-    if (GetWorkspaceSize(context) != ge::GRAPH_SUCCESS) {
+    if (GetWorkspaceSize(context, userWorkspaceBytes) != ge::GRAPH_SUCCESS) {
         OP_LOGE_WITHOUT_REPORT(OpNameOf(context), "GetWorkspaceSize failed; propagate the first error");
         return ge::GRAPH_FAILED;
     }
 
+    // kernel 内多阶段 VF 之间以 SyncAll 分隔，必须按需调度（多流场景避免死锁）
+    // kernel 侧多阶段 VF 之间依赖 SyncAll：调度模式设置失败时不得继续（否则跨核同步无保障）
+    if (context->SetScheduleMode(1) != ge::GRAPH_SUCCESS) {
+        ReportTilingFailure(context, "SetScheduleMode(1) failed");
+        return ge::GRAPH_FAILED;
+    }
     context->SetBlockDim(tiling->needCoreNum);
     constexpr uint32_t reservedUbBytes = DCACHE_SIZE + STATIC_UB_ESTIMATE;
     if (ubSize <= reservedUbBytes) {
@@ -440,7 +587,7 @@ static ge::graphStatus RoiAlignRotatedGradTilingFunc(gert::TilingContext* contex
         ReportTilingFailure(context, "SetLocalMemorySize failed, ubSize=" + std::to_string(ubSize));
         return ge::GRAPH_FAILED;
     }
-    // 单一场景模式，不枚举 dtype（float32 由 DTYPE_X_GRAD 宏自动实例化，MDE §3.2）
+    // 单一场景模式，不枚举 dtype（float32 由 DTYPE_X_GRAD 宏自动实例化，）
     context->SetTilingKey(GET_TPL_TILING_KEY(ROI_ALIGN_ROTATED_GRAD_TPL_SCATTER));
     return ge::GRAPH_SUCCESS;
 }

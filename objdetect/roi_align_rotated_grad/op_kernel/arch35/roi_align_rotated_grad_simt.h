@@ -13,75 +13,102 @@
  * \file roi_align_rotated_grad_simt.h
  * \brief SIMT kernel for roi_align_rotated_grad operator
  *
- * 输出归属确定性散布架构（MDE §1.1/§5.2）：
- *   输出张量按"空间行(row) × C 段(32 通道)"划分为并行单位，每单位由唯一属主线程：
- *   先显式清零本段（D1 禁止继承 910B 不清零缺陷）→ 按 roi 索引升序遍历所有 ROI →
- *   按 ph→pw→iy→ix→w1→w2→w3→w4 固定顺序累加（确定性 = MMCV CPU 串行投影顺序，D2 规避）。
- *   无原子操作、无越界读写（rois 按元素标量直读，D5 规避）。
+ * 输出归属确定性散布架构（保留原设计：输出张量按"空间像素 × C 段(32 通道)"划分为并行单位，
+ * 每个单位由唯一属主线程按 roi 升序 → ph → pw → iy → ix → w1 → w2 → w3 → w4 的固定顺序累加，
+ * 无浮点原子操作，结果逐位确定）。语义（ROI 解码、双线性落点、权重、除以 count）与原实现
+ * 逐项一致；针对"单位 × roi × 采样点"三层全量枚举做了以下结构性收紧：
  *
- * 浮点运算顺序硬性约束（SE §5.2 / MDE §1.3，逐项对标 MMCV）：
- *   D3① w1~w4 直积式  D3② (g*w)/count 先乘后除  D3③ ((i+0.5)*bin)/grid 先乘后除
- *   D3④ count 无 max   D4 batch_ind 截断取整（向零）
+ *   1. roi 预处理与行块桶索引：ROI 解码（Df 域）每个 roi 只做一次，结果写入 workspace 的
+ *      roi 整数表 / 浮点表 / 紧凑预筛表；roi 数较多且输出图较大时再把每个 roi 的 y 包围盒
+ *      归入 (batch, 行块) 桶，单位只扫描所属行块桶内的 roi（升序 n）。
+ *   2. 解析索引区间：对 (单位, roi) 把单位 2×2 像素邻域经旋转平移反变换回 ROI 坐标系，
+ *      直接求出可能命中的 (ph·gridH+iy)、(pw·gridW+ix) 闭区间（Df 域求值，含裕度），
+ *      只在该区间内逐采样点判定，不再遍历 roi 的全部 bin × 采样点。
+ *   3. 权重闭式：整个 roi（或某个 bin）的采样点足迹落在同一像素格（或整体落在 clamp 区、
+ *      整体收拢到末行/末列）时，其对本单位的贡献为 g[c] × (Σw / count)，Σw 对采样网格按
+ *      仿射模型闭式求和；足迹跨越像素边界时退回逐采样点路径。Σw 融合只减少舍入次数，
+ *      不改变数学语义。
  *
- * 中间标量精度策略（TTK r1 修复，MDE §1.3-11/§5.2）：
+ * 并行度：输出单位数不足以填满全部 VF 线程时，每个单位的 roi 表按 roi 分片、单位内的 bin
+ *   再按 ph 行分片，由多个线程并行求部分和并写入 workspace，最后按分片序归约，结果逐位确定。
+ *
+ * 数值策略（退化 ROI 的累加精度）：
+ *   原实现把全部贡献按 fp32 顺序累加到输出，退化 ROI 下单个输出元素的贡献项可达 10^4 项以上，
+ *   且同一 bin 的采样点权重相同（顺序累加的舍入误差同向叠加），误差超过 cross_check 三方
+ *   对照门限。现改为寄存器块累加：每 FLUSH_BLOCK 个 (bin, 路径) 贡献才向输出累加一次，
+ *   输出量级的舍入次数降为原来的 1/FLUSH_BLOCK。中间标量链保持原精度策略：远离判定边界的
+ *   采样点用 fp32 快速链，靠近越界 / clamp / 整数像素边界（可能翻转落点或出现精确零权重）的
+ *   采样点仍走 Df（双单精度）精确链，与 golden 的 double 链一致。
+ *
+ * 浮点运算顺序约束（SE §5.2 / ，逐项对标 MMCV）：
+ *   D3① w1~w4 直积式  D3③ ((i+0.5)*bin)/grid 先乘后除  D3④ count 无 max
+ *   D4 batch_ind 截断取整（向零）
+ *
+ * 中间标量精度策略：
  *   AIV 禁止 double 运算（编译报错 double precision operation is not allowed in
  *   aicore function），采用 float-float（Dekker 双单精度拆分，有效精度 ~2^-44）
  *   等效模拟 golden 的 Python float（double）中间标量链（SE §5.5 golden 精度策略）：
  *   ROI 解码/三角函数/采样坐标/双线性权重等标量计算链全部使用 Df（hi+lo 二浮点），
  *   最终权重取 w.hi（DF renormalize 后 hi = RN(真值)，等价 double→float32 cast）
- *   参与向量运算，向量累加（C 段）保持 float32（对齐 torch 标量语义：
- *   float32_tensor * python_float 中标量转 float32 后运算）。
- *   修复动机：float32 中间链与 golden double 链的 ulp 级差异在 cancellation 小值
- *   与长累加链场景下相对误差被放大超 rtol=1e-4（TTK v1 黑盒偶发 5 条 + net_test_014）。
- *   数值验证（Python 全链模拟，见开发日志）：长累加链 100/100、纯 cancellation
- *   200/200 bit-exact（原 float32 链分别 79/100、131/200 且 2 元素超 rtol）。
- *   DF sin/cos：Cody-Waite 缩减 + 纯 Taylor 多项式（Df 系数），与 glibc double
- *   sin/cos 差异 <5e-16 相对，float32 cast 后 bit-exact。
+ *   参与向量运算。
  *
- * 栈占用修复（TTK r2，MDE §2.2/§9.1）：
- *   v2 轮实测 errcode 354（DCache stack 溢出，512 线程 × ~312B 帧 ≈ 156KB 超限）。
- *   根因：DF 库 `float&`/`Df&` 引用参数强制实参地址化（address-taken 变量驻留栈、
- *   不能进寄存器、栈槽难复用）+ 512 线程仅 64 寄存器/线程，DF 链活跃变量 spill。
- *   修复（数值 bit-exact 不变）：
- *   ① DfTwoProd/DfSinCos 接口去引用化（值返回 Df/DfSinCosPair，寄存器传递）；
- *   ② 预筛 sincosf 指针传参改为 sinf/cosf 值返回；
- *   ③ w1~w4 延迟计算（匹配命中才算，各路独立直积式，计算时机不影响数值）；
- *   ④ THREAD_NUM 512→256（MDE §9.1 预授权：127 寄存器/线程覆盖 DF 活跃集，
- *      spill 趋零；Grid-Stride 单位归属唯一性与数值结果和线程数无关）。
+ * 跨核数据：全部经 workspace 交换、以 SyncAll 分隔（只写一次、之后只读的 roi 表、
+ *   桶表沿用该模式）。其中会被反复改写或按 32 位位/槽位交错访问的数据（活跃单位表、分片部分和槽位、
+ *   有效位、分片方案）另用绕过数据缓存的访存（asc_stcg / asc_ldcg）。
+ *   分片方案由各核 thread 0 写入 workspace、VF 自行读取，标量侧不读跨核数据。
+ *   VF 栈驻留 UB 且每线程余量很小（128 位向量访存的临时量同样计入栈用量）：热路径不得增加存活的局部数组、
+ *   128 位向量临时量或按值传递
+ *   大结构体；标量侧不得再从 UB 分配缓冲（与 VF 栈重叠）。
  *
- * 非有限值 IEEE 754 语义修复（TTK r3，MDE §1.3-12/§5.2）：
- *   v3 轮 bb_l1_82（x_grad 全 -inf 病态用例）暴露：TTK 边界值混入（rois 含
- *   精确 0.0/3.0）+ 网格恒等构造（cy=1.0、theta=0、yy=-rh/2+rh/3+rh/6=0）使
- *   golden double 链 y 为精确整数 → ly=0 → w=0 → g×0=NaN（IEEE 754）；
- *   而 DF 链 y={整数, ~2^-53 残差}，DfSub renormalize 把残差提升为 ly.hi
- *   （quick_two_sum(0,lo)={lo,0}），DfMul 交叉项 e=ly.lo×lx.hi 使 w.hi≈1e-17
- *   伪非零 → -inf×1e-17=-inf，与 golden NaN 语义偏差（v1 纯 f32 链无此问题：
- *   f32 吸收残差 → ly=0 → w=0 → NaN）。
- *   修复（有限值路径 bit-exact 不变，600 seeds 模拟验证）：
- *   ① DfIntSnap：取整后 y.hi 恰为精确整数 f32（整数落点）时清零 lo 残差，
- *      ly/lx 还原精确 {0,0}（= v1 f32 截断语义，golden 整数构造对齐）；
- *   ② DfMul 非有限快速路径：操作数任一 ±inf/NaN 时回退原生 f32 乘法
- *      （IEEE 754：inf×0=NaN、inf×正=±inf；Dekker split 展开仅对有限值有效）。
- *   数值验证：inf/NaN 边界（-inf/+inf/NaN × TTK 式边界值混入数据 600+200×2
- *   seeds）修复后 0 差异；finite 随机 + cancellation + 长累加链修复前后
- *   bit-exact（0 元素变化），精度不回退（见开发日志/复盘日志）。
+ * 非有限值 IEEE 754 语义：
+ *   DfIntSnap 清整数落点残差，DfMul 对 ±inf/NaN 回退原生 f32 乘法（inf×0=NaN）；
+ *   fp32 快速链只在采样点远离全部判定边界时启用，精确零权重仍只由 Df 链产生。
  */
-
 #ifndef ROI_ALIGN_ROTATED_GRAD_SIMT_H_
 #define ROI_ALIGN_ROTATED_GRAD_SIMT_H_
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "simt_api/common_functions.h"
-#include "simt_api/math_functions.h" // sinf/cosf/fabsf（预筛近似计算用）
+#include "simt_api/device_functions.h"        // float4 / asc_stcg（128 位向量写）
+#include "simt_api/device_atomic_functions.h" // asc_atomic_add（仅活跃单位表计数，不参与浮点累加）
+#include "simt_api/device_sync_functions.h"
+#include "simt_api/math_functions.h" // sinf/cosf/fabsf/floorf/ceilf
 #include "roi_align_rotated_grad_tiling_data.h"
 #include "roi_align_rotated_grad_tiling_key.h"
 
 namespace NsRoiAlignRotatedGrad {
 using namespace AscendC;
 
-static constexpr uint32_t THREAD_NUM = 256; // VF 线程数（MDE §2.2/§9.1，编译期常量；TTK r2 由 512 降 256 控栈）
-static constexpr int32_t C_SEG_SIZE = 32; // C 段大小（MDE §2.1，编译期常量）
+static constexpr uint32_t THREAD_NUM = 128;  // VF 线程数（编译期常量；LAUNCH_BOUND 同源）
+static constexpr int32_t C_SEG_SIZE = 32;    // C 段大小（输出单位通道数，编译期常量）
+static constexpr int32_t FLUSH_BLOCK = 128;  // 块累加粒度：每多少个 (bin, 路径) 贡献写回一次
+static constexpr int64_t kSlotCap = 1 << 18; // 分片槽位总数上限（与 host 的 kPartialSlotCap 一致）
+static constexpr int64_t kActiveCapUnits = 1 << 21; // 活跃单位表容量（输出单位数；超过则回退为遍历全部单位）
+
+// ============================================================================
+// 快除参数：除数为 0（空区间等退化场景）时置 0，调用侧不会走到除法
+// ============================================================================
+__aicore__ inline void RargMagicSafe(uint64_t& magic, uint64_t& shift, uint64_t divisor)
+{
+    if (divisor > 0) {
+        GetUintDivMagicAndShift<uint64_t>(magic, shift, divisor);
+    } else {
+        magic = 0;
+        shift = 0;
+    }
+}
+
+// 64 位无符号快除（magic/shift 由 RargMagicSafe 预计算）；除数为 1 时直接返回，避免无效快除
+__simt_callee__ inline uint64_t RargDiv(uint64_t value, uint64_t magic, uint64_t shift, uint64_t divisor)
+{
+    return (divisor == 1) ? value : Simt::UintDiv<uint64_t>(value, magic, shift);
+}
+
+static constexpr float kMarginRel = 6e-7f;
+// 采样点落在整数像素边界附近（小数偏移小于此值）时不走 fp32 快速链：坐标 y 的舍入误差（约 0.5 ulp）
+// 在 ly = y - floor(y) 中被放大 1/ly 倍，使双线性权重的相对误差随偏移减小而增大；交给 Df 精确链处理。
+static constexpr float kFracMin = 1e-2f;
 // sin/cos 象限：k mod 4 → (sin, cos) 符号/交换
 static constexpr int32_t SINCOS_QUAD_MASK = 3;
 static constexpr int32_t SINCOS_QUAD_0 = 0; // (sin, cos)
@@ -90,21 +117,19 @@ static constexpr int32_t SINCOS_QUAD_2 = 2; // (-sin, -cos)
 static constexpr int32_t SINCOS_QUAD_3 = 3; // (-cos, sin)
 
 // ============================================================================
-// float-float（Dekker 双单精度拆分）算术库（MDE §5.3，TTK r1 修复）
+// float-float（Dekker 双单精度拆分）算术库（）
 // AIV 禁止 double 运算，用 (hi, lo) 二浮点表示等效 ~44bit 精度，模拟 golden
 // 的 Python double 中间标量链。renormalize 保证 hi = RN(hi+lo)。
 // ⚠️ 算法依赖 IEEE754 逐运算舍入，禁止编译器 FMA 收缩重排（two_prod 残差项）
-// ⚠️ 接口全部值语义（参数传值/结构体返回，无引用输出参数）——TTK r2 栈修复：
-//    引用参数强制实参地址化（address-taken 变量驻留栈不可进寄存器），全内联后
-//    栈上临时对象遍布导致每线程栈帧 312B × 512 线程超 DCache stack 上限
+// ⚠️ 接口全部值语义（参数传值/结构体返回，无引用输出参数）
 // ============================================================================
 
 struct Df {
-    float hi; // 高分量（RN(真值)）
+    float hi; // 高分量（RN(真值))
     float lo; // 低分量（|lo| ≤ ulp(hi)/2）
 };
 
-// sin/cos 成对结果（DfSinCos 值返回载体，TTK r2 栈修复）
+// sin/cos 成对结果（DfSinCos 值返回载体）
 struct DfSinCosPair {
     Df sinV;
     Df cosV;
@@ -153,7 +178,7 @@ __simt_callee__ inline Df DfQuickTwoSum(float a, float b)
 }
 
 // Dekker two-product（splitting 2^12+1 拆 24bit 尾数为 12+12）：
-// r.hi = RN(a*b)，r.lo = 精确残差（a*b = r.hi+r.lo），(hi,lo) 恰构成未 renormalize 的 Df
+// r.hi = RN(a*b)，r.lo = 精确残差（a*b = r.hi+r.lo)，(hi,lo) 恰构成未 renormalize 的 Df
 __simt_callee__ inline Df DfTwoProd(float a, float b)
 {
     constexpr float split = 4097.0f; // 2^12 + 1
@@ -181,7 +206,7 @@ __simt_callee__ inline Df DfAdd(Df a, Df b)
 }
 
 // DF 乘法（two-product + 低阶项修正）
-// 非有限快速路径（TTK r3）：操作数任一 ±inf/NaN 时回退原生 f32 乘法，
+// 非有限快速路径：操作数任一 ±inf/NaN 时回退原生 f32 乘法，
 // 保持 IEEE 754 语义（inf×0=NaN、inf×正=±inf 等，对齐 torch/golden 张量
 // 运算与 MMCV CUDA 原生乘法）；Dekker split 展开仅对有限值有效
 __simt_callee__ inline Df DfMul(Df a, Df b)
@@ -211,9 +236,9 @@ __simt_callee__ inline Df DfSub(Df a, Df b) { return DfAdd(a, DfNeg(b)); }
 // float32 → DF（精确扩展）
 __simt_callee__ inline Df DfFromF32(float x) { return Df{x, 0.0f}; }
 
-// 整数落点 snap（TTK r3 修复）：p.hi 恰为精确整数 f32（|p.hi| < 2^23 保证
+// 整数落点 snap：p.hi 恰为精确整数 f32（|p.hi| < 2^23 保证
 // int32 转换安全且 f32 整数域完整）时清零 lo 残差。
-// 动机：golden double 链在整数构造（TTK 边界值 rois + theta=0 + 网格恒等）
+// 动机：golden double 链在整数构造（边界值 rois、theta=0 且网格为恒等变换的情形）
 // 下 y 为精确整数 → ly=0 → w=0 → g×0=NaN（IEEE 754）；DF 链的 ~2^-53 舍入
 // 残差经 DfSub renormalize 提升为 ly.hi，DfMul 交叉项产生 w≈1e-17 伪非零，
 // 使 -inf×w 输出 -inf 而非 NaN（bb_l1_82 语义偏差）。整数落点是确定性的
@@ -236,6 +261,9 @@ __simt_callee__ inline Df DfFmax(Df a, Df b) { return (b.hi > a.hi) ? b : a; }
 // ceil 取整（hi+lo 联合判断，对齐 math.ceil；|q| < 2^24 精确）
 __simt_callee__ inline int32_t DfCeilInt(Df q)
 {
+    if (q.hi >= 2147483520.0f) {
+        return 2147483647; // 超出 int32 可表示范围（roi 尺寸极大）：饱和到上界，避免浮点转整型的未定义行为
+    }
     int32_t i = (int32_t)q.hi; // 截断向零（hi = RN(真值)）
     const float fi = (float)i;
     if (q.hi > fi || (q.hi == fi && q.lo > 0.0f)) {
@@ -274,8 +302,7 @@ __simt_callee__ inline Df DfKernelCos(Df z)
 
 // sin/cos 同时计算（DF）：Cody-Waite 缩减（DF_PIO2 三段等效）+ 象限分配。
 // 与 glibc double sin/cos 差异 <5e-16 相对，float32 cast 后 bit-exact
-// （100 万样本验证 0 不一致，见开发日志）。
-// TTK r2 栈修复：输出由 Df& 引用参数改为 DfSinCosPair 值返回（消除地址化）
+// 输出由 Df& 引用参数改为 DfSinCosPair 值返回（消除地址化）
 __simt_callee__ inline DfSinCosPair DfSinCos(Df theta)
 {
     // k = round(θ·2/π)（DF 乘积 hi 取整，half-away-from-zero；边界回正兜底）
@@ -313,57 +340,473 @@ __simt_callee__ inline DfSinCosPair DfSinCos(Df theta)
 }
 
 // ============================================================================
-// C 段累加：dst[c] += (src[c] * w) / count（先乘后除，逐元素独立，D3②）
-// 向量域保持 float32（对齐 golden tensor 累加：g*w/count 为 float32 tensor 运算，
-// 标量 w/count 在 torch 中 cast float32 后参与——kernel 由调用处传 w.hi 对齐）
+// roi 预处理表（workspace，每个 roi 一行：整数表 8×int32 = 32B，浮点表 32×float = 128B，
+// 均为 DCache 整扇区）。ROI 解码/三角函数/网格参数每个 roi 只算一次，各输出单位查表复用。
 // ============================================================================
-template <typename T>
-__simt_callee__ inline void RoiAlignRotatedGradAccum(__gm__ T* dst, const __gm__ T* src, float weight, float count,
-                                                     int32_t cLen)
+static constexpr int32_t ROI_TAB_I_STRIDE = 8;  // roiTabI 行长（int32）
+static constexpr int32_t ROI_TAB_F_STRIDE = 32; // roiTabF 行长（float）
+// roiTabI 列号
+static constexpr int32_t TI_BATCH = 0; // batch_ind（rois[0, n] 向零截断）
+static constexpr int32_t TI_RLO = 1;   // y 包围盒覆盖的首个行块（含裕量）
+static constexpr int32_t TI_RHI = 2;   // y 包围盒覆盖的末个行块（含裕量）
+static constexpr int32_t TI_GRIDH = 3; // 采样网格高（sampling_ratio 或 ceil）
+static constexpr int32_t TI_GRIDW = 4; // 采样网格宽
+static constexpr int32_t TI_VALID = 5; // 1 = 网格有效（gridH>0 且 gridW>0）
+// roiTabF 列号（Df 量按 hi、lo 相邻存放）
+static constexpr int32_t TF_CX_HI = 0;
+static constexpr int32_t TF_CY_HI = 2;
+static constexpr int32_t TF_SIN_HI = 4;
+static constexpr int32_t TF_COS_HI = 6;
+static constexpr int32_t TF_STARTH_HI = 8;
+static constexpr int32_t TF_STARTW_HI = 10;
+static constexpr int32_t TF_BINH_HI = 12;
+static constexpr int32_t TF_BINW_HI = 14;
+static constexpr int32_t TF_STEPH_HI = 16; // binH / gridH（采样步长）
+static constexpr int32_t TF_STEPW_HI = 18; // binW / gridW
+static constexpr int32_t TF_COUNT = 20;    // gridH * gridW
+
+// 紧凑预筛表（每个 roi 32B，常驻 DCache）：单位先用它做包围盒预筛，命中后才读取完整的 Df 标量表
+static constexpr int32_t ROI_PRE_STRIDE = 8; // roiPre 行长（int32 / float 混排，按 4 字节计）
+static constexpr int32_t PP_BATCH = 0;       // batch_ind
+static constexpr int32_t PP_VALID = 1;       // 1 = 网格有效
+static constexpr int32_t PP_YMIN = 2;        // 单位中心预筛下界：cy - halfH - 2
+static constexpr int32_t PP_YMAX = 3;        // 单位中心预筛上界：cy + halfH + 2
+static constexpr int32_t PP_XMIN = 4;        // 单位中心预筛下界：cx - halfW - 2
+static constexpr int32_t PP_XMAX = 5;        // 单位中心预筛上界：cx + halfW + 2
+
+// 单个 roi 的 Df 标量组（单位侧查表后按值传递）
+struct RargRoiDf {
+    Df cx;
+    Df cy;
+    Df sinT;
+    Df cosT;
+    Df startH;
+    Df startW;
+    Df binH;
+    Df binW;
+    Df stepH;
+    Df stepW;
+};
+
+// 写回值：首次写回为 0 + acc（与"对已清零输出做加法"逐位一致），其后为读-加-写；尾段通道补 0
+__simt_callee__ inline float RargFlushVal(__gm__ float* slot, bool first, const float (&acc)[C_SEG_SIZE], int32_t c,
+                                          int32_t cLen)
 {
-    for (int32_t c = 0; c < cLen; c++) {
-        dst[c] = dst[c] + (src[c] * weight) / count;
+    if (c >= cLen) {
+        return 0.0f;
+    }
+    return first ? (0.0f + acc[c]) : (slot[c] + acc[c]);
+}
+
+// 采样下标闭区间（lo > hi 表示空区间）
+struct RargIRange {
+    int32_t lo;
+    int32_t hi;
+};
+
+// 位置 pos(i) = base + (i + 0.5)·step 的采样点中，落在 [lo, hi] 的下标闭区间（保守不漏）：
+// 全部用浮点运算并把中间量放大 1e-6·幅值的裕度、两端各多留 1 个下标；NaN 入参返回空区间。
+// 不使用整数除法（本架构整数除法为软件例程，单次数百 ns）。
+// 不超过 v 的最大 2 的幂（v ≥ 1）
+__simt_callee__ inline int64_t RargFloorPow2(int64_t v)
+{
+    int64_t p = 1;
+    while ((p << 1) <= v) {
+        p <<= 1;
+    }
+    return p;
+}
+
+__simt_callee__ inline int32_t RargLog2Pow2(int64_t p)
+{
+    int32_t k = 0;
+    while ((p >> k) > 1) {
+        ++k;
+    }
+    return k;
+}
+
+__simt_callee__ inline RargIRange RargPosToIdx(float base, float step, int32_t n, float lo, float hi)
+{
+    RargIRange r{1, 0};
+    if (n <= 0) {
+        return r;
+    }
+    const float m = 1e-6f * (fabsf(base) + fabsf(lo) + fabsf(hi) + 1.0f);
+    const float loE = lo - m;
+    const float hiE = hi + m;
+    if (step < 0.0f) {
+        return RargIRange{0, n - 1}; // 负步长（aligned=1 且 roi 宽/高为负）：保守取全区间，交给逐采样点路径
+    }
+    if (!(step > 0.0f)) { // 步长为 0：全部采样点同处 base（NaN 步长不落入任何区间）
+        return (base >= loE && base <= hiE) ? RargIRange{0, n - 1} : r;
+    }
+    const float span = (float)n * step;
+    if (!(hiE >= base && loE <= base + span)) {
+        return r; // 区间与本行 bin 的采样范围无交（含 NaN）
+    }
+    const float a = (loE - base) / step - 0.5f; // i ≥ a
+    const float b = (hiE - base) / step - 0.5f; // i ≤ b
+    const float flo = ceilf(a) - 1.0f;
+    const float fhi = floorf(b) + 1.0f;
+    if (fhi < 0.0f || flo > (float)n) {
+        return r;
+    }
+    r.lo = (flo <= 0.0f) ? 0 : (int32_t)flo;
+    r.hi = (fhi >= (float)n) ? n - 1 : (int32_t)fhi;
+    if (r.lo > r.hi) {
+        r.lo = 1;
+        r.hi = 0;
+    }
+    return r;
+}
+
+// 单采样点解析结果
+struct RargSample {
+    int32_t yl;
+    int32_t yh;
+    int32_t xl;
+    int32_t xh;
+    float w[4]; // w1(yl,xl) w2(yl,xh) w3(yh,xl) w4(yh,xh)
+    int32_t st; // 0=快速链不确定 1=在范围内 2=整体越界（无贡献）
+};
+
+// 某 bin 对当前输出单位 (yStar, xStar) 的贡献：四路权重和 + 命中掩码（bit0..3 ↔ w1..w4）+ zeroW
+// （被命中的四路中含精确为 0 的权重：像素行/列收拢时 w3、w4 或 w2、w4 恒为 0；此时 x_grad 为 inf/NaN
+//   的通道须按 inf×0=NaN 补入 NaN，与 golden 一致）
+struct RargPath {
+    float w[4];
+    int32_t mask;
+    int32_t zeroW;
+};
+
+// 单轴像素分类
+struct RargAxis {
+    int32_t mode; // 0=CLAMP（整段 ≤0，收拢到 0） 1=ROW（同一像素行 low） 2=LAST（收拢到 n-1） -1=不确定
+    int32_t low;
+};
+
+constexpr int32_t kModeNegStep = -2; // 负步长 ROI 的标记值（仅用于 yaR.mode，不参与分类）
+
+// ============================================================================
+// 阶段 1（每线程一个 roi）：ROI 解码（Df 域，与原实现逐项一致）→ 预处理表 → 行块归属；
+// 同一 VF 内再以独立循环完成输出整体清零、分片有效位清零。
+// ============================================================================
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void RargPrepareVf(
+    int32_t roiNum, int32_t pooledHeight, int32_t pooledWidth, int32_t samplingRatio, float spatialScale,
+    int32_t aligned, int32_t clockwise, int32_t batchSize, int32_t numRowBlocks, int32_t rowBlockSize,
+    int32_t useBuckets, __gm__ float* roisGm, __gm__ int32_t* roiTabI, __gm__ float* roiTabF, __gm__ int32_t* roiPre,
+    __gm__ float* zeroA, int64_t zeroALen, __gm__ int32_t* validGm, int64_t validLen, __gm__ int32_t* activeGm,
+    int32_t activeCap, int32_t roiChunksHost, int32_t phChunksMax, int64_t baseUnitsHost, __gm__ int32_t* planGm,
+    int32_t writePlan)
+{
+    const int64_t tid = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t stride = (int64_t)blockDim.x * gridDim.x;
+    const Df ssDF = DfFromF32(spatialScale);
+    const Df offsetAlign = (aligned != 0) ? DF_HALF : Df{0.0f, 0.0f}; // 编译期常量，不乘 spatial_scale
+    const Df pooledHDf = DfFromI32(pooledHeight);
+    const Df pooledWDf = DfFromI32(pooledWidth);
+    const int64_t roiStride = roiNum; // 平面偏移按 64 位计算（roiNum 接近 int32 上界时 k * roiNum 不溢出）
+    for (int64_t n = tid; n < roiNum; n += stride) {
+        // ROI 解码（rois=[6,N] 转置布局按元素标量直读，无 OOB）；DF 域乘减，
+        // 对齐 golden float(rois)·spatial_scale - offset（Python double 链）
+        // batch_ind 截断取整（向零）：D4 禁止继承 CAST_RINT，对标 MMCV C++ (int) 转换
+        const int32_t batchInd = (int32_t)roisGm[n];                                   // rois[0, n] = roisGm[0*N + n]
+        Df cx = DfSub(DfMul(DfFromF32(roisGm[n + roiStride]), ssDF), offsetAlign);     // rois[1,n]
+        Df cy = DfSub(DfMul(DfFromF32(roisGm[n + 2 * roiStride]), ssDF), offsetAlign); // rois[2,n]
+        Df roiW = DfMul(DfFromF32(roisGm[n + 3 * roiStride]), ssDF);                   // rois[3,n]
+        Df roiH = DfMul(DfFromF32(roisGm[n + 4 * roiStride]), ssDF);                   // rois[4,n]
+        Df theta = DfFromF32(roisGm[n + 5 * roiStride]);                               // rois[5,n]
+        if (clockwise != 0) {
+            theta = DfNeg(theta);
+        } // clockwise 角度取反
+        if (aligned == 0) { // 旧版兼容：畸形 ROI 宽高下限 1
+            roiW = DfFmax(roiW, DF_ONE);
+            roiH = DfFmax(roiH, DF_ONE);
+        }
+        const Df binH = DfDiv(roiH, pooledHDf);
+        const Df binW = DfDiv(roiW, pooledWDf);
+        int32_t gridH = 0;
+        int32_t gridW = 0;
+        if (samplingRatio > 0) {
+            gridH = samplingRatio; // 固定采样：sampling_ratio > 0
+            gridW = samplingRatio;
+        } else {
+            gridH = DfCeilInt(DfDiv(roiH, pooledHDf)); // 稠密采样（DF 精确 ceil）
+            gridW = DfCeilInt(DfDiv(roiW, pooledWDf));
+        }
+        // w/h≤0 且 aligned=true：无贡献（MMCV backward 语义）
+        const int32_t valid = (gridH > 0 && gridW > 0) ? 1 : 0;
+
+        // DF 精确 sin/cos（对齐 golden math.sin/cos，采样坐标链使用）
+        const DfSinCosPair sc = DfSinCos(theta);
+        // 采样步长 bin/grid（网格无效时以 1 代入，仅避免除零；该 roi 不参与散布）
+        const int32_t gh = (valid != 0) ? gridH : 1;
+        const int32_t gw = (valid != 0) ? gridW : 1;
+        const Df stepH = DfDiv(binH, DfFromI32(gh));
+        const Df stepW = DfDiv(binW, DfFromI32(gw));
+        const Df startH = DfMul(roiH, DF_NEG_HALF); // 采样起点 -roiH/2（ROI 中心为原点）
+        const Df startW = DfMul(roiW, DF_NEG_HALF);
+
+        __gm__ int32_t* ti = roiTabI + n * ROI_TAB_I_STRIDE;
+        __gm__ float* tf = roiTabF + n * ROI_TAB_F_STRIDE;
+        __gm__ int32_t* pp = roiPre + n * ROI_PRE_STRIDE;
+        ti[TI_BATCH] = batchInd;
+        ti[TI_GRIDH] = gridH;
+        ti[TI_GRIDW] = gridW;
+        ti[TI_VALID] = valid;
+        ti[TI_RLO] = 0;
+        ti[TI_RHI] = -1;
+        tf[TF_CX_HI] = cx.hi;
+        tf[TF_CX_HI + 1] = cx.lo;
+        tf[TF_CY_HI] = cy.hi;
+        tf[TF_CY_HI + 1] = cy.lo;
+        tf[TF_SIN_HI] = sc.sinV.hi;
+        tf[TF_SIN_HI + 1] = sc.sinV.lo;
+        tf[TF_COS_HI] = sc.cosV.hi;
+        tf[TF_COS_HI + 1] = sc.cosV.lo;
+        tf[TF_STARTH_HI] = startH.hi;
+        tf[TF_STARTH_HI + 1] = startH.lo;
+        tf[TF_STARTW_HI] = startW.hi;
+        tf[TF_STARTW_HI + 1] = startW.lo;
+        tf[TF_BINH_HI] = binH.hi;
+        tf[TF_BINH_HI + 1] = binH.lo;
+        tf[TF_BINW_HI] = binW.hi;
+        tf[TF_BINW_HI + 1] = binW.lo;
+        tf[TF_STEPH_HI] = stepH.hi;
+        tf[TF_STEPH_HI + 1] = stepH.lo;
+        tf[TF_STEPW_HI] = stepW.hi;
+        tf[TF_STEPW_HI + 1] = stepW.lo;
+        // int64 精确乘法后 cast float32（对齐 golden Python int 乘法 → torch 标量 cast）
+        tf[TF_COUNT] = (float)((int64_t)gridH * (int64_t)gridW);
+
+        // 旋转包围盒（保守预筛，裕量 2.0 覆盖 bilinear 落点扩散，与原实现一致）。
+        // 近似 sin/cos 取 DF 的 hi 分量（仅用于预筛，不影响数值）。
+        const float cosF = sc.cosV.hi;
+        const float sinF = sc.sinV.hi;
+        const float halfH = 0.5f * (fabsf(roiH.hi) * fabsf(cosF) + fabsf(roiW.hi) * fabsf(sinF));
+        const float halfW = 0.5f * (fabsf(roiW.hi) * fabsf(cosF) + fabsf(roiH.hi) * fabsf(sinF));
+        pp[PP_BATCH] = batchInd;
+        pp[PP_VALID] = valid;
+        ((__gm__ float*)pp)[PP_YMIN] = cy.hi - halfH - 2.0f;
+        ((__gm__ float*)pp)[PP_YMAX] = cy.hi + halfH + 2.0f;
+        ((__gm__ float*)pp)[PP_XMIN] = cx.hi - halfW - 2.0f;
+        ((__gm__ float*)pp)[PP_XMAX] = cx.hi + halfW + 2.0f;
+
+        if (useBuckets != 0 && valid != 0 && batchInd >= 0 && batchInd < batchSize) {
+            int32_t rLo = 0;
+            int32_t rHi = numRowBlocks - 1;
+            const float yMin = cy.hi - halfH - 2.0f;
+            const float yMax = cy.hi + halfH + 2.0f;
+            if (yMin <= yMax) { // NaN 包围盒：保守放入全部行块
+                const float rb = (float)rowBlockSize;
+                const float a = floorf(yMin / rb);
+                const float b = floorf(yMax / rb);
+                // 先在浮点域裁剪再转 int32（包围盒极大时直接转换会越界）
+                const float rbCap = (float)numRowBlocks;
+                rLo = (a < 0.0f) ? 0 : ((a > rbCap) ? numRowBlocks : (int32_t)a);
+                rHi = (b < 0.0f) ? -1 : ((b > rbCap - 1.0f) ? (numRowBlocks - 1) : (int32_t)b);
+            }
+            if (rLo <= rHi) {
+                // batch_ind 越界（无任何输出单位归属）的 roi 不入桶
+                ti[TI_RLO] = rLo;
+                ti[TI_RHI] = rHi;
+            }
+        }
+    }
+    // 本线程的 (单位, roi) 命中数估计：写入 workspace，SyncAll 后由各核求和
+    if (tid == 0 && activeCap > 0) {
+        asc_stcg(activeGm + activeCap, 0); // 活跃单位计数（阶段 2 之后使用）
+    }
+
+    // 输出整体清零（MMCV new_zeros 语义）：相邻线程写相邻 16B，合并成整扇区写；尾部不足 16B 的标量补零
+    const int64_t n4 = zeroALen / 4;
+    for (int64_t i = tid; i < n4; i += stride) {
+        float4 z;
+        z.x = 0.0f;
+        z.y = 0.0f;
+        z.z = 0.0f;
+        z.w = 0.0f;
+        asc_stcg((__gm__ float4*)zeroA + i, z);
+    }
+    for (int64_t i = n4 * 4 + tid; i < zeroALen; i += stride) {
+        zeroA[i] = 0.0f;
+    }
+    // 分片有效位清零（分片部分和槽位本身无需清零：只有有效槽位参与归约）
+    for (int64_t i = tid; i < validLen; i += stride) {
+        asc_stcg(validGm + i, 0);
+    }
+    // 非活跃路径：分片方案只取决于 host 给的分片上限与单位总数，由各核 thread 0 直接写入（各核同值），
+    // 省去单独的分片方案 VF；分片数同样向下取 2 的幂
+    if (writePlan != 0 && tid == 0) {
+        const int64_t roiCh = RargFloorPow2(roiChunksHost);
+        const int64_t phCh = RargFloorPow2(phChunksMax);
+        const int32_t shiftRoi = RargLog2Pow2(roiCh);
+        const int32_t shiftPerUnit = RargLog2Pow2(roiCh * phCh);
+        asc_stcg(planGm + 0, (int32_t)baseUnitsHost);
+        asc_stcg(planGm + 1, (int32_t)(roiCh * phCh));
+        asc_stcg(planGm + 2, (int32_t)roiCh);
+        asc_stcg(planGm + 3, (int32_t)phCh);
+        asc_stcg(planGm + 4, (int32_t)(baseUnitsHost * roiCh * phCh));
+        asc_stcg(planGm + 5, 0);
+        asc_stcg(planGm + 6, shiftPerUnit);
+        asc_stcg(planGm + 7, shiftPerUnit - shiftRoi);
+        asc_stcg(planGm + 8, shiftRoi);
     }
 }
 
 // ============================================================================
-// 单采样点处理：旋转+平移 → bilinear 权重（直积式）→ 落点匹配本单位行 → 4 路累加
-// （MDE §5.2 步骤⑤⑥，逐行对标 MMCV bilinear_interpolate_gradient；
-//   标量链 DF（等效 double），对齐 golden 的 Python float 中间标量精度）
+// 阶段 2（每线程一个桶）：按 roi 序号升序扫描 roi 表，把落入本桶 (batch, 行块) 的 roi 依次写入
+// 本桶的定长表区（每桶预留 roiNum 项，无需计数/前缀和），并记录桶内 roi 数。
+// 单写者 + 升序扫描：桶内顺序与线程调度无关，逐位确定。
 // ============================================================================
-template <typename T>
-__simt_callee__ inline void RoiAlignRotatedGradSample(Df xx, Df yyCos, Df yySin, Df sinT, Df cosT, Df cy, Df cx,
-                                                      int32_t height, int32_t width, float count, int32_t yStar,
-                                                      int32_t xStar, int32_t cLen, const __gm__ T* srcBin,
-                                                      __gm__ T* dstRow)
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void RargFillVf(int32_t numBuckets, int32_t numRowBlocks,
+                                                                       uint64_t magicRb, uint64_t shiftRb,
+                                                                       int32_t roiNum, __gm__ int32_t* roiTabI,
+                                                                       __gm__ int32_t* bucketCount,
+                                                                       __gm__ int32_t* bucketList)
 {
-    // 旋转 + 平移（与 MMCV backward 完全一致，DF 域；yyCos/yySin 为 iy 层外提子式）
-    // y = (yy·cosT - xx·sinT) + cy；x = (yy·sinT + xx·cosT) + cx
-    Df y = DfAdd(DfSub(yyCos, DfMul(xx, sinT)), cy);
-    Df x = DfAdd(DfAdd(yySin, DfMul(xx, cosT)), cx);
+    const int64_t tid = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t stride = (int64_t)blockDim.x * gridDim.x;
+    for (int64_t bk = tid; bk < numBuckets; bk += stride) {
+        const int32_t b = (int32_t)RargDiv((uint64_t)bk, magicRb, shiftRb, (uint64_t)numRowBlocks);
+        const int32_t r = (int32_t)(bk - (int64_t)b * numRowBlocks);
+        __gm__ int32_t* dst = bucketList + bk * roiNum;
+        int32_t pos = 0;
+        for (int32_t n = 0; n < roiNum; ++n) {
+            const __gm__ int32_t* ti = roiTabI + (int64_t)n * ROI_TAB_I_STRIDE;
+            if (ti[TI_VALID] != 0 && ti[TI_BATCH] == b && ti[TI_RLO] <= r && r <= ti[TI_RHI]) {
+                asc_stcg(dst + pos, n);
+                ++pos;
+            }
+        }
+        asc_stcg(bucketCount + bk, pos);
+    }
+}
 
-    // 整体越界：贡献 0，跳过（与 MMCV 置 xl=-1 外层跳过等价）。
-    // 比较/取整用 hi（= RN(真值)），与 golden double 比较的翻转窗口 ~ulp(hi)，
-    // 随机数据翻转概率 ~1e-9/采样点（安全，见 MDE §1.4）
+// ============================================================================
+// 采样点解析：fp32 快速链。仅当采样点远离全部判定边界（越界 −1/H、clamp 0 的裕度按坐标幅值取
+// kMarginRel 倍；整数像素边界按小数偏移 kFracMin 判定）时给出确定结果，否则返回 st=0 交 Df 精确链处理——
+// 落点翻转与精确零权重（inf×0=NaN 语义）只会由精确链决定。
+// ============================================================================
+__simt_callee__ inline RargSample RargResolveFast(float y, float x, float mag, int32_t height, int32_t width)
+{
+    RargSample s;
+    s.yl = 0;
+    s.yh = 0;
+    s.xl = 0;
+    s.xh = 0;
+    s.w[0] = 0.0f;
+    s.w[1] = 0.0f;
+    s.w[2] = 0.0f;
+    s.w[3] = 0.0f;
+    s.st = 0;
+    const float m = kMarginRel * mag;
+    const float hf = (float)height;
+    const float wf = (float)width;
+    if (y < -1.0f - m || y > hf + m || x < -1.0f - m || x > wf + m) {
+        s.st = 2; // 整体越界，无贡献
+        return s;
+    }
+    if (y < -1.0f + m || y > hf - m || x < -1.0f + m || x > wf - m) {
+        return s; // 越界边界附近（含 NaN）：不确定
+    }
+    float ly = 0.0f;
+    float lx = 0.0f;
+    if (y >= m) {
+        const int32_t yl = (int32_t)y;
+        if (yl >= height - 1) {
+            s.yl = height - 1; // 收拢边界：末行单点
+            s.yh = height - 1;
+        } else {
+            const float fy = y - (float)yl;
+            if (fy < kFracMin || fy > 1.0f - kFracMin) {
+                return s; // 整数像素边界附近：权重对坐标舍入敏感，交精确链
+            }
+            s.yl = yl;
+            s.yh = yl + 1;
+            ly = fy;
+        }
+    } else if (y <= -m) {
+        s.yl = 0; // 下限 clamp（边界像素接收梯度）
+        s.yh = (height > 1) ? 1 : 0;
+    } else {
+        return s; // clamp 边界附近：不确定
+    }
+    if (x >= m) {
+        const int32_t xl = (int32_t)x;
+        if (xl >= width - 1) {
+            s.xl = width - 1;
+            s.xh = width - 1;
+        } else {
+            const float fx = x - (float)xl;
+            if (fx < kFracMin || fx > 1.0f - kFracMin) {
+                return s; // 整数像素边界附近：权重对坐标舍入敏感，交精确链
+            }
+            s.xl = xl;
+            s.xh = xl + 1;
+            lx = fx;
+        }
+    } else if (x <= -m) {
+        s.xl = 0;
+        s.xh = (width > 1) ? 1 : 0;
+    } else {
+        return s;
+    }
+    const float hy = 1.0f - ly;
+    const float hx = 1.0f - lx;
+    s.w[0] = hy * hx;
+    s.w[1] = hy * lx;
+    s.w[2] = ly * hx;
+    s.w[3] = ly * lx;
+    s.st = 1;
+    return s;
+}
+
+// ============================================================================
+// 采样点解析：Df 精确链（与原实现 RoiAlignRotatedGradSample 逐字一致，等效 golden double 链）
+// ============================================================================
+__simt_callee__ inline RargSample RargResolveExact(int32_t ph, int32_t pw, int32_t iy, int32_t ix, RargRoiDf d,
+                                                   int32_t gridH, int32_t gridW, int32_t height, int32_t width)
+{
+    RargSample s;
+    s.yl = 0;
+    s.yh = 0;
+    s.xl = 0;
+    s.xh = 0;
+    s.w[0] = 0.0f;
+    s.w[1] = 0.0f;
+    s.w[2] = 0.0f;
+    s.w[3] = 0.0f;
+    s.st = 2;
+    // 先乘后除（D3③）：((i+0.5)*bin)/grid，左结合，与 MMCV 逐字符一致
+    const Df yy = DfAdd(DfAdd(d.startH, DfMul(DfFromI32(ph), d.binH)),
+                        DfDiv(DfMul(DfFromF32((float)iy + 0.5f), d.binH), DfFromI32(gridH)));
+    const Df xx = DfAdd(DfAdd(d.startW, DfMul(DfFromI32(pw), d.binW)),
+                        DfDiv(DfMul(DfFromF32((float)ix + 0.5f), d.binW), DfFromI32(gridW)));
+    // 旋转 + 平移：y = (yy·cosT − xx·sinT) + cy；x = (yy·sinT + xx·cosT) + cx
+    Df y = DfAdd(DfSub(DfMul(yy, d.cosT), DfMul(xx, d.sinT)), d.cy);
+    Df x = DfAdd(DfAdd(DfMul(yy, d.sinT), DfMul(xx, d.cosT)), d.cx);
+    // 整体越界：贡献 0。比较/取整用 hi（= RN(真值)）
     if (y.hi < -1.0f || y.hi > (float)height || x.hi < -1.0f || x.hi > (float)width) {
-        return;
+        return s;
     }
     if (y.hi <= 0.0f) {
         y = Df{0.0f, 0.0f};
-    } // 下限 clamp（边界像素接收梯度）
+    }
     if (x.hi <= 0.0f) {
         x = Df{0.0f, 0.0f};
     }
-    y = DfIntSnap(y);           // 整数落点 snap（TTK r3）：清 lo 残差，ly 精确 {0,0}
-    x = DfIntSnap(x);           // （clamp 路径 lo 已 0，snap 天然 no-op）
+    y = DfIntSnap(y); // 整数落点 snap：清 lo 残差，ly 精确 {0,0}
+    x = DfIntSnap(x);
     int32_t yl = (int32_t)y.hi; // 截断取整（y≥0 等价 floor）
     int32_t xl = (int32_t)x.hi;
-    int32_t yh, xh;
+    int32_t yh = 0;
+    int32_t xh = 0;
     if (yl >= height - 1) {
-        yh = yl = height - 1;
+        yh = yl = height - 1; // 收拢边界
         y = DfFromI32(yl);
-    } // 收拢边界
-    else {
+    } else {
         yh = yl + 1;
     }
     if (xl >= width - 1) {
@@ -376,66 +819,876 @@ __simt_callee__ inline void RoiAlignRotatedGradSample(Df xx, Df yyCos, Df yySin,
     const Df lx = DfSub(x, DfFromI32(xl));
     const Df hy = DfSub(DF_ONE, ly);
     const Df hx = DfSub(DF_ONE, lx);
-    // 直积式 w1~w4（D3① 禁止继承派生式）：四路独立两两相乘（DF 域）。
-    // TTK r2 栈修复：延迟计算——匹配命中才计算对应权重（各路独立无共享中间态，
-    // 计算时机不影响数值；判断顺序 w1→w2→w3→w4 不变，命中路 ≤ 2/4）
+    // 直积式 w1~w4（D3① 禁止继承派生式），w.hi 对齐 torch 标量 cast 语义
+    s.w[0] = DfMul(hy, hx).hi;
+    s.w[1] = DfMul(hy, lx).hi;
+    s.w[2] = DfMul(ly, hx).hi;
+    s.w[3] = DfMul(ly, lx).hi;
+    s.yl = yl;
+    s.yh = yh;
+    s.xl = xl;
+    s.xh = xh;
+    s.st = 1;
+    return s;
+}
 
-    // 落点匹配本单位行 (yStar, xStar)（batchInd==bStar 已在 roi 循环过滤），
-    // 按 w1→w2→w3→w4 固定顺序累加（同位置多路权重天然支持，不合并）；
-    // w.hi 对齐 torch 标量 cast 语义（python float → float32 参与向量乘）
-    if (yl == yStar) {
-        if (xl == xStar) {
-            RoiAlignRotatedGradAccum<T>(dstRow, srcBin, DfMul(hy, hx).hi, count, cLen);
-        }
-        if (xh == xStar) {
-            RoiAlignRotatedGradAccum<T>(dstRow, srcBin, DfMul(hy, lx).hi, count, cLen);
+// ============================================================================
+// 逐采样点路径：遍历 bin 内 [iyLo, iyHi] × [ixLo, ixHi] 子网格，把命中本单位 (yStar, xStar)
+// 的四路权重分别求和（w1→w2→w3→w4 固定顺序；同位置多路不合并）
+// ============================================================================
+__simt_callee__ inline RargRoiDf RargLoadRoiDf(const __gm__ float* tf);
+__simt_callee__ inline RargPath RargBinPs(int32_t ph, int32_t pw, int32_t iyLo, int32_t iyHi, int32_t ixLo,
+                                          int32_t ixHi, float yyBase, float xxBase, const __gm__ float* tf,
+                                          int32_t gridH, int32_t gridW, int32_t height, int32_t width, int32_t yStar,
+                                          int32_t xStar)
+{
+    const RargRoiDf d = RargLoadRoiDf(tf);
+    RargPath p;
+    p.w[0] = 0.0f;
+    p.w[1] = 0.0f;
+    p.w[2] = 0.0f;
+    p.w[3] = 0.0f;
+    p.mask = 0;
+    p.zeroW = 0;
+    const float cosF = d.cosT.hi;
+    const float sinF = d.sinT.hi;
+    const float cyF = d.cy.hi;
+    const float cxF = d.cx.hi;
+    const float sH = d.stepH.hi;
+    const float sW = d.stepW.hi;
+    for (int32_t iy = iyLo; iy <= iyHi; ++iy) {
+        const float yy = yyBase + ((float)iy + 0.5f) * sH;
+        const float yyC = yy * cosF; // ix 层不变子式外提
+        const float yyS = yy * sinF;
+        const float magRow = fabsf(yy) + fabsf(yyC) + fabsf(yyS) + 1.0f;
+        for (int32_t ix = ixLo; ix <= ixHi; ++ix) {
+            const float xx = xxBase + ((float)ix + 0.5f) * sW;
+            const float y = (yyC - xx * sinF) + cyF;
+            const float x = (yyS + xx * cosF) + cxF;
+            RargSample s = RargResolveFast(y, x, magRow + fabsf(xx) + fabsf(y) + fabsf(x), height, width);
+            if (s.st == 0) {
+                s = RargResolveExact(ph, pw, iy, ix, d, gridH, gridW, height, width);
+            }
+            if (s.st != 1) {
+                continue;
+            }
+            // 落点匹配本单位行 (yStar, xStar)，按 w1→w2→w3→w4 固定顺序累加
+            // 行 / 列收拢（yl==yh、xl==xh）时 w3、w4 / w2、w4 精确为 0
+            p.zeroW |= ((s.yl == s.yh) ? 12 : 0) | ((s.xl == s.xh) ? 10 : 0);
+            // 精确为 0 的权重（采样点恰在整数像素坐标，或收拢）被命中时同样需要 inf×0=NaN：按位记录，末尾与 mask 相与
+            p.zeroW |= (s.w[0] == 0.0f ? 1 : 0) | (s.w[1] == 0.0f ? 2 : 0) | (s.w[2] == 0.0f ? 4 : 0) |
+                       (s.w[3] == 0.0f ? 8 : 0);
+            if (s.yl == yStar) {
+                if (s.xl == xStar) {
+                    p.w[0] += s.w[0];
+                    p.mask |= 1;
+                }
+                if (s.xh == xStar) {
+                    p.w[1] += s.w[1];
+                    p.mask |= 2;
+                }
+            }
+            if (s.yh == yStar) {
+                if (s.xl == xStar) {
+                    p.w[2] += s.w[2];
+                    p.mask |= 4;
+                }
+                if (s.xh == xStar) {
+                    p.w[3] += s.w[3];
+                    p.mask |= 8;
+                }
+            }
         }
     }
-    if (yh == yStar) {
-        if (xl == xStar) {
-            RoiAlignRotatedGradAccum<T>(dstRow, srcBin, DfMul(ly, hx).hi, count, cLen);
+    p.zeroW = (p.zeroW & p.mask) != 0 ? 1 : 0;
+    return p;
+}
+
+// 从 roi 浮点表装载 Df 标量链（仅冷路径使用：按值传递 20 个浮点的结构体会显著增大 VF 栈帧）
+__simt_callee__ inline RargRoiDf RargLoadRoiDf(const __gm__ float* tf)
+{
+    RargRoiDf d;
+    d.cx = Df{tf[TF_CX_HI], tf[TF_CX_HI + 1]};
+    d.cy = Df{tf[TF_CY_HI], tf[TF_CY_HI + 1]};
+    d.sinT = Df{tf[TF_SIN_HI], tf[TF_SIN_HI + 1]};
+    d.cosT = Df{tf[TF_COS_HI], tf[TF_COS_HI + 1]};
+    d.startH = Df{tf[TF_STARTH_HI], tf[TF_STARTH_HI + 1]};
+    d.startW = Df{tf[TF_STARTW_HI], tf[TF_STARTW_HI + 1]};
+    d.binH = Df{tf[TF_BINH_HI], tf[TF_BINH_HI + 1]};
+    d.binW = Df{tf[TF_BINW_HI], tf[TF_BINW_HI + 1]};
+    d.stepH = Df{tf[TF_STEPH_HI], tf[TF_STEPH_HI + 1]};
+    d.stepW = Df{tf[TF_STEPW_HI], tf[TF_STEPW_HI + 1]};
+    return d;
+}
+
+// ============================================================================
+// 单轴像素分类：区间 [vMin, vMax]（某 bin 全部采样点在该轴上的像）整体落入同一像素格时返回
+// 确定分类，否则 mode = -1。m 为按坐标幅值留的裕度（fp32 包围盒误差上界）。
+//   CLAMP：全部 ≤ −m 且 ≥ −1+m → 落点 clamp 到 0（ly ≡ 0）
+//   LAST ：全部落在 [n−1+m, n−m] → 收拢到 n−1（ly ≡ 0）
+//   ROW  ：全部落在 [r+m, r+1−m]，r ∈ [0, n−2] → yl=r，yh=r+1（ly 仿射变化）
+// ============================================================================
+__simt_callee__ inline RargAxis RargClassifyAxis(float vMin, float vMax, int32_t n, float m)
+{
+    RargAxis a{-1, 0};
+    const float fn = (float)n;
+    if (vMax <= -m) {
+        if (vMin >= -1.0f + m) {
+            a.mode = 0;
         }
-        if (xh == xStar) {
-            RoiAlignRotatedGradAccum<T>(dstRow, srcBin, DfMul(ly, lx).hi, count, cLen);
+        return a;
+    }
+    if (vMin >= fn - 1.0f + m) {
+        if (vMax <= fn - m) {
+            a.mode = 2;
+            a.low = n - 1;
+        }
+        return a;
+    }
+    const int32_t r = (int32_t)vMin; // vMin < 0 时为 0，下式不成立 → 保持不确定
+    if (r <= n - 2 && vMin >= (float)r + m && vMax <= (float)(r + 1) - m) {
+        a.mode = 1;
+        a.low = r;
+    }
+    return a;
+}
+
+// ============================================================================
+// bin 级权重闭式：采样点在 ROI 坐标系按 (iy, ix) 仿射分布，落到同一像素格后
+// ly = a0 + a1·iy + a2·ix、lx = b0 + b1·iy + b2·ix；Σw 对采样网格用均值闭式求和：
+//   Σw1 = n − Σly − Σlx + Σly·lx，Σw2 = Σlx − Σly·lx，Σw3 = Σly − Σly·lx，Σw4 = Σly·lx
+// 其中 Σly·lx 由 iy/ix 的一阶、二阶矩展开（mi/qi 为网格均值）。(yy0, xx0) 为 iy=ix=0 采样点。
+// ============================================================================
+__simt_callee__ inline RargPath RargBinCf(float yy0, float xx0, float sH, float sW, float cosF, float sinF, float cyF,
+                                          float cxF, int32_t gridH, int32_t gridW, RargAxis ya, RargAxis xa,
+                                          int32_t yStar, int32_t xStar)
+{
+    const float y0 = ((yy0 * cosF) - (xx0 * sinF)) + cyF;
+    const float x0 = ((yy0 * sinF) + (xx0 * cosF)) + cxF;
+    float a0 = 0.0f;
+    float a1 = 0.0f;
+    float a2 = 0.0f;
+    float b0 = 0.0f;
+    float b1 = 0.0f;
+    float b2 = 0.0f;
+    if (ya.mode == 1) {
+        a0 = y0 - (float)ya.low;
+        a1 = sH * cosF;
+        a2 = -sW * sinF;
+    }
+    if (xa.mode == 1) {
+        b0 = x0 - (float)xa.low;
+        b1 = sH * sinF;
+        b2 = sW * cosF;
+    }
+    const float n = (float)gridH * (float)gridW;
+    const float mi = 0.5f * (float)(gridH - 1);
+    const float mj = 0.5f * (float)(gridW - 1);
+    const float qi = ((float)(gridH - 1) * (2.0f * (float)gridH - 1.0f)) / 6.0f;
+    const float qj = ((float)(gridW - 1) * (2.0f * (float)gridW - 1.0f)) / 6.0f;
+    const float sLy = n * (a0 + a1 * mi + a2 * mj);
+    const float sLx = n * (b0 + b1 * mi + b2 * mj);
+    const float sLl = n * (a0 * b0 + (a0 * b1 + a1 * b0) * mi + (a0 * b2 + a2 * b0) * mj + a1 * b1 * qi + a2 * b2 * qj +
+                           (a1 * b2 + a2 * b1) * mi * mj);
+    RargPath p;
+    p.w[0] = n - sLy - sLx + sLl;
+    p.w[1] = sLx - sLl;
+    p.w[2] = sLy - sLl;
+    p.w[3] = sLl;
+    p.mask = 0;
+    p.zeroW = 0;
+    const int32_t ylT = ya.low;
+    const int32_t yhT = (ya.mode == 1) ? (ya.low + 1) : ya.low;
+    const int32_t xlT = xa.low;
+    const int32_t xhT = (xa.mode == 1) ? (xa.low + 1) : xa.low;
+    if (ylT == yStar) {
+        if (xlT == xStar) {
+            p.mask |= 1;
+        }
+        if (xhT == xStar) {
+            p.mask |= 2;
+        }
+    }
+    if (yhT == yStar) {
+        if (xlT == xStar) {
+            p.mask |= 4;
+        }
+        if (xhT == xStar) {
+            p.mask |= 8;
+        }
+    }
+    // CLAMP / LAST 轴上 yl == yh（xl == xh）：对应的上行 / 右列权重精确为 0
+    p.zeroW = ((((ya.mode != 1) ? 12 : 0) | ((xa.mode != 1) ? 10 : 0)) & p.mask) != 0 ? 1 : 0;
+    return p;
+}
+
+// ============================================================================
+// 注意：本算子的 VF 栈驻留 UB 且余量很小，标量侧不得再从 UB 分配缓冲（会与 VF 栈重叠）。
+// ============================================================================
+// 分片方案 VF（每核 thread 0）：输出很大时只让活跃单位参与散布，并按"每个分片一个线程"选定
+// roi 表分片数与 bin 区间分片数（受 host 申请的分片槽位总数约束）；方案写入 workspace，
+// 散布 / 归约 VF 用绕过数据缓存的读取取回。标量侧不读 GM、也不经 UB 交接。
+// ============================================================================
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void RargPlanVf(int32_t threads, int64_t totalUnits,
+                                                                       __gm__ int32_t* activeGm, int32_t activeCap,
+                                                                       int32_t useActiveHost, int32_t roiChunksHost,
+                                                                       int32_t phChunksMax, int64_t slotBudget,
+                                                                       int32_t binsPerRoi, int32_t roiNum,
+                                                                       __gm__ int32_t* planGm)
+{
+    if (threadIdx.x != 0) {
+        return; // 每核 thread 0 各自算出同一方案并写入（同值写入，无需再同步）
+    }
+    int64_t baseUnits = totalUnits;
+    int64_t roiCh = RargFloorPow2(roiChunksHost); // 非活跃模式：host 上限向下取 2 的幂
+    int64_t phCh = RargFloorPow2(phChunksMax);
+    int32_t useA = 0;
+    if (useActiveHost != 0) {
+        const int64_t activeCount = (int64_t)asc_ldcg(activeGm + activeCap);
+        if (activeCount > 0 && activeCount <= activeCap) {
+            // 每个活跃单位先按 8 个分片一个线程的粒度切 bin 区间，再受分片槽位预算与 roi bin 总数约束
+            useA = 1;
+            baseUnits = activeCount;
+            int64_t perUnit = (8 * (int64_t)threads + baseUnits - 1) / baseUnits;
+            if (perUnit > slotBudget / baseUnits) {
+                perUnit = slotBudget / baseUnits;
+            }
+            if (perUnit > (int64_t)binsPerRoi) {
+                perUnit = binsPerRoi;
+            }
+            perUnit = RargFloorPow2(perUnit);
+            roiCh = 1;
+            if (roiNum > 1) {
+                roiCh = perUnit / 4; // 约 1/4 的分片额度用来切 roi 表，其余切 bin 区间
+                if (roiCh > roiNum) {
+                    roiCh = roiNum;
+                }
+                roiCh = RargFloorPow2(roiCh);
+            }
+            phCh = perUnit / roiCh;
+        }
+        // 活跃表溢出或无活跃单位：回退为遍历全部单位（host 的分片上限）
+    }
+    const int32_t shiftRoi = RargLog2Pow2(roiCh);
+    const int32_t shiftPerUnit = RargLog2Pow2(roiCh * phCh);
+    asc_stcg(planGm + 0, (int32_t)baseUnits);
+    asc_stcg(planGm + 1, (int32_t)(roiCh * phCh));
+    asc_stcg(planGm + 2, (int32_t)roiCh);
+    asc_stcg(planGm + 3, (int32_t)phCh);
+    asc_stcg(planGm + 4, (int32_t)(baseUnits * roiCh * phCh));
+    asc_stcg(planGm + 5, useA);
+    asc_stcg(planGm + 6, shiftPerUnit);
+    asc_stcg(planGm + 7, shiftPerUnit - shiftRoi); // 分片号 → (roi 片, bin 片)
+    asc_stcg(planGm + 8, shiftRoi);                // roi 表切片
+}
+
+// ============================================================================
+// 阶段 3（活跃单位表）：输出单位中"至少被一个 roi 的包围盒（含 2 像素裕量）命中"的单位编号表。
+//   roi 集中落在少数像素时，绝大多数输出单位没有任何贡献；只让活跃单位参与散布与分片，
+//   并把分片槽位全部留给它们，才能让全部 VF 线程都有活干（否则少数线程串行承担全部 bin）。
+//   表项顺序由原子到达序决定，但每个单位的累加顺序只取决于其自身遍历，结果逐位确定。
+//   表长超过 activeCap 时计数保持增长，调用方据此回退为遍历全部单位。
+// ============================================================================
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void RargActiveVf(
+    int32_t useBuckets, int32_t numBuckets, int32_t numRowBlocks, uint64_t magicRb, uint64_t shiftRb,
+    int32_t rowBlockSize, __gm__ int32_t* bucketCount, __gm__ int32_t* bucketList, int32_t roiNum,
+    __gm__ int32_t* roiPre, int32_t height, int32_t width, int32_t segsPerRow, int64_t totalUnits, uint64_t magicSeg,
+    uint64_t shiftSeg, uint64_t magicHw, uint64_t shiftHw, uint64_t magicW, uint64_t shiftW, __gm__ int32_t* activeGm,
+    int32_t activeCap)
+{
+    const int64_t tid = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t stride = (int64_t)blockDim.x * gridDim.x;
+    const float kBig = 1e30F; // 包围盒并集初值（坐标远小于它）
+    if (useBuckets != 0) {
+        // 每线程一个非空桶：先求桶内 roi 包围盒的并集，再对本桶行块内的输出单位逐个判定
+        // （并集之外的单位一次比较排除；并集内的单位扫描桶内 roi，命中即停）
+        for (int64_t bk = tid; bk < numBuckets; bk += stride) {
+            const int32_t cnt = bucketCount[bk];
+            if (cnt <= 0) {
+                continue;
+            }
+            const __gm__ int32_t* list = bucketList + bk * roiNum;
+            float yMinU = kBig;
+            float yMaxU = -kBig;
+            float xMinU = kBig;
+            float xMaxU = -kBig;
+            for (int32_t k = 0; k < cnt; ++k) {
+                const __gm__ int32_t* pc = roiPre + (int64_t)list[k] * ROI_PRE_STRIDE;
+                if (pc[PP_VALID] == 0) {
+                    continue;
+                }
+                const __gm__ float* pf = (__gm__ const float*)pc;
+                if (pf[PP_YMIN] < yMinU) {
+                    yMinU = pf[PP_YMIN];
+                }
+                if (pf[PP_YMAX] > yMaxU) {
+                    yMaxU = pf[PP_YMAX];
+                }
+                if (pf[PP_XMIN] < xMinU) {
+                    xMinU = pf[PP_XMIN];
+                }
+                if (pf[PP_XMAX] > xMaxU) {
+                    xMaxU = pf[PP_XMAX];
+                }
+            }
+            const int32_t b = (int32_t)RargDiv((uint64_t)bk, magicRb, shiftRb, (uint64_t)numRowBlocks);
+            const int64_t r = bk - (int64_t)b * numRowBlocks;
+            const int64_t y0 = r * rowBlockSize;
+            int64_t rows = rowBlockSize;
+            if (y0 + rows > height) {
+                rows = height - y0;
+            }
+            const int64_t base = ((int64_t)b * height + y0) * width * segsPerRow;
+            const int64_t n = rows * width * segsPerRow;
+            for (int64_t i = 0; i < n; ++i) {
+                const int64_t px = (int64_t)RargDiv((uint64_t)i, magicSeg, shiftSeg, (uint64_t)segsPerRow);
+                const int64_t dy = (int64_t)RargDiv((uint64_t)px, magicW, shiftW, (uint64_t)width);
+                const int64_t dx = px - dy * width;
+                const float yf = (float)(y0 + dy);
+                const float xf = (float)dx;
+                if (!(yf >= yMinU && yf <= yMaxU && xf >= xMinU && xf <= xMaxU)) {
+                    continue;
+                }
+                bool hit = false;
+                for (int32_t k = 0; k < cnt; ++k) {
+                    const __gm__ int32_t* pc = roiPre + (int64_t)list[k] * ROI_PRE_STRIDE;
+                    if (pc[PP_VALID] == 0) {
+                        continue;
+                    }
+                    const __gm__ float* pf = (__gm__ const float*)pc;
+                    if (yf >= pf[PP_YMIN] && yf <= pf[PP_YMAX] && xf >= pf[PP_XMIN] && xf <= pf[PP_XMAX]) {
+                        hit = true;
+                        break;
+                    }
+                }
+                if (hit) {
+                    const int32_t pos = __asc_simt_vf::asc_atomic_add(activeGm + activeCap, 1);
+                    if (pos >= 0 && pos < activeCap) {
+                        asc_stcg(activeGm + pos, (int32_t)(base + i));
+                    }
+                }
+            }
+        }
+        return;
+    }
+    // 不建桶（roi 数少）：逐单位用紧凑预筛表判断是否有 roi 命中。先求全部 roi 包围盒的并集，
+    // 落在并集之外的单位一次比较即可排除（roi 集中在少数像素时绝大多数单位走这条快速路径）
+    const int64_t hwSize = (int64_t)height * width;
+    float yMinU = kBig;
+    float yMaxU = -kBig;
+    float xMinU = kBig;
+    float xMaxU = -kBig;
+    for (int32_t n = 0; n < roiNum; ++n) {
+        const __gm__ int32_t* pc = roiPre + (int64_t)n * ROI_PRE_STRIDE;
+        if (pc[PP_VALID] == 0) {
+            continue;
+        }
+        const __gm__ float* pf = (__gm__ const float*)pc;
+        if (pf[PP_YMIN] < yMinU) {
+            yMinU = pf[PP_YMIN];
+        }
+        if (pf[PP_YMAX] > yMaxU) {
+            yMaxU = pf[PP_YMAX];
+        }
+        if (pf[PP_XMIN] < xMinU) {
+            xMinU = pf[PP_XMIN];
+        }
+        if (pf[PP_XMAX] > xMaxU) {
+            xMaxU = pf[PP_XMAX];
+        }
+    }
+    for (int64_t u = tid; u < totalUnits; u += stride) {
+        const int64_t rowIdx = (int64_t)RargDiv((uint64_t)u, magicSeg, shiftSeg, (uint64_t)segsPerRow);
+        const int64_t b = (int64_t)RargDiv((uint64_t)rowIdx, magicHw, shiftHw, (uint64_t)hwSize);
+        const int64_t hw = rowIdx - b * hwSize;
+        const int32_t y = (int32_t)RargDiv((uint64_t)hw, magicW, shiftW, (uint64_t)width);
+        const int32_t x = (int32_t)(hw - (int64_t)y * width);
+        const float yf = (float)y;
+        const float xf = (float)x;
+        if (!(yf >= yMinU && yf <= yMaxU && xf >= xMinU && xf <= xMaxU)) {
+            continue; // 不在任何 roi 的包围盒并集内（含全部 roi 无效的情形）
+        }
+        bool hit = false;
+        for (int32_t n = 0; n < roiNum; ++n) {
+            const __gm__ int32_t* pc = roiPre + (int64_t)n * ROI_PRE_STRIDE;
+            if (pc[PP_VALID] == 0 || pc[PP_BATCH] != (int32_t)b) {
+                continue;
+            }
+            const __gm__ float* pf = (__gm__ const float*)pc;
+            if (yf >= pf[PP_YMIN] && yf <= pf[PP_YMAX] && xf >= pf[PP_XMIN] && xf <= pf[PP_XMAX]) {
+                hit = true;
+                break;
+            }
+        }
+        if (hit) {
+            const int32_t pos = __asc_simt_vf::asc_atomic_add(activeGm + activeCap, 1);
+            if (pos >= 0 && pos < activeCap) {
+                asc_stcg(activeGm + pos, (int32_t)u);
+            }
         }
     }
 }
 
 // ============================================================================
-// 单 ROI 采样循环：ph→pw→iy→ix 四层遍历（MDE §5.2 步骤⑤）
-// yyBase/xxBase/yyCos/yySin 外提：纯子表达式复用（golden 求值链的固定子式），
-// DF 域下舍入行为与逐点完整链 bit-exact 一致
+// 主散布 VF（唯一计算入口）：每个工作项 = (输出单位, roi 表分片 r_roi, ph 行分片 r_ph)。
+//   单位 = (batch, y, x, C 段)。属主线程按 roi 升序遍历分片内的 roi：包围盒预筛 → 解析索引区间
+//   → 只在本分片负责的 ph 行内逐 bin 求四路权重和 → 累加到寄存器块累加器；
+//   每 FLUSH_BLOCK 个 (bin, 路径) 贡献向输出（或分片部分和）读-加-写一次。
+//   分片数 > 1 时各分片写各自的 workspace 部分和槽位并置有效标记，由归约 VF 按分片序求和。
+//   固定除数（分片数、段数、行宽等）统一走 UB 传入的 magic/shift 快除参数（Simt::UintDiv），
+//   循环不变量（bin / 采样下标的边界）一律提到循环之外。
 // ============================================================================
 template <typename T>
-__simt_callee__ inline void RoiAlignRotatedGradRoi(int32_t n, Df cx, Df cy, Df roiW, Df roiH, Df sinT, Df cosT,
-                                                   int32_t height, int32_t width, int32_t channelNum,
-                                                   int32_t pooledHeight, int32_t pooledWidth, int32_t gridH,
-                                                   int32_t gridW, float count, Df binH, Df binW, int32_t yStar,
-                                                   int32_t xStar, int32_t c0, int32_t cLen, __gm__ T* xGradGm,
-                                                   __gm__ T* dstRow)
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void RargGatherVf(
+    int32_t roiNum, int32_t height, int32_t width, int32_t channelNum, int32_t segsPerRow, int32_t pooledHeight,
+    int32_t pooledWidth, int32_t numRowBlocks, int32_t rowBlockSize, int32_t useBuckets, uint64_t magicSeg,
+    uint64_t shiftSeg, uint64_t magicHw, uint64_t shiftHw, uint64_t magicW, uint64_t shiftW, uint64_t magicRowBlk,
+    uint64_t shiftRowBlk, uint64_t magicPw, uint64_t shiftPw, __gm__ int32_t* planGm, __gm__ int32_t* activeGm,
+    __gm__ T* xGradGm, __gm__ int32_t* roiTabI, __gm__ float* roiTabF, __gm__ int32_t* roiPre,
+    __gm__ int32_t* bucketCount, __gm__ int32_t* bucketList, __gm__ T* yGradGm, __gm__ float* partialGm,
+    __gm__ int32_t* validGm)
 {
-    const Df startH = DfMul(roiH, DF_NEG_HALF); // 采样起点 -roiH/2（ROI 中心为原点）
-    const Df startW = DfMul(roiW, DF_NEG_HALF);
-    for (int32_t ph = 0; ph < pooledHeight; ph++) {
-        const Df yyBase = DfAdd(startH, DfMul(DfFromI32(ph), binH)); // golden 子式 (start+ph·bin)
-        for (int32_t pw = 0; pw < pooledWidth; pw++) {
-            // x_grad[n, ph, pw, c0:...] 段基址（C-last 布局）
-            const __gm__ T* srcBin = xGradGm +
-                                     (((uint64_t)n * (uint64_t)pooledHeight + (uint64_t)ph) * (uint64_t)pooledWidth +
-                                      (uint64_t)pw) *
-                                         (uint64_t)channelNum +
-                                     (uint64_t)c0;
-            const Df xxBase = DfAdd(startW, DfMul(DfFromI32(pw), binW));
-            for (int32_t iy = 0; iy < gridH; iy++) {
-                // 先乘后除（D3③ 禁止继承 binGridSize 预除）：
-                // ((iy+0.5)*binH)/gridH，左结合 = 先乘后除，与 MMCV 逐字符一致
-                const Df yy = DfAdd(yyBase, DfDiv(DfMul(DfFromF32((float)iy + 0.5f), binH), DfFromI32(gridH)));
-                const Df yyCos = DfMul(yy, cosT); // ix 层不变子式外提（bit-exact 缓存）
-                const Df yySin = DfMul(yy, sinT);
-                for (int32_t ix = 0; ix < gridW; ix++) {
-                    const Df xx = DfAdd(xxBase, DfDiv(DfMul(DfFromF32((float)ix + 0.5f), binW), DfFromI32(gridW)));
-                    RoiAlignRotatedGradSample<T>(xx, yyCos, yySin, sinT, cosT, cy, cx, height, width, count, yStar,
-                                                 xStar, cLen, srcBin, dstRow);
+    // 分片方案（分片方案 VF 写入）：[0] 参与散布的单位数 [1] 每单位分片数 [2] roi 表分片数
+    // [2] roi 表分片数 [3] bin 区间分片数 [4] 工作项总数 [5] 是否走活跃单位表 [6..8] 对应的移位数
+    const int64_t totalWork = (int64_t)asc_ldcg(planGm + 4);
+    const int32_t perUnitPlan = (int32_t)asc_ldcg(planGm + 1);
+    const int32_t roiChunks = (int32_t)asc_ldcg(planGm + 2);
+    const int32_t phChunks = (int32_t)asc_ldcg(planGm + 3);
+    const int32_t useActive = (int32_t)asc_ldcg(planGm + 5);
+    const int32_t shiftPerUnit = (int32_t)asc_ldcg(planGm + 6);
+    const int32_t shiftChunk = (int32_t)asc_ldcg(planGm + 7);
+    const int32_t shiftRoi = (int32_t)asc_ldcg(planGm + 8);
+    const int64_t stride = (int64_t)blockDim.x * gridDim.x;
+    const int64_t hwSize = (int64_t)height * width;
+    const float fh = (float)height;
+    const float fw = (float)width;
+    const int64_t perUnit = (int64_t)perUnitPlan;
+    const bool usePartial = (perUnitPlan > 1);
+    // 工作项按"核间交错"分配：相邻工作项落在不同核上。roi 集中命中少数单位时，有效工作项在编号上
+    // 连续，交错后由全部核分担，避免只有少数核在干活。
+    // 下标解码全部用移位（分片数均为 2 的幂）：本架构 64 位整数除法是软件例程，不得出现在逐工作项路径
+    const int64_t lane = (int64_t)threadIdx.x * gridDim.x + blockIdx.x;
+    for (int64_t work = lane; work < totalWork; work += stride) {
+        // 单位解码：work → (unit, 分片) → (batch, y, x, seg)，全部走快除
+        // 工作项 → (单位表下标, 分片)；活跃单位表模式下单位编号查表，否则即下标本身。
+        // 分片号必须按单位表下标反推（槽位也按它编号），不能用查表得到的单位编号
+        const int64_t unitIdx = work >> shiftPerUnit;
+        const int64_t unit = (useActive != 0) ? (int64_t)asc_ldcg(activeGm + unitIdx) : unitIdx;
+        const int64_t chunk = work & (perUnit - 1);
+        const int32_t rRoi = (int32_t)(chunk >> shiftChunk);
+        const int32_t rPh = (int32_t)(chunk - (int64_t)rRoi * phChunks);
+        const int64_t rowIdx = (int64_t)RargDiv((uint64_t)unit, magicSeg, shiftSeg, (uint64_t)segsPerRow);
+        const int32_t seg = (int32_t)(unit - rowIdx * segsPerRow);
+        const int64_t b64 = (int64_t)RargDiv((uint64_t)rowIdx, magicHw, shiftHw, (uint64_t)hwSize);
+        const int64_t hw = rowIdx - b64 * hwSize;
+        const int32_t yStar = (int32_t)RargDiv((uint64_t)hw, magicW, shiftW, (uint64_t)width);
+        const int32_t xStar = (int32_t)(hw - (int64_t)yStar * width);
+        const int32_t c0 = seg * C_SEG_SIZE;
+        const int32_t cLen = (c0 + C_SEG_SIZE <= channelNum) ? C_SEG_SIZE : (channelNum - c0);
+        __gm__ float* dstRow = (__gm__ float*)yGradGm + rowIdx * channelNum + c0;
+        __gm__ float* slot = usePartial ? (partialGm + work * C_SEG_SIZE) : dstRow;
+
+        float acc[C_SEG_SIZE];
+#pragma unroll
+        for (int32_t c = 0; c < C_SEG_SIZE; ++c) {
+            acc[c] = 0.0f;
+        }
+        int32_t pend = 0;
+        bool slotValid = false; // 分片部分和槽位是否已置有效位
+        // 输出已在预处理阶段整体清零（MMCV new_zeros 语义）；写回一律为"读-加-写"
+        if (cLen > 0) {
+            // 分片对应的 roi 表区间（整数边界切分，各分片不重不漏）：
+            // 桶模式下为所属行块桶内 roi 列表的第 rRoi 片，否则为 roi 序号区间的第 rRoi 片
+            int64_t pLo = 0;
+            int64_t pHi = 0;
+            if (useBuckets != 0) {
+                const int64_t bk = b64 * numRowBlocks +
+                                   (int64_t)RargDiv((uint64_t)yStar, magicRowBlk, shiftRowBlk, (uint64_t)rowBlockSize);
+                const int64_t base = bk * roiNum; // 每桶定长表区，桶内 roi 数由预处理阶段记录
+                const int64_t len = bucketCount[bk];
+                pLo = base + ((rRoi * len) >> shiftRoi);
+                pHi = base + (((rRoi + 1) * len) >> shiftRoi);
+            } else {
+                pLo = ((int64_t)rRoi * roiNum) >> shiftRoi;
+                pHi = ((int64_t)(rRoi + 1) * roiNum) >> shiftRoi;
+            }
+            for (int64_t p = pLo; p < pHi; ++p) {
+                const int32_t n = (useBuckets != 0) ? bucketList[p] : (int32_t)p;
+                // 包围盒预筛（紧凑预筛表：每个 roi 32B，常驻 DCache；保守不漏，裕量 2.0，NaN 不命中）
+                const __gm__ int32_t* pc = roiPre + (int64_t)n * ROI_PRE_STRIDE;
+                if (pc[PP_VALID] == 0) {
+                    continue;
+                }
+                if (useBuckets == 0 && pc[PP_BATCH] != (int32_t)b64) {
+                    continue; // B 维快速排除
+                }
+                const float yStarF = (float)yStar;
+                const float xStarF = (float)xStar;
+                const __gm__ float* pf = (__gm__ const float*)pc;
+                if (!(yStarF >= pf[PP_YMIN] && yStarF <= pf[PP_YMAX] && xStarF >= pf[PP_XMIN] &&
+                      xStarF <= pf[PP_XMAX])) {
+                    continue;
+                }
+                // 预筛通过后才读取完整的 Df 标量表（每个 roi 128B）
+                const __gm__ int32_t* ti = roiTabI + (int64_t)n * ROI_TAB_I_STRIDE;
+                const __gm__ float* tf = roiTabF + (int64_t)n * ROI_TAB_F_STRIDE;
+                const int32_t gridH = ti[TI_GRIDH];
+                const int32_t gridW = ti[TI_GRIDW];
+                // 热路径只保留 Df 链的 float32 高位部分（冷路径按需经 RargLoadRoiDf 重新装载）
+                const float cosF = tf[TF_COS_HI];
+                const float sinF = tf[TF_SIN_HI];
+                const float cyF = tf[TF_CY_HI];
+                const float cxF = tf[TF_CX_HI];
+                const float startHf = tf[TF_STARTH_HI];
+                const float startWf = tf[TF_STARTW_HI];
+                const float binHf = tf[TF_BINH_HI];
+                const float binWf = tf[TF_BINW_HI];
+                const float sH = tf[TF_STEPH_HI];
+                const float sW = tf[TF_STEPW_HI];
+                const float count = tf[TF_COUNT];
+
+                // 单位 2×2 像素邻域经旋转平移反变换回 ROI 坐标系 → 解析 bin / 采样下标区间。
+                // 像素 y* 接收贡献的采样坐标范围是 [y* − 1, y* + 1]，旋转到 ROI 坐标系后的轴对齐包围盒
+                // 半宽恰为 |cos| + |sin|（精确值，无几何裕量）；不漏依赖 RargPosToIdx 的相对裕度与两端各 1 个
+                // 下标的余量。
+                // 下标区间用浮点运算一次求出（RargPosToIdx），比逐对 (单位, roi) 走 Df 链求值便宜得多。
+                const float dy = yStarF - cyF;
+                const float dx = xStarF - cxF;
+                const float ext = fabsf(cosF) + fabsf(sinF);
+                const float yyc = cosF * dy + sinF * dx;
+                const float xxc = cosF * dx - sinF * dy;
+                const float yLoR = yyc - ext;
+                const float yHiR = yyc + ext;
+                const float xLoR = xxc - ext;
+                const float xHiR = xxc + ext;
+                // bin 行 / 列闭区间（保守，含裕度；空区间即该 roi 与本单位无交）
+                const RargIRange pr = RargPosToIdx(startHf, binHf, pooledHeight, yLoR, yHiR);
+                if (pr.lo > pr.hi) {
+                    continue;
+                }
+                const RargIRange qr = RargPosToIdx(startWf, binWf, pooledWidth, xLoR, xHiR);
+                if (qr.lo > qr.hi) {
+                    continue;
+                }
+                // 本分片负责的 bin 子区间：把 roi 的 PH×PW 个 bin 按行主序编号，第 rPh 片取
+                // [bLo, bHi]（整数边界切分，各分片不重不漏），再与命中矩形 [pr]×[qr] 求交
+                const int64_t binsPerRoi = (int64_t)pooledHeight * pooledWidth;
+                const int64_t bLo = (rPh * binsPerRoi) >> shiftChunk;
+                const int64_t bHi = (((rPh + 1) * binsPerRoi) >> shiftChunk) - 1;
+                if (bLo > bHi) {
+                    continue;
+                }
+                const int64_t phFirst = (int64_t)RargDiv((uint64_t)bLo, magicPw, shiftPw, (uint64_t)pooledWidth);
+                const int64_t phLast = (int64_t)RargDiv((uint64_t)bHi, magicPw, shiftPw, (uint64_t)pooledWidth);
+                const int64_t phA = (pr.lo > phFirst) ? pr.lo : phFirst;
+                const int64_t phB = (pr.hi < phLast) ? pr.hi : phLast;
+                if (phA > phB) {
+                    continue;
+                }
+                const int64_t xBase = (int64_t)n * pooledHeight * pooledWidth * channelNum + c0;
+                const float roiHf = binHf * (float)pooledHeight;
+                const float roiWf = binWf * (float)pooledWidth;
+                const float halfHr = 0.5f * (fabsf(roiHf) * fabsf(cosF) + fabsf(roiWf) * fabsf(sinF));
+                const float halfWr = 0.5f * (fabsf(roiWf) * fabsf(cosF) + fabsf(roiHf) * fabsf(sinF));
+                const float ryMin = cyF - halfHr;
+                const float ryMax = cyF + halfHr;
+                const float rxMin = cxF - halfWr;
+                const float rxMax = cxF + halfWr;
+                const float mR = kMarginRel * (fabsf(ryMin) + fabsf(ryMax) + fabsf(rxMin) + fabsf(rxMax) +
+                                               fabsf(roiHf) + fabsf(roiWf) + 4.0f);
+                RargAxis yaR = RargClassifyAxis(ryMin, ryMax, height, mR);
+                const RargAxis xaR = RargClassifyAxis(rxMin, rxMax, width, mR);
+                // 负步长（aligned 且 roi 宽/高为负）不满足闭式前提：以 mode = kModeNegStep 标记，ROI 级与 bin
+                // 级闭式均不进入， 下标区间由 RargPosToIdx 取全范围，交给逐采样点路径
+                if (sH < 0.0f || sW < 0.0f) {
+                    yaR.mode = kModeNegStep;
+                }
+                const bool roiLevel = (yaR.mode >= 0 && xaR.mode >= 0);
+                const bool roiSimple = roiLevel && yaR.mode != 1 && xaR.mode != 1;
+                RargPath simplePath;
+                simplePath.w[0] = 0.0f;
+                simplePath.w[1] = 0.0f;
+                simplePath.w[2] = 0.0f;
+                simplePath.w[3] = 0.0f;
+                simplePath.mask = 0;
+                simplePath.zeroW = 0;
+                if (roiSimple) {
+                    const int32_t ylT = yaR.low; // 两轴均收拢：yl == yh、xl == xh
+                    const int32_t xlT = xaR.low;
+                    const float nSamp = (float)gridH * (float)gridW;
+                    if (ylT == yStar && xlT == xStar) {
+                        // 四路都指向本像素：w1 = n，其余为 0（保留 0 权重路径以维持 inf×0=NaN 语义）
+                        simplePath.w[0] = nSamp;
+                        simplePath.mask = 15;
+                        simplePath.zeroW = 1; // 四路同指本像素，其中三路权重为 0
+                    }
+                }
+                const float simpleT = simplePath.w[0] / count;
+                // ROI 级闭式（两轴都确定落在同一像素格类别）但四路不全指向本像素：把 RargBinCf 的 Σw 公式
+                // 按"采样点位置随 bin 角点平移"展开，a0 = a0c + ay·yyA + ax·xxA、b0 = b0c + by·yyA + bx·xxA，
+                // 其余（Ka / Kb / C）为每个 (单位, roi) 的常量，逐 bin 只需十几次数乘
+                float a0c = 0.0f;
+                float ay = 0.0f;
+                float ax = 0.0f;
+                float b0c = 0.0f;
+                float by = 0.0f;
+                float bx = 0.0f;
+                float ka = 0.0f;
+                float kb = 0.0f;
+                float cc = 0.0f;
+                float nSamp = 0.0f;
+                int32_t sel = 0; // 本单位像素命中的邻点掩码（与 RargBinCf 的 mask 同义）；0 = 该 roi 与本单位无关
+                if (roiLevel && !roiSimple) {
+                    nSamp = (float)gridH * (float)gridW;
+                    const float mi = 0.5f * (float)(gridH - 1);
+                    const float mj = 0.5f * (float)(gridW - 1);
+                    const float qi = ((float)(gridH - 1) * (2.0f * (float)gridH - 1.0f)) / 6.0f;
+                    const float qj = ((float)(gridW - 1) * (2.0f * (float)gridW - 1.0f)) / 6.0f;
+                    float a1 = 0.0f;
+                    float a2 = 0.0f;
+                    float b1 = 0.0f;
+                    float b2 = 0.0f;
+                    if (yaR.mode == 1) {
+                        // a0 = y0 − low = (cy − low) + cosF·yyA − sinF·xxA
+                        a0c = cyF - (float)yaR.low;
+                        ay = cosF;
+                        ax = -sinF;
+                        a1 = sH * cosF;
+                        a2 = -sW * sinF;
+                    }
+                    if (xaR.mode == 1) {
+                        // b0 = x0 − low = (cx − low) + sinF·yyA + cosF·xxA
+                        b0c = cxF - (float)xaR.low;
+                        by = sinF;
+                        bx = cosF;
+                        b1 = sH * sinF;
+                        b2 = sW * cosF;
+                    }
+                    ka = a1 * mi + a2 * mj;
+                    kb = b1 * mi + b2 * mj;
+                    cc = a1 * b1 * qi + a2 * b2 * qj + (a1 * b2 + a2 * b1) * mi * mj;
+                    const int32_t ylT = yaR.low;
+                    const int32_t yhT = (yaR.mode == 1) ? (yaR.low + 1) : yaR.low;
+                    const int32_t xlT = xaR.low;
+                    const int32_t xhT = (xaR.mode == 1) ? (xaR.low + 1) : xaR.low;
+                    if (yStar == ylT) {
+                        if (xStar == xlT) {
+                            sel |= 1;
+                        }
+                        if (xStar == xhT) {
+                            sel |= 2;
+                        }
+                    }
+                    if (yStar == yhT) {
+                        if (xStar == xlT) {
+                            sel |= 4;
+                        }
+                        if (xStar == xhT) {
+                            sel |= 8;
+                        }
+                    }
+                    if (sel == 0) {
+                        continue; // 该 roi 的采样点不落入本单位像素：任何 bin 都无贡献
+                    }
+                }
+                // 逐 bin：ROI 级分类（闭式 / 常量）、bin 级闭式（足迹在同一像素格内）或逐采样点求四路权重和
+                for (int64_t ph = phA; ph <= phB; ++ph) {
+                    const float yyBase = startHf + (float)ph * binHf;
+                    // 本行内与 [bLo, bHi] 相交的列范围
+                    const int64_t rb = ph * pooledWidth;
+                    const int64_t pwA = (qr.lo > bLo - rb) ? qr.lo : (bLo - rb);
+                    const int64_t pwB = (qr.hi < bHi - rb) ? qr.hi : (bHi - rb);
+                    // 本 bin 行内的采样行闭区间（ROI 级闭式路径不依赖它，按需计算）
+                    RargIRange ir;
+                    ir.lo = 1;
+                    ir.hi = 0;
+                    if (!roiLevel) {
+                        ir = RargPosToIdx(yyBase, sH, gridH, yLoR, yHiR);
+                    }
+                    for (int64_t pw = pwA; pw <= pwB; ++pw) {
+                        const float xxBase = startWf + (float)pw * binWf;
+                        // 本 bin 列内的采样列闭区间（同上，按需计算）
+                        RargIRange xr;
+                        xr.lo = 1;
+                        xr.hi = 0;
+                        if (!roiLevel) {
+                            xr = RargPosToIdx(xxBase, sW, gridW, xLoR, xHiR);
+                        }
+                        const int32_t iyLo = ir.lo;
+                        const int32_t iyHi = ir.hi;
+                        const int32_t ixLo = xr.lo;
+                        const int32_t ixHi = xr.hi;
+                        RargPath path;
+                        path.w[0] = 0.0f;
+                        path.w[1] = 0.0f;
+                        path.w[2] = 0.0f;
+                        path.w[3] = 0.0f;
+                        path.mask = 0;
+                        path.zeroW = 0;
+                        bool done = false;
+                        bool affine = false;
+                        float tAf = 0.0f; // ROI 级闭式路径：本单位像素的合计权重（未除 count）
+                        // 首个采样点位置（iy = ix = 0）
+                        const float yyA = yyBase + 0.5f * sH;
+                        const float xA = xxBase + 0.5f * sW;
+                        if (roiSimple) {
+                            path = simplePath;
+                            done = true;
+                        } else if (roiLevel) {
+                            // 与 RargBinCf 同构：sLy = n·(a0 + Ka)，sLx = n·(b0 + Kb)，
+                            // sLl = n·(a0·b0 + a0·Kb + b0·Ka + C)
+                            const float a0 = (a0c + ay * yyA) + ax * xA;
+                            const float b0 = (b0c + by * yyA) + bx * xA;
+                            const float sLy = nSamp * (a0 + ka);
+                            const float sLx = nSamp * (b0 + kb);
+                            const float sLl = nSamp * ((a0 * b0 + a0 * kb) + b0 * ka + cc);
+                            // w1 = n − sLy − sLx + sLl，w2 = sLx − sLl，w3 = sLy − sLl，w4 = sLl（同 RargBinCf）
+                            tAf = ((sel & 1) != 0 ? (nSamp - sLy - sLx + sLl) : 0.0f) +
+                                  ((sel & 2) != 0 ? (sLx - sLl) : 0.0f) + ((sel & 4) != 0 ? (sLy - sLl) : 0.0f) +
+                                  ((sel & 8) != 0 ? sLl : 0.0f);
+                            path.mask = sel;
+                            path.zeroW = ((((yaR.mode != 1) ? 12 : 0) | ((xaR.mode != 1) ? 10 : 0)) & sel) != 0 ? 1 : 0;
+                            affine = true;
+                            done = true;
+                        } else if (yaR.mode != kModeNegStep && iyLo == 0 && iyHi == gridH - 1 && ixLo == 0 &&
+                                   ixHi == gridW - 1) {
+                            // 整个 bin 都在索引区间内：bin 采样足迹（ROI 坐标系矩形）旋转后的包围盒
+                            const float yyB = yyBase + binHf - 0.5f * sH;
+                            const float xB = xxBase + binWf - 0.5f * sW;
+                            const float cyLo = (cosF >= 0.0f) ? cosF * yyA : cosF * yyB;
+                            const float cyHi = (cosF >= 0.0f) ? cosF * yyB : cosF * yyA;
+                            const float syLo = (sinF >= 0.0f) ? -sinF * xB : -sinF * xA;
+                            const float syHi = (sinF >= 0.0f) ? -sinF * xA : -sinF * xB;
+                            const float sxLo = (sinF >= 0.0f) ? sinF * yyA : sinF * yyB;
+                            const float sxHi = (sinF >= 0.0f) ? sinF * yyB : sinF * yyA;
+                            const float cxLo = (cosF >= 0.0f) ? cosF * xA : cosF * xB;
+                            const float cxHi = (cosF >= 0.0f) ? cosF * xB : cosF * xA;
+                            const float yMin = cyF + cyLo + syLo;
+                            const float yMax = cyF + cyHi + syHi;
+                            const float xMin = cxF + sxLo + cxLo;
+                            const float xMax = cxF + sxHi + cxHi;
+                            const float mB = kMarginRel * (fabsf(yMin) + fabsf(yMax) + fabsf(xMin) + fabsf(xMax) +
+                                                           fabsf(yyA) + fabsf(yyB) + fabsf(xA) + fabsf(xB) + 4.0f);
+                            if (yMax < -1.0f - mB || yMin > fh + mB || xMax < -1.0f - mB || xMin > fw + mB) {
+                                done = true; // 整个 bin 整体越界：无贡献
+                            } else {
+                                const RargAxis ya = RargClassifyAxis(yMin, yMax, height, mB);
+                                const RargAxis xa = RargClassifyAxis(xMin, xMax, width, mB);
+                                if (ya.mode >= 0 && xa.mode >= 0) {
+                                    path = RargBinCf(yyA, xA, sH, sW, cosF, sinF, cyF, cxF, gridH, gridW, ya, xa, yStar,
+                                                     xStar);
+                                    done = true;
+                                }
+                            }
+                        }
+                        if (!done) {
+                            path = RargBinPs((int32_t)ph, (int32_t)pw, iyLo, iyHi, ixLo, ixHi, yyBase, xxBase, tf,
+                                             gridH, gridW, height, width, yStar, xStar);
+                        }
+                        if (!affine && path.mask == 0) {
+                            continue;
+                        }
+                        // 累加：acc[c] += g[c] · (Σw / count)（逐采样点 (g·w)/count 的权重和融合形式）。
+                        // 四路权重中非零者先求和再乘（一次乘加），减少每 bin 的指令数与舍入次数；
+                        // 权重为零的路径只在 g 为 inf/NaN 时按 IEEE 语义贡献 NaN（golden 的 inf×0=NaN），
+                        // 对有限值贡献 ±0、不改变累加值，故用 (g − g)（非有限时为 NaN，否则为 0）补入
+                        const __gm__ T* src = xGradGm + ((int64_t)ph * pooledWidth + pw) * channelNum + xBase;
+                        const float t1 = roiSimple ? simpleT : (path.w[0] / count);
+                        const float t2 = roiSimple ? 0.0f : (path.w[1] / count);
+                        const float t3 = roiSimple ? 0.0f : (path.w[2] / count);
+                        const float t4 = roiSimple ? 0.0f : (path.w[3] / count);
+                        const float tSum = affine ? (tAf / count) :
+                                                    (((path.mask & 1) != 0 ? t1 : 0.0f) +
+                                                     ((path.mask & 2) != 0 ? t2 : 0.0f) +
+                                                     ((path.mask & 4) != 0 ? t3 : 0.0f) +
+                                                     ((path.mask & 8) != 0 ? t4 : 0.0f));
+                        const bool allPaths = (path.zeroW == 0); // 被命中各路权重均非零：不需要 NaN 补入
+#pragma unroll
+                        for (int32_t g = 0; g < C_SEG_SIZE; g += 8) {
+                            if (g < cLen) {
+#pragma unroll
+                                for (int32_t k = 0; k < 8; ++k) {
+                                    const int32_t c = g + k;
+                                    if (c < cLen) {
+                                        const float gv = (float)src[c];
+                                        float v = acc[c] + gv * tSum;
+                                        if (!allPaths) {
+                                            // 仅当 x_grad 为 ±inf/NaN 时补入 NaN（inf×0=NaN）；有限值保持原值不变
+                                            v += (gv - gv);
+                                        }
+                                        acc[c] = v;
+                                    }
+                                }
+                            }
+                        }
+                        ++pend;
+                        if (pend >= FLUSH_BLOCK) {
+                            pend = 0;
+                            // 首次写回：分片槽位不预清零，直接覆写并置有效位（+0 保证 -0 归为 +0，
+                            // 与"对已清零输出做加法"逐位一致）；其后为读-加-写
+                            const bool first = !slotValid;
+                            if (first) {
+                                slotValid = true;
+                                if (usePartial) {
+                                    asc_stcg(validGm + work, 1); // 归约只累加有效分片
+                                }
+                            }
+                            // 逐组（128 位）拼好即写回（尾段通道补 0）：寄存器里同一时刻只保留一组，本 VF
+                            // 每线程栈余量很小
+                            if (usePartial) {
+#pragma unroll
+                                for (int32_t g = 0; g < C_SEG_SIZE / 4; ++g) {
+                                    float4 e;
+                                    e.x = RargFlushVal(slot, first, acc, 4 * g + 0, cLen);
+                                    e.y = RargFlushVal(slot, first, acc, 4 * g + 1, cLen);
+                                    e.z = RargFlushVal(slot, first, acc, 4 * g + 2, cLen);
+                                    e.w = RargFlushVal(slot, first, acc, 4 * g + 3, cLen);
+                                    // 槽位按 128B 对齐、整行由本线程独占；绕过数据缓存写，保证归约
+                                    // VF（别的核）读到本次结果
+                                    asc_stcg((__gm__ float4*)slot + g, e);
+                                }
+                            } else {
+                                // 直写模式：输出地址一般不做 16B 对齐，按标量写
+#pragma unroll
+                                for (int32_t c = 0; c < C_SEG_SIZE; ++c) {
+                                    if (c < cLen) {
+                                        slot[c] = RargFlushVal(slot, first, acc, c, cLen);
+                                    }
+                                }
+                            }
+#pragma unroll
+                            for (int32_t c = 0; c < C_SEG_SIZE; ++c) {
+                                acc[c] = 0.0f;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (pend > 0) {
+            const bool first = !slotValid;
+            if (first && usePartial) {
+                asc_stcg(validGm + work, 1); // 归约只累加有效分片
+            }
+            // 逐组（128 位）拼好即写回（尾段通道补 0）：寄存器里同一时刻只保留一组，本 VF 每线程栈余量很小
+            if (usePartial) {
+#pragma unroll
+                for (int32_t g = 0; g < C_SEG_SIZE / 4; ++g) {
+                    float4 e;
+                    e.x = RargFlushVal(slot, first, acc, 4 * g + 0, cLen);
+                    e.y = RargFlushVal(slot, first, acc, 4 * g + 1, cLen);
+                    e.z = RargFlushVal(slot, first, acc, 4 * g + 2, cLen);
+                    e.w = RargFlushVal(slot, first, acc, 4 * g + 3, cLen);
+                    // 槽位按 128B 对齐、整行由本线程独占；绕过数据缓存写，保证归约 VF（别的核）读到本次结果
+                    asc_stcg((__gm__ float4*)slot + g, e);
+                }
+            } else {
+                // 直写模式：输出地址一般不做 16B 对齐，按标量写
+#pragma unroll
+                for (int32_t c = 0; c < C_SEG_SIZE; ++c) {
+                    if (c < cLen) {
+                        slot[c] = RargFlushVal(slot, first, acc, c, cLen);
+                    }
                 }
             }
         }
@@ -443,240 +1696,194 @@ __simt_callee__ inline void RoiAlignRotatedGradRoi(int32_t n, Df cx, Df cy, Df r
 }
 
 // ============================================================================
-// 单单位 roi 循环：B 维过滤 → ROI 解码 → y 包围盒预筛 → 网格参数 → 采样展开
-// （MDE §5.2 步骤②③④；roi 升序固定顺序 = MMCV CPU 串行投影顺序）
-// 模板参数 ALIGNED/CLOCKWISE/SR_FIXED 为 per-launch 固定属性（性能优化 R001：
-// if constexpr 编译期消除分支，浮点数值表达式逐字不变）
-// 预筛用 float32 近似 sin/cos（保守过滤，裕量 2.0），通过后才计算 DF 精确 sin/cos
-// ============================================================================
-template <typename T, bool ALIGNED, bool CLOCKWISE, bool SR_FIXED>
-__simt_callee__ inline void RoiAlignRotatedGradRoiLoop(int32_t roiNum, int32_t bStar, int32_t yStar, int32_t xStar,
-                                                       int32_t c0, int32_t cLen, int32_t height, int32_t width,
-                                                       int32_t channelNum, int32_t pooledHeight, int32_t pooledWidth,
-                                                       int32_t samplingRatio, float spatialScale, __gm__ T* xGradGm,
-                                                       __gm__ T* roisGm, __gm__ T* dstRow)
-{
-    const Df offsetAlign = ALIGNED ? DF_HALF : Df{0.0f, 0.0f}; // 编译期常量，不乘 spatial_scale
-    const float yStarF = (float)yStar;
-    const Df ssDF = DfFromF32(spatialScale);
-    for (int32_t n = 0; n < roiNum; n++) {
-        // B 维快速排除（最廉价过滤器，读 rois[0][n] 单元素，DCache 命中）
-        // batch_ind 截断取整（向零）：D4 禁止继承 CAST_RINT，对标 MMCV C++ (int) 转换
-        const int32_t batchInd = (int32_t)roisGm[(uint64_t)n]; // rois[0, n] = roisGm[0*N + n]
-        if (batchInd != bStar) {
-            continue;
-        }
-
-        // ROI 解码（MDE §5.2 步骤③，rois=[6,N] 转置布局按元素标量直读，无 OOB）；
-        // DF 域乘减，对齐 golden float(rois)·spatial_scale - offset（Python double 链）
-        const uint64_t rn = (uint64_t)n;
-        Df cx = DfSub(DfMul(DfFromF32(roisGm[rn + (uint64_t)roiNum]), ssDF), offsetAlign); // rois[1,n]
-        Df cy = DfSub(DfMul(DfFromF32(roisGm[rn + 2ULL * roiNum]), ssDF), offsetAlign);    // rois[2,n]
-        Df roiW = DfMul(DfFromF32(roisGm[rn + 3ULL * roiNum]), ssDF);                      // rois[3,n]
-        Df roiH = DfMul(DfFromF32(roisGm[rn + 4ULL * roiNum]), ssDF);                      // rois[4,n]
-        Df theta = DfFromF32(roisGm[rn + 5ULL * roiNum]);                                  // rois[5,n]
-        if constexpr (CLOCKWISE) {
-            theta = DfNeg(theta);
-        } // clockwise 角度取反（编译期）
-        if constexpr (!ALIGNED) { // 旧版兼容：畸形 ROI 宽高下限 1
-            roiW = DfFmax(roiW, DF_ONE);
-            roiH = DfFmax(roiH, DF_ONE);
-        }
-
-        // y 向旋转包围盒预筛（性能优化，保守不漏，裕量 2.0 覆盖 bilinear 落点扩散）。
-        // 近似 sin/cos 用 float32（仅过滤判定，不影响数值；DF 精确 sin/cos 在预筛通过后计算）。
-        // TTK r2 栈修复：sinf/cosf 值返回替代 sincosf 指针传参（消除 sinF/cosF 地址化）
-        const float sinF = sinf(theta.hi);
-        const float cosF = cosf(theta.hi);
-        const float halfH = 0.5f * (fabsf(roiH.hi) * fabsf(cosF) + fabsf(roiW.hi) * fabsf(sinF));
-        if (yStarF < cy.hi - halfH - 2.0f || yStarF > cy.hi + halfH + 2.0f) {
-            continue;
-        }
-
-        // 网格参数（MDE §5.2 步骤④；SR_FIXED 编译期消除稠密采样 ceil 调用）
-        const Df binH = DfDiv(roiH, DfFromI32(pooledHeight));
-        const Df binW = DfDiv(roiW, DfFromI32(pooledWidth));
-        int32_t gridH, gridW;
-        if constexpr (SR_FIXED) {
-            gridH = samplingRatio; // 固定采样：sampling_ratio > 0
-            gridW = samplingRatio;
-        } else {
-            gridH = DfCeilInt(DfDiv(roiH, DfFromI32(pooledHeight))); // 稠密采样（DF 精确 ceil）
-            gridW = DfCeilInt(DfDiv(roiW, DfFromI32(pooledWidth)));
-        }
-        if (gridH <= 0 || gridW <= 0) {
-            continue;
-        } // w/h≤0 且 aligned=true：无贡献
-        // count 无 max（D3④ 禁止继承 max(count,1)）：此处 gridH,gridW ≥ 1，count ≥ 1 无除零；
-        // gridH/gridW ≤0 时采样循环不可达，天然无除法（MMCV backward 语义）。
-        // int64 精确乘法后 cast float32（对齐 golden Python int 乘法 → torch 标量 cast）
-        const float count = (float)((int64_t)gridH * (int64_t)gridW);
-
-        // DF 精确 sin/cos（对齐 golden math.sin/cos，采样坐标链使用）
-        const DfSinCosPair sc = DfSinCos(theta);
-        const Df sinT = sc.sinV;
-        const Df cosT = sc.cosV;
-
-        RoiAlignRotatedGradRoi<T>(n, cx, cy, roiW, roiH, sinT, cosT, height, width, channelNum, pooledHeight,
-                                  pooledWidth, gridH, gridW, count, binH, binW, yStar, xStar, c0, cLen, xGradGm,
-                                  dstRow);
-    }
-}
-
-// ============================================================================
-// 主散布 VF（唯一计算入口）：Grid-Stride 单位遍历（核间+核内双层）
-// 模板参数 ALIGNED/CLOCKWISE/SR_FIXED 为 per-launch 固定属性（性能优化 R001，
-// 编译期消除 VF 内分支；数值表达式与 MDE §5.2 逐字一致）
-// ============================================================================
-template <typename T, bool ALIGNED, bool CLOCKWISE, bool SR_FIXED>
-__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void RoiAlignRotatedGradScatter(
-    uint64_t totalUnits,                // B*H*W*segsPerRow
-    int32_t roiNum,                     // N
-    [[maybe_unused]] int32_t batchSize, // B（单位解码经 H*W/W 分解隐含，VF 内不直接使用）
-    int32_t height,                     // H
-    int32_t width,                      // W
-    int32_t channelNum,                 // C
-    int32_t pooledHeight,               // PH
-    int32_t pooledWidth,                // PW
-    int32_t samplingRatio,              // sampling_ratio（SR_FIXED 时为采样数；否则稠密采样不使用）
-    float spatialScale,                 // spatial_scale（TilingData float 字段，2 的幂域 float32 精确）
-    __gm__ T* xGradGm,                  // [N, PH, PW, C]
-    __gm__ T* roisGm,                   // [6, N]
-    __gm__ T* yGradGm,                  // [B, H, W, C]
-    __ubuf__ uint64_t* magicPtr)        // 3 组 UintDiv magic/shift
-{
-    // ---- 快除参数（UB 读入，每线程一次）----
-    const uint64_t magicSeg = magicPtr[0], shiftSeg = magicPtr[1]; // 除数 segsPerRow
-    const uint64_t magicHW = magicPtr[2], shiftHW = magicPtr[3];   // 除数 H*W
-    const uint64_t magicW = magicPtr[4], shiftW = magicPtr[5];     // 除数 W
-    const int64_t hwSize = (int64_t)height * (int64_t)width;
-    const int64_t segsPerRow = ((int64_t)channelNum + C_SEG_SIZE - 1) / C_SEG_SIZE;
-
-    // ---- Grid-Stride 单位遍历（核间 + 核内双层，MDE §2.2/§6）----
-    for (uint64_t unit = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; unit < totalUnits;
-         unit += (uint64_t)blockDim.x * gridDim.x) {
-        // ===== 步骤① unit 解码 + 清零本段（D1 禁止继承：MMCV new_zeros 语义）=====
-        const uint64_t row = Simt::UintDiv<uint64_t>(unit, magicSeg, shiftSeg); // unit / segsPerRow
-        const int32_t seg = (int32_t)(unit - row * (uint64_t)segsPerRow);       // unit % segsPerRow
-        const uint64_t b64 = Simt::UintDiv<uint64_t>(row, magicHW, shiftHW);    // row / (H*W)
-        const uint64_t hw = row - b64 * (uint64_t)hwSize;                       // row % (H*W)
-        const uint64_t y64 = Simt::UintDiv<uint64_t>(hw, magicW, shiftW);       // hw / W
-        const uint64_t x64 = hw - y64 * (uint64_t)width;                        // hw % W
-        const int32_t bStar = (int32_t)b64;                                     // 本单位负责的 batch
-        const int32_t yStar = (int32_t)y64;                                     // 本单位负责的输出行坐标 y
-        const int32_t xStar = (int32_t)x64;                                     // 本单位负责的输出列坐标 x
-
-        const int32_t c0 = seg * C_SEG_SIZE;                                                   // 段起始通道
-        const int32_t cLen = (c0 + C_SEG_SIZE <= channelNum) ? C_SEG_SIZE : (channelNum - c0); // 尾段截断
-        __gm__ T* dstRow = yGradGm + row * (uint64_t)channelNum + c0;                          // y_grad[b,y,x,c0:...]
-        for (int32_t c = 0; c < cLen; c++) {
-            dstRow[c] = (T)0;
-        } // 显式清零（不依赖调用方）
-
-        // ===== 步骤② roi 升序遍历（确定性：固定顺序 = MMCV CPU 串行投影顺序）=====
-        RoiAlignRotatedGradRoiLoop<T, ALIGNED, CLOCKWISE, SR_FIXED>(
-            roiNum, bStar, yStar, xStar, c0, cLen, height, width, channelNum, pooledHeight, pooledWidth, samplingRatio,
-            spatialScale, xGradGm, roisGm, dstRow);
-    }
-}
-
-// ============================================================================
-// 快除参数安全预计算：除数为 0（空输出，totalUnits=0）时置 0（VF 循环不执行，不使用）
-// ============================================================================
-__aicore__ inline void RoiAlignRotatedGradMagicSafe(uint64_t& magic, uint64_t& shift, uint64_t divisor)
-{
-    if (divisor > 0) {
-        GetUintDivMagicAndShift<uint64_t>(magic, shift, divisor);
-    } else {
-        magic = 0;
-        shift = 0;
-    }
-}
-
-// ============================================================================
-// VF 发射辅助：单点 asc_vf_call（发射器函数仅 __aicore__，不加 __simt_callee__）
-// ============================================================================
-template <typename T, bool ALIGNED, bool CLOCKWISE, bool SR_FIXED>
-__aicore__ inline void RoiAlignRotatedGradLaunch(const RoiAlignRotatedGradTilingData* tilingData, __gm__ T* xGradGm,
-                                                 __gm__ T* roisGm, __gm__ T* yGradGm, __ubuf__ uint64_t* magicPtr)
-{
-    // int32 窄化契约（CODE.18/1）：N/B/H/W/sampling_ratio 上界由 host 侧 ValidateAttr/ValidateShape
-    // 显式校验保证（≤ INT32_MAX），此处窄化安全；totalUnits 为 uint64 传递不受此限
-    asc_vf_call<RoiAlignRotatedGradScatter<T, ALIGNED, CLOCKWISE, SR_FIXED>>(
-        dim3(THREAD_NUM), (uint64_t)tilingData->totalUnits, (int32_t)tilingData->roiNum, (int32_t)tilingData->batchSize,
-        (int32_t)tilingData->height, (int32_t)tilingData->width, (int32_t)tilingData->channelNum,
-        (int32_t)tilingData->pooledHeight, (int32_t)tilingData->pooledWidth, (int32_t)tilingData->samplingRatio,
-        tilingData->spatialScale, xGradGm, roisGm, yGradGm, magicPtr);
-}
-
-// ============================================================================
-// Process 入口（__aicore__ 作用域，SIMT 简洁模式，MDE §5.2）
-// 按 per-launch 固定属性（aligned/clockwise/samplingRatio>0）运行时分发 8 个
-// 编译期实例（性能优化 R001：VF 内分支编译期消除，数值语义不变）
+// 分片归约 VF：y_grad[unit] = Σ_c partial[unit][c]（c 为分片序，按序串行相加，只累加有效分片，
+// 逐位确定）。validGm 在预处理阶段整体清零。
 // ============================================================================
 template <typename T>
-__aicore__ inline void Process(GM_ADDR x_grad, GM_ADDR rois, GM_ADDR y_grad,
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void RargReduceVf(__gm__ int32_t* planGm, int32_t channelNum,
+                                                                         int32_t segsPerRow, uint64_t magicSeg,
+                                                                         uint64_t shiftSeg, __gm__ int32_t* activeGm,
+                                                                         __gm__ float* partialGm,
+                                                                         __gm__ int32_t* validGm, __gm__ T* yGradGm)
+{
+    const int64_t totalUnits = (int64_t)asc_ldcg(planGm + 0);
+    const int32_t perUnit = (int32_t)asc_ldcg(planGm + 1);
+    const int32_t useActive = (int32_t)asc_ldcg(planGm + 5);
+    if (perUnit <= 1) {
+        return; // 直写模式：输出已在散布阶段写完
+    }
+    const int64_t tid = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t stride = (int64_t)blockDim.x * gridDim.x;
+    for (int64_t unitIdx = tid; unitIdx < totalUnits; unitIdx += stride) {
+        const int64_t unit = (useActive != 0) ? (int64_t)asc_ldcg(activeGm + unitIdx) : unitIdx;
+        const int64_t rowIdx = (int64_t)RargDiv((uint64_t)unit, magicSeg, shiftSeg, (uint64_t)segsPerRow);
+        const int32_t seg = (int32_t)(unit - rowIdx * segsPerRow);
+        const int32_t c0 = seg * C_SEG_SIZE;
+        const int32_t cLen = (c0 + C_SEG_SIZE <= channelNum) ? C_SEG_SIZE : (channelNum - c0);
+        __gm__ T* dstRow = (__gm__ T*)yGradGm + rowIdx * channelNum + c0;
+        float v[C_SEG_SIZE];
+#pragma unroll
+        for (int32_t c = 0; c < C_SEG_SIZE; ++c) {
+            v[c] = 0.0f;
+        }
+        const int64_t base = unitIdx * perUnit; // 槽位按单位表下标编号（与散布 VF 一致）
+        for (int32_t c = 0; c < perUnit; ++c) {
+            if (asc_ldcg(validGm + base + c) != 0) {
+                __gm__ float4* p = (__gm__ float4*)(partialGm + (base + c) * C_SEG_SIZE);
+#pragma unroll
+                for (int32_t g = 0; g < C_SEG_SIZE / 4; ++g) {
+                    const float4 s = asc_ldcg(p + g); // 槽位 128B 对齐；绕过数据缓存读
+                    v[4 * g + 0] += s.x;
+                    v[4 * g + 1] += s.y;
+                    v[4 * g + 2] += s.z;
+                    v[4 * g + 3] += s.w;
+                }
+            }
+        }
+        for (int32_t c = 0; c < cLen; ++c) {
+            dstRow[c] = (T)v[c];
+        }
+    }
+}
+
+// ============================================================================
+// Process 入口（__aicore__ 作用域，SIMT 简洁模式）
+//   预处理（roi 表 + 输出清零 + 分片有效位清零）→ SyncAll → [桶填充 → SyncAll] → [活跃单位表 → SyncAll]
+//   → 分片方案 → 散布 → SyncAll → 分片归约。阶段间以 SyncAll 分隔，tiling 侧须 SetScheduleMode(1)。
+//   标量侧只负责发起 VF 与计算快除参数，不读取 GM / UB 中的跨核数据。
+// ============================================================================
+template <typename T>
+__aicore__ inline void Process(GM_ADDR x_grad, GM_ADDR rois, GM_ADDR y_grad, GM_ADDR workspace,
                                const RoiAlignRotatedGradTilingData* tilingData)
 {
-    // 1. GM 地址直转（MDE §4.2，纯 SIMT 不走 GlobalTensor）
+    // 1. GM 地址直转（纯 SIMT 不走 GlobalTensor）
     __gm__ T* xGradGm = (__gm__ T*)x_grad;
     __gm__ T* roisGm = (__gm__ T*)rois;
     __gm__ T* yGradGm = (__gm__ T*)y_grad;
+    __gm__ uint8_t* ws = (__gm__ uint8_t*)GetUserWorkspace(workspace);
 
-    // 2. UB 快除参数预计算（MDE §4.3：device scalar 侧计算 + DataSyncBarrier + 传 UB 指针）
-    //    Alloc 总字节数必须 32B 对齐：实际需 6 个 uint64（48B）→ 对齐到 64B → 8 元素
-    LocalMemAllocator<AscendC::Hardware::UB> ubAlloc;
-    LocalTensor<uint64_t> magicUb = ubAlloc.Alloc<uint64_t>(8);
-    const int64_t segsPerRow = (tilingData->channelNum + C_SEG_SIZE - 1) / C_SEG_SIZE;
-    uint64_t magicVal = 0;
-    uint64_t shiftVal = 0;
-    RoiAlignRotatedGradMagicSafe(magicVal, shiftVal, (uint64_t)segsPerRow); // [0]/[1]
-    magicUb.SetValue(0, magicVal);
-    magicUb.SetValue(1, shiftVal);
-    RoiAlignRotatedGradMagicSafe(magicVal, shiftVal,
-                                 (uint64_t)(tilingData->height * tilingData->width)); // [2]/[3]
-    magicUb.SetValue(2, magicVal);
-    magicUb.SetValue(3, shiftVal);
-    RoiAlignRotatedGradMagicSafe(magicVal, shiftVal, (uint64_t)tilingData->width); // [4]/[5]
-    magicUb.SetValue(4, magicVal);
-    magicUb.SetValue(5, shiftVal);
-    DataSyncBarrier<MemDsbT::UB>(); // scalar 写 UB → VF 读可见性
+    // 2. workspace 分段（偏移由 host 侧 ComputeScheduleAndWorkspace 给出，两侧逐字段一致）
+    __gm__ int32_t* roiTabI = (__gm__ int32_t*)(ws + tilingData->wsTabI);
+    __gm__ float* roiTabF = (__gm__ float*)(ws + tilingData->wsTabF);
+    __gm__ int32_t* roiPre = (__gm__ int32_t*)(ws + tilingData->wsPre);
+    __gm__ int32_t* bucketCount = (__gm__ int32_t*)(ws + tilingData->wsCount);
+    __gm__ int32_t* bucketList = (__gm__ int32_t*)(ws + tilingData->wsList);
+    __gm__ float* partialGm = (__gm__ float*)(ws + tilingData->wsPartial);
+    __gm__ int32_t* validGm = (__gm__ int32_t*)(ws + tilingData->wsValid);
+    __gm__ int32_t* planGm = (__gm__ int32_t*)(ws + tilingData->wsSched);    // 分片方案 [9]
+    __gm__ int32_t* activeGm = (__gm__ int32_t*)(ws + tilingData->wsActive); // [activeCap] + 计数
+    const int32_t roiChunks = tilingData->chunks;
+    const int32_t phChunksMax = tilingData->phChunks; // ph 行分片数上限（workspace 分片槽位容量）
 
-    __ubuf__ uint64_t* magicPtr = (__ubuf__ uint64_t*)(magicUb.GetPhyAddr());
-
-    // 3. 单 VF 调用（清零与散布在同一 VF 内按单位串行完成，无核间同步需求）
-    const bool aligned = (tilingData->aligned != 0);
-    const bool clockwise = (tilingData->clockwise != 0);
-    const bool srFixed = (tilingData->samplingRatio > 0);
-    if (aligned) {
-        if (clockwise) {
-            if (srFixed) {
-                RoiAlignRotatedGradLaunch<T, true, true, true>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            } else {
-                RoiAlignRotatedGradLaunch<T, true, true, false>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            }
-        } else {
-            if (srFixed) {
-                RoiAlignRotatedGradLaunch<T, true, false, true>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            } else {
-                RoiAlignRotatedGradLaunch<T, true, false, false>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            }
+    // 直写模式：不建活跃单位表且 host 的分片上限向下取 2 的幂后为每单位 1 个分片（输出由散布 VF 直接写出，
+    // 无需末尾的 SyncAll 与归约 VF）
+    int64_t phChHost = 1;
+    {
+        int64_t c = roiChunks;
+        int64_t p = 1;
+        while ((p << 1) <= c) {
+            p <<= 1;
         }
-    } else {
-        if (clockwise) {
-            if (srFixed) {
-                RoiAlignRotatedGradLaunch<T, false, true, true>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            } else {
-                RoiAlignRotatedGradLaunch<T, false, true, false>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            }
-        } else {
-            if (srFixed) {
-                RoiAlignRotatedGradLaunch<T, false, false, true>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            } else {
-                RoiAlignRotatedGradLaunch<T, false, false, false>(tilingData, xGradGm, roisGm, yGradGm, magicPtr);
-            }
+        int64_t q = 1;
+        while ((q << 1) <= phChunksMax) {
+            q <<= 1;
         }
+        phChHost = p * q;
     }
+    const bool directMode = (tilingData->useActive == 0) && (phChHost == 1);
+    // 3. 阶段 1：roi 预处理表 + 输出清零 + 分片有效位清零（非活跃路径同时写入分片方案）
+    asc_vf_call<RargPrepareVf>(
+        dim3(THREAD_NUM), (int32_t)tilingData->roiNum, (int32_t)tilingData->pooledHeight,
+        (int32_t)tilingData->pooledWidth, (int32_t)tilingData->samplingRatio, tilingData->spatialScale,
+        tilingData->aligned, tilingData->clockwise, (int32_t)tilingData->batchSize, tilingData->numRowBlocks,
+        tilingData->rowBlockSize, tilingData->useBuckets, (__gm__ float*)roisGm, roiTabI, roiTabF, roiPre,
+        (__gm__ float*)yGradGm, tilingData->dstElems, validGm,
+        // 直写模式（每单位 1 个分片，host 可判定）不需要有效位：长度传 0
+        directMode ? 0 : ((tilingData->totalWork < kSlotCap) ? tilingData->totalWork : kSlotCap), activeGm,
+        (int32_t)((tilingData->totalUnits < kActiveCapUnits) ? tilingData->totalUnits : kActiveCapUnits), roiChunks,
+        phChunksMax, tilingData->totalUnits, planGm, (int32_t)(tilingData->useActive == 0));
+    SyncAll();
+
+    // 4. 阶段 2：行块桶填充（roi 较多且输出图较大时才启用）
+    if (tilingData->useBuckets != 0) {
+        uint64_t magicRb = 0;
+        uint64_t shiftRb = 0;
+        RargMagicSafe(magicRb, shiftRb, (uint64_t)tilingData->numRowBlocks);
+        asc_vf_call<RargFillVf>(dim3(THREAD_NUM), tilingData->numBuckets, tilingData->numRowBlocks, magicRb, shiftRb,
+                                (int32_t)tilingData->roiNum, roiTabI, bucketCount, bucketList);
+        SyncAll();
+    }
+
+    // 5. 活跃单位表：输出很大（单位数不少于 VF 线程数）时，先找出被至少一个 roi 包围盒命中的输出单位，
+    //    只让这些单位参与散布，并把分片槽位全部留给它们（roi 集中落在少数像素时，全部线程才有活干）。
+    //    表长超过 activeCap 时计数继续增长，下面据此回退为遍历全部单位。
+    const int64_t threads = (int64_t)GetBlockNum() * THREAD_NUM;
+    const int32_t activeCap = (int32_t)((tilingData->totalUnits < kActiveCapUnits) ? tilingData->totalUnits :
+                                                                                     kActiveCapUnits);
+    if (tilingData->useActive != 0) {
+        uint64_t magicSeg = 0;
+        uint64_t shiftSeg = 0;
+        uint64_t magicHw = 0;
+        uint64_t shiftHw = 0;
+        uint64_t magicW = 0;
+        uint64_t shiftW = 0;
+        uint64_t magicRb = 0;
+        uint64_t shiftRb = 0;
+        RargMagicSafe(magicSeg, shiftSeg, (uint64_t)tilingData->segsPerRow);
+        RargMagicSafe(magicHw, shiftHw, (uint64_t)(tilingData->height * tilingData->width));
+        RargMagicSafe(magicW, shiftW, (uint64_t)tilingData->width);
+        RargMagicSafe(magicRb, shiftRb, (uint64_t)tilingData->numRowBlocks);
+        asc_vf_call<RargActiveVf>(dim3(THREAD_NUM), tilingData->useBuckets, tilingData->numBuckets,
+                                  tilingData->numRowBlocks, magicRb, shiftRb, tilingData->rowBlockSize, bucketCount,
+                                  bucketList, (int32_t)tilingData->roiNum, roiPre, (int32_t)tilingData->height,
+                                  (int32_t)tilingData->width, (int32_t)tilingData->segsPerRow, tilingData->totalUnits,
+                                  magicSeg, shiftSeg, magicHw, shiftHw, magicW, shiftW, activeGm, activeCap);
+        SyncAll();
+    }
+
+    // 6. 分片方案（活跃路径：每核 thread 0 依据活跃单位数计算并写入 workspace，散布 / 归约 VF 自行读取；
+    //    非活跃路径已在阶段 1 写入）
+    if (tilingData->useActive != 0) {
+        asc_vf_call<RargPlanVf>(dim3(THREAD_NUM), (int32_t)threads, tilingData->totalUnits, activeGm, activeCap,
+                                tilingData->useActive, roiChunks, phChunksMax,
+                                (tilingData->totalWork < kSlotCap) ? tilingData->totalWork : kSlotCap, // 分片槽位预算
+                                (int32_t)(tilingData->pooledHeight * tilingData->pooledWidth),
+                                (int32_t)tilingData->roiNum, planGm);
+    }
+
+    // 7. 散布 VF 的固定除数快除参数（标量侧预计算，按值传参；不经 UB 传递）
+    uint64_t magicSeg = 0;
+    uint64_t shiftSeg = 0;
+    uint64_t magicHw = 0;
+    uint64_t shiftHw = 0;
+    uint64_t magicW = 0;
+    uint64_t shiftW = 0;
+    uint64_t magicRb = 0;
+    uint64_t shiftRb = 0;
+    uint64_t magicPw = 0;
+    uint64_t shiftPw = 0;
+    RargMagicSafe(magicSeg, shiftSeg, (uint64_t)tilingData->segsPerRow);
+    RargMagicSafe(magicHw, shiftHw, (uint64_t)(tilingData->height * tilingData->width));
+    RargMagicSafe(magicW, shiftW, (uint64_t)tilingData->width);
+    RargMagicSafe(magicRb, shiftRb, (uint64_t)tilingData->rowBlockSize);
+    RargMagicSafe(magicPw, shiftPw, (uint64_t)tilingData->pooledWidth);
+
+    // 8. 阶段 3：输出归属散布（没有任何 roi 命中输出单位时工作项总数为 0，VF 直接返回，输出保持全零）
+    asc_vf_call<RargGatherVf<T>>(
+        dim3(THREAD_NUM), (int32_t)tilingData->roiNum, (int32_t)tilingData->height, (int32_t)tilingData->width,
+        (int32_t)tilingData->channelNum, (int32_t)tilingData->segsPerRow, (int32_t)tilingData->pooledHeight,
+        (int32_t)tilingData->pooledWidth, tilingData->numRowBlocks, tilingData->rowBlockSize, tilingData->useBuckets,
+        magicSeg, shiftSeg, magicHw, shiftHw, magicW, shiftW, magicRb, shiftRb, magicPw, shiftPw, planGm, activeGm,
+        xGradGm, roiTabI, roiTabF, roiPre, bucketCount, bucketList, yGradGm, partialGm, validGm);
+
+    // 9. 阶段 4：分片归约（槽位按单位表下标编号，与散布 VF 一致；直写模式下省略 SyncAll 与归约 VF）
+    if (directMode) {
+        return;
+    }
+    SyncAll();
+    asc_vf_call<RargReduceVf<T>>(dim3(THREAD_NUM), planGm, (int32_t)tilingData->channelNum,
+                                 (int32_t)tilingData->segsPerRow, magicSeg, shiftSeg, activeGm, partialGm, validGm,
+                                 yGradGm);
 }
 } // namespace NsRoiAlignRotatedGrad
 #endif // ROI_ALIGN_ROTATED_GRAD_SIMT_H_

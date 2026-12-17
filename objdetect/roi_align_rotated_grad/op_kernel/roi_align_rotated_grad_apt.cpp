@@ -30,6 +30,7 @@ __global__ __aicore__ void roi_align_rotated_grad(GM_ADDR x_grad, GM_ADDR rois, 
 
     if constexpr (schMode == ROI_ALIGN_ROTATED_GRAD_TPL_SCATTER) {
         // DTYPE_X_GRAD 宏自动按 dtype 实例化（float32 唯一组合），TilingKey 不枚举 dtype
-        NsRoiAlignRotatedGrad::Process<DTYPE_X_GRAD>(x_grad, rois, y_grad, &tilingData);
+        // workspace：用户段（roi 预处理表 / 行块桶表 / 分片部分和）由 Process 经 GetUserWorkspace 取址
+        NsRoiAlignRotatedGrad::Process<DTYPE_X_GRAD>(x_grad, rois, y_grad, workspace, &tilingData);
     }
 }

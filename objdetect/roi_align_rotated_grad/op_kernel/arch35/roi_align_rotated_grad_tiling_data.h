@@ -17,10 +17,11 @@
 #ifndef ROI_ALIGN_ROTATED_GRAD_TILING_DATA_H_
 #define ROI_ALIGN_ROTATED_GRAD_TILING_DATA_H_
 
-// MDE §3.1 TilingData 定义（字段名、类型、顺序与 MDE 逐字段一致）：
+// TilingData 定义（字段名、类型、顺序与 host / kernel 两侧逐字段一致）：
 // 1. 不含 threadNum/blockDimX 等线程数参数（VF 线程数是 kernel 侧编译期常量）
-// 2. 不含 UintDiv magic/shift 字段（快除参数禁止入 TilingData，由 kernel Process 预计算经 UB 传递）
-// 3. 字段按声明序自然对齐（int64/float/int32 组合），与 GET_TILING_DATA_WITH_STRUCT 的 POD 映射一致
+// 2. 字段按声明序自然对齐（int64/float/int32 组合），与 GET_TILING_DATA_WITH_STRUCT 的 POD 映射一致
+// 3. 前 13 个 int64 段（needCoreNum..clockwise）保持原有布局；其后为分片并行、行块桶索引与
+//    workspace 分段字段（host 侧 ComputeScheduleAndWorkspace 与 kernel 侧 Process 逐字段一致）
 struct RoiAlignRotatedGradTilingData {
     int64_t needCoreNum;   // 实际启动核数
     int64_t batchSize;     // B（y_grad_shape[0]）
@@ -36,6 +37,24 @@ struct RoiAlignRotatedGradTilingData {
     float spatialScale;    // spatial_scale 属性
     int32_t aligned;       // aligned 属性（0/1；bool 序列化用 int32 承载）
     int32_t clockwise;     // clockwise 属性（0/1）
+    int64_t totalWork;     // totalUnits * chunks * phChunks（工作项总数 = 分片部分和槽位数）
+    int32_t chunks;        // roi 表分片数 R_roi（每个输出单位把其 roi 表切成的片数）
+    int32_t phChunks;      // ph 行分片数 R_ph（每个 roi 分片内按 ph 行再切成的片数）
+    int32_t useBuckets;    // 1 = 启用 (batch, 行块) 桶索引；0 = 直接扫描全部 roi
+    int32_t numRowBlocks;  // 每个 batch 的行块数 ceil(H / rowBlockSize)
+    int32_t rowBlockSize;  // 行块包含的输出行数
+    int32_t numBuckets;    // 桶数 B * numRowBlocks（不启用桶索引时为 0）
+    int32_t useActive;     // 是否建立活跃单位表（输出单位数不少于 VF 线程数时为 1）
+    int64_t dstElems;      // B*H*W*C（输出元素数，预处理阶段整体清零的长度）
+    int64_t wsTabI;        // workspace 偏移：roi 整数表 [N][8]（int32）
+    int64_t wsTabF;        // workspace 偏移：roi 浮点表 [N][32]（float，Df 标量 hi/lo）
+    int64_t wsPre;         // workspace 偏移：roi 预筛表 [N][8]（batch/有效位 + 包围盒，4 字节混排）
+    int64_t wsCount;       // workspace 偏移：桶内 roi 数 [numBuckets]（int32）
+    int64_t wsList;        // workspace 偏移：桶内 roi 索引表 [numBuckets][N]（int32，升序）
+    int64_t wsPartial;     // workspace 偏移：分片部分和 [totalWork][32]（float）
+    int64_t wsValid;       // workspace 偏移：分片有效位 [totalWork]（int32）
+    int64_t wsSched;       // workspace 偏移：分片方案 [9]（int32，各核 thread 0 写入、VF 读取）
+    int64_t wsActive;      // workspace 偏移：活跃输出单位表 [min(totalUnits, 2^21)] + 计数（int32）
 };
 
 #endif // ROI_ALIGN_ROTATED_GRAD_TILING_DATA_H_

@@ -20,6 +20,7 @@
 #if !defined(__NPU_ARCH__) || __NPU_ARCH__ == 3510
 
 #include "../../../op_kernel/arch35/roi_align_rotated_grad_simt.h"
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <iostream>
@@ -46,7 +47,7 @@ extern "C" __global__ __aicore__ void roi_align_rotated_grad_950(GM_ADDR x_grad,
 {
     REGISTER_TILING_DEFAULT(RoiAlignRotatedGradTilingData);
     GET_TILING_DATA_WITH_STRUCT(RoiAlignRotatedGradTilingData, tilingData, tiling);
-    NsRoiAlignRotatedGrad::Process<DTYPE_X_GRAD>(x_grad, rois, y_grad, &tilingData);
+    NsRoiAlignRotatedGrad::Process<DTYPE_X_GRAD>(x_grad, rois, y_grad, workspace, &tilingData);
 }
 
 class RoiAlignRotatedGrad950Test : public testing::Test {
@@ -69,52 +70,150 @@ const std::string RoiAlignRotatedGrad950Test::rootPath = "../../../../";
 const std::string RoiAlignRotatedGrad950Test::
     dataPath = rootPath + "objdetect/roi_align_rotated_grad/tests/ut/op_kernel/roi_align_rotated_grad_950_data";
 
-// 用例1：aligned=true + sampling_ratio=1（固定采样网格）+ clockwise=false 主路径
-// x_grad (N=4, PH=2, PW=2, C=8)、rois (6,4)、y_grad_shape [2,4,4,8]
-// segsPerRow = ceil(8/32) = 1，totalUnits = B*H*W*segsPerRow = 2*4*4*1 = 32
-TEST_F(RoiAlignRotatedGrad950Test, test_case_0)
-{
-    size_t xGradByteSize = 4 * 2 * 2 * 8 * sizeof(float);
-    size_t roisByteSize = 6 * 4 * sizeof(float);
-    size_t yGradByteSize = 2 * 4 * 4 * 8 * sizeof(float);
-    size_t tiling_data_size = sizeof(RoiAlignRotatedGradTilingData);
-    uint32_t numBlocks = 8;
+namespace {
+constexpr int64_t kUtCoreNum = 8;                   // 仿真启动的 block 数（= kernel 可见核数）
+constexpr int64_t kVfThreadNum = 128;               // 与 kernel 侧 THREAD_NUM 一致
+constexpr int64_t kSegSize = 32;                    // 与 kernel 侧 C_SEG_SIZE 一致
+constexpr int64_t kSysWorkspace = 16 * 1024 * 1024; // 系统 workspace（GetUserWorkspace 的偏移基准）
+constexpr int64_t kWsAlign = 512;
 
-    system("cd ./roi_align_rotated_grad_950_data/ && python3 gen_data.py '(4, 2, 2, 8)' '(6, 4)' '[2, 4, 4, 8]' "
-           "'2' '2' '0.5' '1' 'true' 'false' 'float32'");
-    std::string fileName = "./roi_align_rotated_grad_950_data/float32_input_roi_align_rotated_grad_x_grad.bin";
+int64_t AlignUpUt(int64_t v, int64_t a) { return (v + a - 1) / a * a; }
+
+// 按 host 侧 ComputeScheduleAndWorkspace 的同一规则填充调度 / workspace 分段字段，返回用户 workspace 字节数
+int64_t FillScheduleFields(RoiAlignRotatedGradTilingData* t)
+{
+    const int64_t units = t->totalUnits;
+    const int64_t roiNum = t->roiNum;
+    const int64_t threads = kUtCoreNum * kVfThreadNum;
+    // 与 host 一致：roi 数超过 64 且行块数、每桶 roi 数均在上限内时建桶（UT 用例规模小，行块大小恒为 16）
+    const int64_t numRowBlocks = (t->height + 15) / 16;
+    const int64_t useBuckets = (roiNum > 64 && t->height > 0 && t->batchSize > 0) ? 1 : 0;
+    const int64_t numBuckets = useBuckets != 0 ? t->batchSize * numRowBlocks : 0;
+    // roi 表分片：单位数不足以填满全部线程时放大，封顶于 roi 数
+    int64_t chunks = 1;
+    if (units > 0 && units < 2 * threads) {
+        chunks = std::min((2 * threads + units - 1) / units, std::max<int64_t>(roiNum, 1));
+        chunks = std::min<int64_t>(chunks, 1024); // kChunkCap
+        int64_t p2 = 1;
+        while ((p2 << 1) <= chunks) {
+            p2 <<= 1;
+        }
+        chunks = p2; // 与 host 一致：分片数取 2 的幂
+    }
+    // ph 行分片上限：分片槽位总数不超过 kPartialSlotCap，且不超过 2 倍线程数与 kChunkCap
+    int64_t phChunks = 1;
+    if (units > 0) {
+        const int64_t cap = (1LL << 18) / std::max<int64_t>(units * chunks, 1);
+        phChunks = std::max<int64_t>(std::min(cap, std::min<int64_t>(2 * threads, 1024)), 1);
+        phChunks = std::min(phChunks, t->pooledHeight);
+        int64_t p2 = 1;
+        while ((p2 << 1) <= phChunks) {
+            p2 <<= 1;
+        }
+        phChunks = p2;
+    }
+    t->totalWork = units * chunks * phChunks;
+    t->chunks = static_cast<int32_t>(chunks);
+    t->phChunks = static_cast<int32_t>(phChunks);
+    t->useBuckets = static_cast<int32_t>(useBuckets);
+    t->numRowBlocks = static_cast<int32_t>(numRowBlocks);
+    t->rowBlockSize = 16;
+    t->numBuckets = static_cast<int32_t>(numBuckets);
+    t->useActive = (units >= threads) ? 1 : 0;
+    t->dstElems = t->batchSize * t->height * t->width * t->channelNum;
+    int64_t offset = 0;
+    const auto take = [&offset](int64_t bytes) {
+        const int64_t cur = offset;
+        offset += AlignUpUt(bytes, kWsAlign);
+        return cur;
+    };
+    t->wsTabI = take(roiNum * 4 * 8);
+    t->wsTabF = take(roiNum * 4 * 32);
+    t->wsPre = take(roiNum * 4 * 8);
+    t->wsCount = take(numBuckets * 4);
+    t->wsList = take(numBuckets * roiNum * 4);
+    const int64_t slots = std::min<int64_t>(t->totalWork, 1LL << 18); // kPartialSlotCap
+    t->wsPartial = take(slots * kSegSize * 4);
+    t->wsValid = take(slots * 4);
+    t->wsSched = take(64 * 4);
+    t->wsActive = take((std::min<int64_t>(units, 1 << 21) + 1) * 4);
+    t->needCoreNum = std::min(kUtCoreNum, std::max<int64_t>(t->totalWork, 1));
+    return std::max<int64_t>(offset, kWsAlign);
+}
+
+struct UtShape {
+    int32_t n;  // roi 数
+    int32_t ph; // pooled_h
+    int32_t pw; // pooled_w
+    int32_t c;  // 通道数
+    int32_t b;  // batch
+    int32_t h;  // 输出高
+    int32_t w;  // 输出宽
+    int32_t sr; // sampling_ratio
+    float ss;   // spatial_scale
+    bool aligned;
+    bool clockwise;
+};
+
+// gen_data.py 的 positional 参数串
+string ShapeArgs(const UtShape& s)
+{
+    const string dims = "'(" + to_string(s.n) + ", " + to_string(s.ph) + ", " + to_string(s.pw) + ", " +
+                        to_string(s.c) + ")' ";
+    return dims + "'(6, " + to_string(s.n) + ")' '[" + to_string(s.b) + ", " + to_string(s.h) + ", " + to_string(s.w) +
+           ", " + to_string(s.c) + "]' '" + to_string(s.ph) + "' '" + to_string(s.pw) + "' '" + to_string(s.ss) +
+           "' '" + to_string(s.sr) + "' '" + (s.aligned ? "true" : "false") + "' '" + (s.clockwise ? "true" : "false") +
+           "' 'float32'";
+}
+
+void RunUtCase(const UtShape& s)
+{
+    size_t xGradByteSize = static_cast<size_t>(s.n) * s.ph * s.pw * s.c * sizeof(float);
+    size_t roisByteSize = 6 * static_cast<size_t>(s.n) * sizeof(float);
+    size_t yGradByteSize = static_cast<size_t>(s.b) * s.h * s.w * s.c * sizeof(float);
+    size_t tilingDataSize = sizeof(RoiAlignRotatedGradTilingData);
+
+    const string gen = "cd ./roi_align_rotated_grad_950_data/ && python3 gen_data.py " + ShapeArgs(s);
+    ASSERT_EQ(system(gen.c_str()), 0) << "gen_data.py failed: " << gen;
+
+    string fileName = "./roi_align_rotated_grad_950_data/float32_input_roi_align_rotated_grad_x_grad.bin";
     uint8_t* x_grad = (uint8_t*)AscendC::GmAlloc(xGradByteSize);
     ReadFile(fileName, xGradByteSize, x_grad, xGradByteSize);
     fileName = "./roi_align_rotated_grad_950_data/float32_input_roi_align_rotated_grad_rois.bin";
     uint8_t* rois = (uint8_t*)AscendC::GmAlloc(roisByteSize);
     ReadFile(fileName, roisByteSize, rois, roisByteSize);
+    // 输出预置哨兵：验证未覆盖位置被清零
     uint8_t* y_grad = (uint8_t*)AscendC::GmAlloc(yGradByteSize);
-    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(32);
-    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
+    for (size_t i = 0; i < yGradByteSize / sizeof(float); ++i) {
+        reinterpret_cast<float*>(y_grad)[i] = 7.0f;
+    }
 
-    char* path_ = get_current_dir_name();
-    string path(path_);
+    RoiAlignRotatedGradTilingData td = {};
+    td.batchSize = s.b;
+    td.height = s.h;
+    td.width = s.w;
+    td.channelNum = s.c;
+    td.roiNum = s.n;
+    td.pooledHeight = s.ph;
+    td.pooledWidth = s.pw;
+    td.samplingRatio = s.sr;
+    td.segsPerRow = (s.c + kSegSize - 1) / kSegSize;
+    td.totalUnits = static_cast<int64_t>(s.b) * s.h * s.w * td.segsPerRow;
+    td.spatialScale = s.ss;
+    td.aligned = s.aligned ? 1 : 0;
+    td.clockwise = s.clockwise ? 1 : 0;
+    const int64_t userWs = FillScheduleFields(&td);
 
-    RoiAlignRotatedGradTilingData* t = reinterpret_cast<RoiAlignRotatedGradTilingData*>(tiling);
-    t->needCoreNum = 8;
-    t->batchSize = 2;
-    t->height = 4;
-    t->width = 4;
-    t->channelNum = 8;
-    t->roiNum = 4;
-    t->pooledHeight = 2;
-    t->pooledWidth = 2;
-    t->samplingRatio = 1;
-    t->segsPerRow = 1;
-    t->totalUnits = 32;
-    t->spatialScale = 0.5f;
-    t->aligned = 1;
-    t->clockwise = 0;
+    // 系统workspace（16MB）+ 用户 workspace；GetUserWorkspace 在仿真中按同一基准取用户段
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(kSysWorkspace + userWs);
+    memset(workspace, 0, kSysWorkspace + userWs);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingDataSize);
+    memcpy_s(tiling, tilingDataSize, &td, tilingDataSize);
 
     ICPU_SET_TILING_KEY(ROI_ALIGN_ROTATED_GRAD_UT_TILING_KEY);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
 
-    ICPU_RUN_KF(roi_align_rotated_grad_950, numBlocks, x_grad, rois, y_grad, workspace, (uint8_t*)(t));
+    ICPU_RUN_KF(roi_align_rotated_grad_950, td.needCoreNum, x_grad, rois, y_grad, workspace, tiling);
 
     fileName = "./roi_align_rotated_grad_950_data/float32_output_roi_align_rotated_grad.bin";
     WriteFile(fileName, y_grad, yGradByteSize);
@@ -125,68 +224,47 @@ TEST_F(RoiAlignRotatedGrad950Test, test_case_0)
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
 
-    system("cd ./roi_align_rotated_grad_950_data/ && python3 compare_data.py 'float32'");
-    free(path_);
+    const string cmp = "cd ./roi_align_rotated_grad_950_data/ && python3 compare_data.py 'float32'";
+    ASSERT_EQ(system(cmp.c_str()), 0) << "compare_data.py reported mismatch";
 }
+} // namespace
+
+// 用例1：aligned=true + sampling_ratio=1（固定采样网格）+ clockwise=false 主路径
+// x_grad (N=4, PH=2, PW=2, C=8)、rois (6,4)、y_grad_shape [2,4,4,8]
+// segsPerRow = ceil(8/32) = 1，totalUnits = B*H*W*segsPerRow = 2*4*4*1 = 32
+TEST_F(RoiAlignRotatedGrad950Test, test_case_0) { RunUtCase({4, 2, 2, 8, 2, 4, 4, 1, 0.5f, true, false}); }
 
 // 用例2：aligned=false + sampling_ratio=0（密集采样 ceil）+ clockwise=true 路径
 // x_grad (N=3, PH=2, PW=2, C=4)、rois (6,3)、y_grad_shape [2,4,4,4]
 // segsPerRow = ceil(4/32) = 1，totalUnits = 2*4*4*1 = 32
-TEST_F(RoiAlignRotatedGrad950Test, test_case_1)
+TEST_F(RoiAlignRotatedGrad950Test, test_case_1) { RunUtCase({3, 2, 2, 4, 2, 4, 4, 0, 1.0f, false, true}); }
+
+// 用例3：尾段通道（C=40 > 32，segsPerRow=2，第二段 cLen=8）+ sampling_ratio=3 + 2x2 像素输出
+TEST_F(RoiAlignRotatedGrad950Test, test_case_2_tail_seg) { RunUtCase({5, 3, 3, 40, 1, 2, 2, 3, 0.5f, true, true}); }
+
+// 用例4：退化 ROI（aligned=true、spatial_scale=0.001：ROI 宽高不足 1 像素，全部采样点落在同一像素格
+//        → bin 级权重闭式路径）+ 1x1 输出（末行/末列收拢）+ 大 sampling_ratio
+TEST_F(RoiAlignRotatedGrad950Test, test_case_3_degenerate_roi)
 {
-    size_t xGradByteSize = 3 * 2 * 2 * 4 * sizeof(float);
-    size_t roisByteSize = 6 * 3 * sizeof(float);
-    size_t yGradByteSize = 2 * 4 * 4 * 4 * sizeof(float);
-    size_t tiling_data_size = sizeof(RoiAlignRotatedGradTilingData);
-    uint32_t numBlocks = 8;
+    RunUtCase({6, 4, 5, 3, 1, 1, 1, 7, 0.001f, true, false});
+}
 
-    system("cd ./roi_align_rotated_grad_950_data/ && python3 gen_data.py '(3, 2, 2, 4)' '(6, 3)' '[2, 4, 4, 4]' "
-           "'2' '2' '1.0' '0' 'false' 'true' 'float32'");
-    std::string fileName = "./roi_align_rotated_grad_950_data/float32_input_roi_align_rotated_grad_x_grad.bin";
-    uint8_t* x_grad = (uint8_t*)AscendC::GmAlloc(xGradByteSize);
-    ReadFile(fileName, xGradByteSize, x_grad, xGradByteSize);
-    fileName = "./roi_align_rotated_grad_950_data/float32_input_roi_align_rotated_grad_rois.bin";
-    uint8_t* rois = (uint8_t*)AscendC::GmAlloc(roisByteSize);
-    ReadFile(fileName, roisByteSize, rois, roisByteSize);
-    uint8_t* y_grad = (uint8_t*)AscendC::GmAlloc(yGradByteSize);
-    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(32);
-    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
+// 用例5：多通道（C=96，3 个 C 段）+ 1xN 输出（H=1）+ aligned=false + clockwise=false
+TEST_F(RoiAlignRotatedGrad950Test, test_case_4_multi_seg) { RunUtCase({4, 2, 3, 96, 2, 1, 6, 2, 1.0f, false, false}); }
 
-    char* path_ = get_current_dir_name();
-    string path(path_);
+// 用例6：N=0（空 ROI）：输出必须整体清零（哨兵被覆盖）
+TEST_F(RoiAlignRotatedGrad950Test, test_case_5_empty_rois) { RunUtCase({0, 2, 2, 4, 2, 3, 3, 1, 0.5f, true, false}); }
 
-    RoiAlignRotatedGradTilingData* t = reinterpret_cast<RoiAlignRotatedGradTilingData*>(tiling);
-    t->needCoreNum = 8;
-    t->batchSize = 2;
-    t->height = 4;
-    t->width = 4;
-    t->channelNum = 4;
-    t->roiNum = 3;
-    t->pooledHeight = 2;
-    t->pooledWidth = 2;
-    t->samplingRatio = 0;
-    t->segsPerRow = 1;
-    t->totalUnits = 32;
-    t->spatialScale = 1.0f;
-    t->aligned = 0;
-    t->clockwise = 1;
+// 用例7：roi 数 > 64（N=100）→ 建行块桶：覆盖桶填充 VF 与散布阶段的桶内切片路径
+// x_grad (N=100, PH=2, PW=2, C=4)、rois (6,100)、y_grad_shape [2,8,8,4]，segsPerRow=1，totalUnits=128
+TEST_F(RoiAlignRotatedGrad950Test, test_case_6_buckets) { RunUtCase({100, 2, 2, 4, 2, 8, 8, 1, 0.5f, true, false}); }
 
-    ICPU_SET_TILING_KEY(ROI_ALIGN_ROTATED_GRAD_UT_TILING_KEY);
-    AscendC::SetKernelMode(KernelMode::AIV_MODE);
-
-    ICPU_RUN_KF(roi_align_rotated_grad_950, numBlocks, x_grad, rois, y_grad, workspace, (uint8_t*)(t));
-
-    fileName = "./roi_align_rotated_grad_950_data/float32_output_roi_align_rotated_grad.bin";
-    WriteFile(fileName, y_grad, yGradByteSize);
-
-    AscendC::GmFree(x_grad);
-    AscendC::GmFree(rois);
-    AscendC::GmFree(y_grad);
-    AscendC::GmFree(workspace);
-    AscendC::GmFree(tiling);
-
-    system("cd ./roi_align_rotated_grad_950_data/ && python3 compare_data.py 'float32'");
-    free(path_);
+// 用例8：输出单位数不少于 VF 线程数（8 核 × 128 线程 = 1024）→ 建活跃单位表：
+//        覆盖活跃单位表 VF、分片方案 VF 与归约 VF 的活跃表分支
+// x_grad (N=3, PH=2, PW=2, C=8)、rois (6,3)、y_grad_shape [2,32,32,8]，segsPerRow=1，totalUnits=2048
+TEST_F(RoiAlignRotatedGrad950Test, test_case_7_active_units)
+{
+    RunUtCase({3, 2, 2, 8, 2, 32, 32, 1, 0.5f, true, false});
 }
 
 #endif // !defined(__NPU_ARCH__) || __NPU_ARCH__ == 3510

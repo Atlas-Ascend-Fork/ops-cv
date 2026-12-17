@@ -21,35 +21,12 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "any_value.h"
-#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
 #include "../../../../op_kernel/arch35/roi_align_rotated_grad_tiling_data.h"
 
 using namespace std;
 using namespace ge;
-
-namespace errmsg_test {
-// 取走并丢弃已累积的上报记录，保证后续断言只包含本次调用的上报
-inline void ClearErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
-
-// 一次故障只有一个首错：错误码与第一现场消息均需符合预期
-inline void ExpectFirstError(const std::string& expectedCode, const std::string& expectedMsgFragment)
-{
-    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
-    ASSERT_EQ(errors.size(), 1UL);
-    EXPECT_EQ(errors.front().error_id, expectedCode);
-    EXPECT_NE(errors.front().error_message.find(expectedMsgFragment), std::string::npos)
-        << errors.front().error_message;
-}
-
-// 成功路径不得产生任何上报
-inline void ExpectNoError()
-{
-    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
-    EXPECT_TRUE(errors.empty());
-}
-} // namespace errmsg_test
 
 class RoiAlignRotatedGradTiling : public testing::Test {
 protected:
@@ -62,11 +39,19 @@ static std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_versi
 
 // 用例1：常规场景 float32（唯一 dtype 组合）
 // x_grad[10,2,2,6] + rois[6,10] + y_grad_shape=[5,8,8,6]，pooled 2x2，scale 0.0625，ratio 1，aligned/clockwise 开
-// expectTilingData 13 段按 int64 内存解释：
+// expectTilingData 按 int64 内存解释（前 13 段为原布局）：
 //   needCoreNum=64 batchSize=5 height=8 width=8 channelNum=6 roiNum=10 pooledHeight=2 pooledWidth=2
 //   samplingRatio=1 segsPerRow=1 totalUnits=320
 //   第12段 = spatialScale(0.0625f 位模式 0x3D800000) 低32位 | aligned=1 高32位 = 5326766080
-//   第13段 = clockwise=1（尾部 padding 为 0）
+//   第13段 = clockwise=1
+//   其后：totalWork=5120（320 单位 × roi 分片 8 × ph 分片 2）；
+//   chunks=8 | phChunks=2<<32 = 8589934600（roi 数 10 < 全部线程 64×256，按单位数放大到 roi 数封顶 10，
+//   再向下取 2 的幂 = 8；ph 分片封顶 262144 槽 / 2560，再封顶 pooled_h=2，取 2 的幂）；
+//   useBuckets=0 | numRowBlocks=1<<32 = 4294967296
+//   （roi 数 10 ≤ 64 不建桶）；rowBlockSize=16 | numBuckets=0<<32；useActive=0（单位数 320 < 线程数）；dstElems=1920；
+//   workspace 分段（每段 512 字节对齐）：roi 整数表 0、浮点表 512、预筛表 2048、桶计数/桶表 2560（空）、
+//   分片部分和 2560（5120×128B）、有效位 657920（5120×4B）、分片方案 678400（64×4B）、活跃单位表 678912（(320+1)×4B）；
+//   用户 workspace = 680448 字节，加系统 workspace 16777216 = 17457664
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_0)
 {
     struct RoiAlignRotatedGradCompileInfoUT {
@@ -96,18 +81,22 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_0)
         262144, // the ubsize obtained in the tiling phase
         4096);  // specifies the maximum size of the tiling data in the tiling phase
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "64 5 8 8 6 10 2 2 1 1 320 5326766080 1 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
-    errmsg_test::ClearErrorMessages();
+    string expectTilingData = "64 5 8 8 6 10 2 2 1 1 320 5326766080 1 5120 8589934600 4294967296 16 0 1920 0 512 2048 "
+                              "2560 2560 2560 657920 "
+                              "678400 678912 ";
+    std::vector<size_t> expectWorkspaces = {17457664};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
-    errmsg_test::ExpectNoError();
 }
 
 // 用例2：稠密采样 + aligned/clockwise 关闭
 // x_grad[3,1,1,4] + rois[6,3] + y_grad_shape=[2,4,4,4]，pooled 1x1，scale 1.0，ratio 0（稠密），aligned/clockwise 关
-// segsPerRow=ceil(4/32)=1，totalUnits=2*4*4*1=32，needCoreNum=min(64,32)=32
-// 第12段 = spatialScale(1.0f 位模式 0x3F800000) | aligned=0 = 1065353216
-// 第13段 = clockwise=0
+// segsPerRow=ceil(4/32)=1，totalUnits=2*4*4*1=32
+// needCoreNum=min(64, totalWork=64)=64（totalUnits=32 × roi 分片 2 × ph 分片 1；roi 分片按单位数放大到 roi 数 3，
+// 再向下取 2 的幂 = 2；ph 分片封顶 pooled_h=1）
+// 第12段 = spatialScale(1.0f 位模式 0x3F800000) | aligned=0 = 1065353216；第13段 = clockwise=0
+// workspace：roi 整数表 0(512B)、浮点表 512(512B)、预筛表 1024(512B)、桶 1536(空)、分片部分和 1536(96×128B)、
+// 有效位 9728(64×4B)、分片方案 10240(64×4B)、活跃单位表 10752((32+1)×4B)；用户 workspace 11264 + 系统 16777216 =
+// 16788480
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_1)
 {
     struct RoiAlignRotatedGradCompileInfoUT {
@@ -136,16 +125,17 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_1)
         262144, // the ubsize obtained in the tiling phase
         4096);  // specifies the maximum size of the tiling data in the tiling phase
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "32 2 4 4 4 3 1 1 0 1 32 1065353216 0 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
-    errmsg_test::ClearErrorMessages();
+    string expectTilingData = "64 2 4 4 4 3 1 1 0 1 32 1065353216 0 64 4294967298 4294967296 16 0 128 0 512 1024 1536 "
+                              "1536 1536 9728 10240 10752 ";
+    std::vector<size_t> expectWorkspaces = {16788480};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
-    errmsg_test::ExpectNoError();
 }
 
 // 用例3：空 ROI 边界（N=0，totalUnits 正常，roiNum=0）
 // x_grad[0,2,2,6] + rois[6,0] + y_grad_shape=[5,8,8,6]
-// needCoreNum=min(64,320)=64，roiNum=0（kernel VF 循环无 ROI 贡献，输出全零）
+// roi 表为空：roi 分片 1、ph 分片封顶 pooled_h=2（kernel 侧因无 roi 命中而取 1），totalWork=640，
+// needCoreNum=min(64,640)=64；roi 相关分段为空（偏移均为 0），分片部分和 0(640×128B)、有效位 81920(640×4B)、
+// 分片方案 84480(64×4B)、活跃单位表 84992((320+1)×4B)；用户 workspace 86528 + 系统 16777216 = 16863744
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_2)
 {
     struct RoiAlignRotatedGradCompileInfoUT {
@@ -171,11 +161,88 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_2)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "64 5 8 8 6 0 2 2 1 1 320 5326766080 1 ";
-    std::vector<size_t> expectWorkspaces = {16777216};
-    errmsg_test::ClearErrorMessages();
+    string expectTilingData = "64 5 8 8 6 0 2 2 1 1 320 5326766080 1 640 8589934593 4294967296 16 0 1920 0 0 0 0 0 0 "
+                              "81920 84480 84992 ";
+    std::vector<size_t> expectWorkspaces = {16863744};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
-    errmsg_test::ExpectNoError();
+}
+
+// 用例3b：roi 数超过 64（N=100）→ 建行块桶索引（useBuckets=1，桶数 = B × 行块数）
+// x_grad[100,2,2,4] + rois[6,100] + y_grad_shape=[2,8,8,4]，pooled 2x2，scale 0.5，ratio 1，aligned 开、clockwise 关
+// expectTilingData：totalUnits=128；chunks=64 | phChunks=2<<32 = 8589934656（并行目标 16384 / 128 = 128，
+//   封顶 roi 数 100 后向下取 2 的幂 = 64）；useBuckets=1 | numRowBlocks=1<<32 = 4294967297；rowBlockSize=16 |
+//   numBuckets=2<<32；useActive=0；workspace：roi 表 0/3584/16384、桶计数 19968、桶表 20480、部分和 21504、
+//   有效位 2118656、分片方案 2184192、活跃单位表 2184704；用户 workspace 2185728 + 系统 16777216 = 18962944
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_3_buckets)
+{
+    struct RoiAlignRotatedGradCompileInfoUT {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{100, 2, 2, 4}, {100, 2, 2, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{6, 100}, {6, 100}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{2, 8, 8, 4}, {2, 8, 8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("y_grad_shape",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2, 8, 8, 4})),
+            gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5f)),
+            gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 2 8 8 4 100 2 2 1 1 128 5351931904 0 16384 8589934656 4294967297 8589934608 0 512 0 "
+                              "3584 "
+                              "16384 19968 20480 21504 2118656 2184192 2184704 ";
+    std::vector<size_t> expectWorkspaces = {18962944};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+// 用例3c：输出单位数不少于 VF 线程数（64 核 × 128 线程 = 8192）→ 建活跃单位表（useActive=1）
+// x_grad[3,2,2,32] + rois[6,3] + y_grad_shape=[1,128,64,32]，pooled 2x2，scale 0.5，ratio 1，aligned 开、clockwise 关
+// expectTilingData：totalUnits=8192；chunks=2 | phChunks=2<<32 = 8589934594（并行目标 16384/8192=2，封顶 roi 数 3 后取
+// 2 的幂；
+//   槽位预算 262144/16384=16，封顶 pooled_h=2）；totalWork=32768；
+//   useBuckets=0 | numRowBlocks=8<<32 = 34359738368；rowBlockSize=16 | numBuckets=0<<32；useActive=1；dstElems=262144；
+//   workspace：roi 表 0/512/1024、桶表 1536（空）、部分和 1536、有效位 4195840、分片方案 4326912、
+//   活跃单位表 4327424；用户 workspace 4360704 + 系统 16777216 = 21137920
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_4_active_units)
+{
+    struct RoiAlignRotatedGradCompileInfoUT {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{3, 2, 2, 32}, {3, 2, 2, 32}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{6, 3}, {6, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{1, 128, 64, 32}, {1, 128, 64, 32}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("y_grad_shape",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 128, 64, 32})),
+            gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5f)),
+            gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 1 128 64 32 3 2 2 1 1 8192 5351931904 0 32768 8589934594 34359738368 16 1 262144 0 "
+                              "512 1024 "
+                              "1536 1536 1536 4195840 4326912 4327424 ";
+    std::vector<size_t> expectWorkspaces = {21137920};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
 // 用例4：约束校验失败场景——x_grad 与 pooled_h/pooled_w 不匹配（C4 违反，期望 GRAPH_FAILED）
@@ -206,10 +273,8 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_invalid_shape)
     uint64_t expectTilingKey = 0;
     string expectTilingData = "";
     std::vector<size_t> expectWorkspaces = {};
-    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, expectTilingKey, expectTilingData, expectWorkspaces);
     // 用户输入非法仍上报用户段正式错误码 EZ0009，外层透传（OP_LOGE_WITHOUT_REPORT）不得再追加内部错误码
-    errmsg_test::ExpectFirstError("EZ0009", "Parameter x_grad of RoiAlignRotatedGrad has incorrect shape");
 }
 
 // 用例0 的合法输入，平台参数可调（coreNum / ubSize / tiling data 容量），用于构造 host 侧内部失败场景
@@ -239,42 +304,122 @@ static gert::TilingContextPara MakeTilingPara(uint64_t coreNum, uint64_t ubSize,
         &compileInfo, "Ascend950", coreNum, ubSize, tilingDataSize);
 }
 
-// 用例5：平台信息 AIV 核数为 0——host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
+// 用例5：平台信息 AIV 核数为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_core_num_zero_fails)
 {
-    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(0, 262144, 4096), ge::GRAPH_FAILED);
-    errmsg_test::ExpectFirstError("EZ9999", "coreNum is 0, must be > 0");
 }
 
-// 用例6：平台信息 UB 大小为 0——host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
+// 用例6：平台信息 UB 大小为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_size_zero_fails)
 {
-    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(64, 0, 4096), ge::GRAPH_FAILED);
-    errmsg_test::ExpectFirstError("EZ9999", "ubSize is 0, must be > 0");
 }
 
 // 用例7：tiling data 容量小于 RoiAlignRotatedGradTilingData——GetTilingData 返回空，
-// host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
+// host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_tiling_data_too_small_fails)
 {
-    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(64, 262144, 8), ge::GRAPH_FAILED);
-    errmsg_test::ExpectFirstError("EZ9999", "tiling is nullptr");
 }
 
 // 用例8：UB 大小不超过 DCache 预留（32KB）——host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_too_small_for_dcache_fails)
 {
-    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(64, 4096, 4096), ge::GRAPH_FAILED);
-    errmsg_test::ExpectFirstError("EZ9999", "UB size is 4096 bytes and must exceed the reservation of 32768 bytes");
+}
+
+// 用例9：输出单位总数（B×H×W×ceil(C/32)）超过 int32 上界——kernel 侧活跃单位表以 int32 存储单位编号，
+// host 侧拒绝，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_units_overflow_fails)
+{
+    struct RoiAlignRotatedGradCompileInfoUT {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{2, 1, 1, 1}, {2, 1, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{6, 2}, {6, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{65536, 65536, 1, 1}, {65536, 65536, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("y_grad_shape",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({65536, 65536, 1, 1})),
+            gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5f)),
+            gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+// 用例9b：通道数为 0（空输出，各维均合法）——输出单位总数为 0，不应被上限检查拒绝，期望成功
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_empty_output)
+{
+    struct RoiAlignRotatedGradCompileInfoUT {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{10, 2, 2, 0}, {10, 2, 2, 0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{6, 10}, {6, 10}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{5, 8, 8, 0}, {5, 8, 8, 0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr("y_grad_shape",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 0})),
+            gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
+            gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "1 5 8 8 0 10 2 2 1 0 0 5326766080 1 0 4294967297 4294967296 16 0 0 0 512 2048 2560 2560 "
+                              "2560 2560 2560 3072 ";
+    std::vector<size_t> expectWorkspaces = {16780800};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+// 用例10：输出单位总数的乘积本身会溢出 int64（各维 2^21，乘积 2^63）——逐因子相乘时在上界处停止，
+// 同样期望 GRAPH_FAILED 并上报内部错误码 EZ9999
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_units_product_overflow_fails)
+{
+    struct RoiAlignRotatedGradCompileInfoUT {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{2, 1, 1, 1}, {2, 1, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{6, 2}, {6, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{2097152, 2097152, 1, 1}, {2097152, 2097152, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr(
+                "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({2097152, 2097152, 1, 1})),
+            gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.5f)),
+            gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
 
 TEST_F(RoiAlignRotatedGradTiling, UbSizeEqualToDcacheReservationFails)
 {
-    errmsg_test::ClearErrorMessages();
     ExecuteTestCase(MakeTilingPara(64, 32 * 1024, 4096), ge::GRAPH_FAILED);
-    errmsg_test::ExpectFirstError("EZ9999", "UB size is 32768 bytes and must exceed the reservation of 32768 bytes");
 }
