@@ -141,14 +141,17 @@ __simt_callee__ inline float RbdExpDDS(float x)
     float ss = r * r;
     r = fmaf(ss, t, r);
     r = r + 1.0f;
-    // 2^k via magic-add: bits(k + MAGIC) + IADJ, <<23, reinterpret as float
+    // 2^k via magic-add: bits(k + MAGIC) + IADJ, <<23, reinterpret as float.
+    // The add/shift run on uint32_t: for |x|>87 or NaN the bit pattern of k
+    // overflows (or turns negative under) int32 here, and a signed left shift
+    // would be UB before the tail guard below discards the value.
     union {
         float f;
-        int32_t i;
+        uint32_t u;
     } magic;
     magic.f = k + RBD_MAGIC;
-    magic.i = magic.i + RBD_IADJ;
-    magic.i = magic.i << 23;
+    magic.u = magic.u + static_cast<uint32_t>(RBD_IADJ);
+    magic.u = magic.u << 23;
     float result = r * magic.f;
     // |x| ≤ 87 → SLEEF replica; else hw tail
     if (x > RBD_SLEEF_BOUND || x < -RBD_SLEEF_BOUND) {

@@ -57,6 +57,9 @@ static std::string FormatAttrList(const int64_t* values)
            ", " + std::to_string(values[3]) + "]";
 }
 
+// 非负因子的乘法上界判断：任一因子为 0 时乘积为 0，不会溢出。
+static bool MulOverflows(int64_t a, int64_t b) { return a > 0 && b > 0 && a > INT64_MAX / b; }
+
 struct ExtractImagePatchesCompileInfo {};
 
 struct ParsedAttrs {
@@ -292,6 +295,12 @@ static ge::graphStatus ComputeOutputParams(gert::TilingContext* context, const P
                 return ge::GRAPH_FAILED);
     int64_t effFilterH = (pa.kH - 1) * pa.rateH + 1;
     int64_t effFilterW = (pa.kW - 1) * pa.rateW + 1;
+    // kH/kW 只有正数下界，inC==0 时下方 C*kH*kW 的检查恒假，khKw 需单独约束。
+    OP_CHECK_IF(MulOverflows(pa.kH, pa.kW),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "ksizes",
+                                                      (std::to_string(pa.kH) + " * " + std::to_string(pa.kW)).c_str(),
+                                                      "kH * kW must not overflow the 64-bit range"),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(pi.inC > INT64_MAX / pa.kH || pi.inC * pa.kH > INT64_MAX / pa.kW,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context->GetNodeName(), "x",
@@ -337,10 +346,10 @@ static ge::graphStatus ComputeOutputParams(gert::TilingContext* context, const P
         op.outW = 0;
     }
     op.outC = pi.inC * pa.kH * pa.kW;
+    // divWc/divNhc/divNcHw 无论 inN、outH 是否为 0 都会写入 tiling，其乘积上界不能以它们为前置条件。
     OP_CHECK_IF(
-        pi.inN > 0 && op.outH > 0 && op.outW > 0 && op.outC > 0 &&
-            (pi.inN > INT64_MAX / op.outH || pi.inN * op.outH > INT64_MAX / op.outW ||
-             pi.inN * op.outH * op.outW > INT64_MAX / op.outC),
+        MulOverflows(op.outW, op.outC) || MulOverflows(op.outH * op.outW, op.outC) ||
+            MulOverflows(pi.inN, op.outH * op.outW * op.outC),
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x",
                                                   (std::to_string(pi.inN) + " * " + std::to_string(op.outH) + " * " +
                                                    std::to_string(op.outW) + " * " + std::to_string(op.outC))

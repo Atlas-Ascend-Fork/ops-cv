@@ -225,3 +225,72 @@ TEST_F(ExtractImagePatchesTiling, extract_image_patches_nhwc_per_core_align_int6
                     "9223372036854775807 1 9223372036854775807 9223372036854775807 ",
                     {0});
 }
+
+TEST_F(ExtractImagePatchesTiling, extract_image_patches_nhwc_zero_batch_output_int64_overflow)
+{
+    // inN==0 时输入为空张量，但 divNhc=outH*outW*outC=2^84 仍会写入 tiling；
+    // 输出元素数的上界校验不能以 inN>0 为前置条件，须显式报错。
+    gert::StorageShape xShape = {{0, 2097152, 2097152, 1}, {0, 2097152, 2097152, 1}};
+    gert::StorageShape yShape = {{}, {}};
+    ExtractImagePatchesCompileInfo compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "ExtractImagePatches", {{xShape, ge::DT_FLOAT, ge::FORMAT_NHWC}}, {{yShape, ge::DT_FLOAT, ge::FORMAT_NHWC}},
+        {gert::TilingContextPara::OpAttr("ksizes",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2097152, 2097152, 1})),
+         gert::TilingContextPara::OpAttr("strides", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("rates", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::string>("SAME"))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(ExtractImagePatchesTiling, extract_image_patches_nhwc_zero_batch_out_hwc_int64_overflow)
+{
+    // inN==0 且 outW*outC=2^42 未溢出，但 divNhc/divNcHw=outH*outW*outC=2^63 溢出，须显式报错。
+    gert::StorageShape xShape = {{0, 2097152, 1, 2097152}, {0, 2097152, 1, 2097152}};
+    gert::StorageShape yShape = {{}, {}};
+    ExtractImagePatchesCompileInfo compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "ExtractImagePatches", {{xShape, ge::DT_FLOAT, ge::FORMAT_NHWC}}, {{yShape, ge::DT_FLOAT, ge::FORMAT_NHWC}},
+        {gert::TilingContextPara::OpAttr("ksizes",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 2097152, 1})),
+         gert::TilingContextPara::OpAttr("strides", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("rates", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::string>("SAME"))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(ExtractImagePatchesTiling, extract_image_patches_nhwc_zero_channel_kh_kw_int64_overflow)
+{
+    // inC==0 时 C*kH*kW 的上界检查恒假，kH=kW=2^32 使 khKw 回绕为 0；须显式报错。
+    gert::StorageShape xShape = {{1, 1, 1, 0}, {1, 1, 1, 0}};
+    gert::StorageShape yShape = {{}, {}};
+    ExtractImagePatchesCompileInfo compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "ExtractImagePatches", {{xShape, ge::DT_FLOAT, ge::FORMAT_NHWC}}, {{yShape, ge::DT_FLOAT, ge::FORMAT_NHWC}},
+        {gert::TilingContextPara::OpAttr(
+             "ksizes", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 4294967296, 4294967296, 1})),
+         gert::TilingContextPara::OpAttr("strides", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("rates", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::string>("SAME"))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(ExtractImagePatchesTiling, extract_image_patches_nhwc_batch_times_output_int64_overflow)
+{
+    // inN*outH*outW*outC=2^64 溢出（各子乘积均未溢出），inN>0 时同样须显式报错。
+    gert::StorageShape xShape = {{1024, 1024, 1024, 1}, {1024, 1024, 1024, 1}};
+    gert::StorageShape yShape = {{}, {}};
+    ExtractImagePatchesCompileInfo compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "ExtractImagePatches", {{xShape, ge::DT_FLOAT, ge::FORMAT_NHWC}}, {{yShape, ge::DT_FLOAT, ge::FORMAT_NHWC}},
+        {gert::TilingContextPara::OpAttr("ksizes",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 131072, 131072, 1})),
+         gert::TilingContextPara::OpAttr("strides", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("rates", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})),
+         gert::TilingContextPara::OpAttr("padding", Ops::Cv::AnyValue::CreateFrom<std::string>("SAME"))},
+        &compileInfo);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
