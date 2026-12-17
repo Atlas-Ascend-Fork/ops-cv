@@ -22,7 +22,7 @@ valid_dirs=()
 pr_file=$(realpath "${1:-pr_filelist.txt}")
 
 for category in "${op_categories[@]}"
-do  
+do
     first_level="$current_dir/$category"
     if [ -d "$first_level" ]; then
         for second_level in "$first_level"/*/
@@ -78,7 +78,7 @@ do
         image_ops_950=("resize_bilinear_v2" "resize_nearest_neighbor_v2" "resize_bicubic_v2" "resize_linear")
         objdetec_ops_950=("iou_v2")
         operator_list_950=("${image_ops_950[@]}" "${objdetec_ops_950[@]}")
-        
+
         for op in "${operator_list_910b[@]}"; do
             op_exists=0
             for existing_op in "${ops_name[@]}"; do
@@ -102,7 +102,11 @@ do
     #安装指定路径的自定义算子包
     echo "--------------------------------"
     echo "${name}"
-    ./single/cann-ops-cv-${name}-linux.*.run
+    ./single/cann-ops-cv-"${name}"-linux.*.run || {
+        install_status=$?
+        echo "${name} install failed (exit ${install_status})" >&2
+        exit "${install_status}"
+    }
     echo "[EXECUTE_COMMAND] bash build.sh --run_example $name eager cust --vendor_name=$name"
     bash build.sh --run_example $name eager cust --vendor_name=$name
     status=$?
