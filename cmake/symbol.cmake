@@ -368,13 +368,19 @@ function(gen_cust_proto_symbol)
   if(NEED_LINK_ES)
     add_dependencies(cust_proto build_es_math build_es_cv)
 
+    file(RELATIVE_PATH _es_lib_from_proto
+      "/${OPPROTO_LIB_INSTALL_DIR}" "/${ES_LIB_INSTALL_DIR}")
+
     target_link_directories(cust_proto
       PRIVATE
         ${CMAKE_BINARY_DIR}/es_packages/lib64
         ${ES_LIB_INSTALL_DIR}
     )
+    # 打包生成的共享目标继承 cust_proto 的链接库列表。
     target_link_libraries(cust_proto
       PRIVATE
+        -Wl,--disable-new-dtags
+        "-Wl,-rpath,$ORIGIN/${_es_lib_from_proto}"
         -Wl,--no-as-needed
         es_math
         es_cv
