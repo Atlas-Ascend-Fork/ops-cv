@@ -273,6 +273,10 @@ package_static() {
 
     # Rename directory
     local new_dir_path="$BUILD_PATH/$new_name"
+    if [[ -e "$new_dir_path" || -L "$new_dir_path" ]]; then
+        echo "Error: Static package destination already exists: $new_dir_path" >&2
+        return 1
+    fi
     if mv "$static_files_dir" "$new_dir_path"; then
         echo "Preparing for packaging: renamed $static_files_dir to $new_dir_path"
     else
