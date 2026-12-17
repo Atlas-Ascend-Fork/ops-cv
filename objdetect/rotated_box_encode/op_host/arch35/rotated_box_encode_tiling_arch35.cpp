@@ -285,11 +285,6 @@ ge::graphStatus TilingRotatedBoxEncode(gert::TilingContext* ctx)
         return ge::GRAPH_FAILED;
     }
 
-    ge::Format anchorFmt = anchorTensor->GetStorageFormat();
-    if (anchorFmt != ge::FORMAT_ND) {
-        return ge::GRAPH_FAILED;
-    }
-
     if (rank != MAX_RANK || originShape.GetDim(1) != BOX_CHANNELS) {
         return ge::GRAPH_FAILED;
     }
