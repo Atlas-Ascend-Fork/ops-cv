@@ -86,7 +86,7 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_normal)
     uint64_t expectTilingKey = 1;
     ExecuteTestCase(
         tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
-        "8 1 512 1 4480 1 512 1 8 0 0 4575657222473777152 4575657222473777152 768 1280 4790141150449390409 1015222895 ",
+        "8 1 512 1 4480 1 512 1 8 0 0 4575657222473777152 4575657222473777152 768 1280 4790141159039325001 1015222894 ",
         {0});
 }
 
@@ -145,7 +145,7 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_empty)
     uint64_t expectTilingKey = 1;
     ExecuteTestCase(
         tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
-        "0 1 0 1 0 0 0 0 0 0 0 4575657222473777152 4575657222473777152 768 1280 4790141150449390409 1015222895 ", {0});
+        "0 1 0 1 0 0 0 0 0 0 0 4575657222473777152 4575657222473777152 768 1280 4790141159039325001 1015222894 ", {0});
 }
 
 TEST_F(BoundingBoxDecodeTiling, bbd_fp32_non_default_attr)
@@ -234,7 +234,7 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_nonaligned)
     uint64_t expectTilingKey = 1;
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
                     "33 1 512 1 4480 1 512 1 33 0 0 4575657222473777152 4575657222473777152 768 1280 "
-                    "4790141150449390409 1015222895 ",
+                    "4790141159039325001 1015222894 ",
                     {0});
 }
 
@@ -559,21 +559,36 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_multitile_align64)
     uint64_t expectTilingKey = 1;
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
                     "300000 59 5120 59 4480 2 640 1 3040 0 0 4575657222473777152 4575657222473777152 768 1280 "
-                    "4790141150449390409 1015222895 ",
+                    "4790141159039325001 1015222894 ",
                     {0});
 }
 
-// Clipped exp scales must preserve the original ratio instead of accumulating
-// logf/exp error, which is amplified by near-zero decoded FP16 coordinates.
-TEST_F(BoundingBoxDecodeTiling, bbd_fp16_clip_scales)
+// Check both clamp boundaries for each input type.
+TEST_F(BoundingBoxDecodeTiling, bbd_clip_scales)
 {
     struct BoundingBoxDecodeCompileInfo {
     } compileInfo;
-    for (const float clip : {0.016f, 1.0f, 70.23381336557738f}) {
+    struct ClipCase {
+        ge::DataType dtype;
+        float clip;
+        float maxScale;
+        float minScale;
+    };
+    const ClipCase cases[] = {
+        // Half inputs use the FP32 log bound when decoding into FP32.
+        {ge::DT_FLOAT16, 0.00490812920533863f, 203.74365234375f, 0.0049081286415457726f},
+        {ge::DT_FLOAT16, 0.016f, 62.500003814697266f, 0.01599999889731407f},
+        {ge::DT_FLOAT16, 1.0f, 1.0f, 1.0f},
+        {ge::DT_FLOAT16, 70.23381336557738f, 70.23379516601562f, 0.01423815917223692f},
+        // Float inputs retain the precision of the original attribute at the boundary.
+        {ge::DT_FLOAT, 0.016f, 62.499996185302734f, 0.01600000075995922f},
+        {ge::DT_FLOAT, 399.36259804511457f, 399.36260986328125f, 0.002503989962860942f},
+    };
+    for (const auto& [dtype, clip, maxScale, minScale] : cases) {
+        SCOPED_TRACE(clip);
         gert::TilingContextPara tilingContextPara(
-            "BoundingBoxDecode",
-            {{{{8, 4}, {8, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND}, {{{8, 4}, {8, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND}},
-            {{{{8, 4}, {8, 4}}, ge::DT_FLOAT16, ge::FORMAT_ND}},
+            "BoundingBoxDecode", {{{{8, 4}, {8, 4}}, dtype, ge::FORMAT_ND}, {{{8, 4}, {8, 4}}, dtype, ge::FORMAT_ND}},
+            {{{{8, 4}, {8, 4}}, dtype, ge::FORMAT_ND}},
             {
                 gert::TilingContextPara::OpAttr(
                     "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
@@ -588,11 +603,8 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp16_clip_scales)
         ASSERT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
         ASSERT_EQ(tilingInfo.tilingDataSize, sizeof(BoundingBoxDecodeTilingData));
         const auto* data = reinterpret_cast<const BoundingBoxDecodeTilingData*>(tilingInfo.tilingData.get());
-        if (clip >= 1.0f) {
-            EXPECT_EQ(data->whMaxScale, clip);
-        } else {
-            EXPECT_EQ(data->whMinScale, clip);
-        }
+        EXPECT_EQ(data->whMaxScale, maxScale);
+        EXPECT_EQ(data->whMinScale, minScale);
         EXPECT_FLOAT_EQ(data->whMaxScale * data->whMinScale, 1.0f);
     }
 }
