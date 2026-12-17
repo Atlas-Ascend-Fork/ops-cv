@@ -773,7 +773,7 @@ checkopts() {
         exit 0
         ;;
       j) THREAD_NUM=$OPTARG ;;
-      v) VERBOSE="VERBOSE=1" ;;
+      v) VERBOSE="--verbose" ;;
       O) BUILD_MODE="-O$OPTARG" ;;
       u) ENABLE_TEST=TRUE ;;
       f)

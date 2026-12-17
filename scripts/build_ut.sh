@@ -24,7 +24,7 @@ build_ut() {
 
   for lib in "${UT_TARGETS[@]}"; do
     find . -name "${lib}*" -type f -delete
-    cmake --build . --target ${lib} -- ${VERBOSE} -j $THREAD_NUM
+    cmake --build . --target ${lib} ${VERBOSE} -- -j $THREAD_NUM
   done
 
   if [[ "$ENABLE_COVERAGE" == "TRUE" ]]; then

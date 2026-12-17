@@ -24,7 +24,7 @@ build_static_lib() {
   rm -fr "${BUILD_PATH}/bin_tmp"
   mkdir -p "${BUILD_PATH}/bin_tmp"
   if grep -wq "ophost_cv_static" <<< "${all_targets}"; then
-    cmake --build . --target ophost_cv_static -- ${VERBOSE} -j $THREAD_NUM
+    cmake --build . --target ophost_cv_static ${VERBOSE} -- -j $THREAD_NUM
   fi
 
   local UNITS=(${COMPUTE_UNIT_SHORT//;/ })
@@ -32,7 +32,7 @@ build_static_lib() {
     UNITS+=("ascend910b")
   fi
   if grep -wq "opapi_cv_static" <<< "${all_targets}"; then
-    cmake --build . --target opapi_cv_static -- ${VERBOSE} -j $THREAD_NUM
+    cmake --build . --target opapi_cv_static ${VERBOSE} -- -j $THREAD_NUM
   fi
   local jit_command=""
   if [[ "$ENABLE_JIT" == "TRUE" ]]; then
@@ -45,7 +45,7 @@ build_static_lib() {
   done
   cd "${BUILD_PATH}" && cmake ${CMAKE_ARGS} ..
   if grep -wq "cann_cv_static" <<< "${all_targets}"; then
-    cmake --build . --target cann_cv_static -- ${VERBOSE} -j $THREAD_NUM
+    cmake --build . --target cann_cv_static ${VERBOSE} -- -j $THREAD_NUM
   fi
   echo "Build static lib success!"
 }
@@ -63,7 +63,7 @@ build_lib() {
 
   for lib in "${BUILD_LIBS[@]}"; do
     echo "Building target ${lib}"
-    cmake --build . --target ${lib} -- ${VERBOSE} -j $THREAD_NUM
+    cmake --build . --target ${lib} ${VERBOSE} -- -j $THREAD_NUM
   done
 
   echo $dotted_line
@@ -92,7 +92,7 @@ build_binary() {
     exit 1
   fi
   if grep -wq "ascendc_impl_gen" <<< "${all_targets}"; then
-    cmake --build . --target ascendc_impl_gen -- ${VERBOSE} -j $THREAD_NUM || {
+    cmake --build . --target ascendc_impl_gen ${VERBOSE} -- -j $THREAD_NUM || {
       echo "[ERROR] Failed to execute ascendc_impl_gen."
       exit 1;
     }
@@ -101,7 +101,7 @@ build_binary() {
   fi
 
   if grep -wq "gen_bin_scripts" <<< "${all_targets}"; then
-    cmake --build . --target gen_bin_scripts -- ${VERBOSE} -j $THREAD_NUM || {
+    cmake --build . --target gen_bin_scripts ${VERBOSE} -- -j $THREAD_NUM || {
       echo "[ERROR] Failed to execute gen_bin_scripts."
       exit 1;
     }
@@ -118,7 +118,7 @@ build_binary() {
   for unit in "${UNITS[@]}"; do
     rm -rf "${BUILD_PATH}/binary/${unit}/bin/opc_cmd"
     if grep -wq "prepare_binary_compile_${unit}" <<< "${all_targets}"; then
-      cmake --build . --target prepare_binary_compile_${unit} -- ${VERBOSE} -j 1 || {
+      cmake --build . --target prepare_binary_compile_${unit} ${VERBOSE} -- -j 1 || {
         print_error "opc gen failed!" && exit 1
       }
     fi
@@ -134,20 +134,20 @@ build_binary() {
     if [ -e "${cur_path}/libophost_cv.so" ]; then
       ln -s "${cur_path}/libophost_cv.so" op_impl/ai_core/tbe/op_tiling/liboptiling.so
     else
-      cmake --build . --target ophost_cv -- ${VERBOSE} -j $THREAD_NUM
+      cmake --build . --target ophost_cv ${VERBOSE} -- -j $THREAD_NUM
       ln -s "${cur_path}/libophost_cv.so" op_impl/ai_core/tbe/op_tiling/liboptiling.so
     fi
   fi
   export ASCEND_CUSTOM_OPP_PATH="${cur_path}"
   if grep -wq "binary" <<< "${all_targets}"; then
-    cmake --build . --target binary -- ${VERBOSE} -j $THREAD_NUM || {
+    cmake --build . --target binary ${VERBOSE} -- -j $THREAD_NUM || {
       echo "[ERROR] Kernel compile failed!" && exit 1
     }
   else
     echo "[WARNING] Compile kernel 'binary' failed! Build target 'binary' not found in cmake targets. Available targets: ${all_targets}"
   fi
   if grep -wq "gen_bin_info_config" <<< "${all_targets}"; then
-    cmake --build . --target gen_bin_info_config -- ${VERBOSE} -j $THREAD_NUM || { exit 1; }
+    cmake --build . --target gen_bin_info_config ${VERBOSE} -- -j $THREAD_NUM || { exit 1; }
   else
     echo "[WARNING] Generate 'gen_bin_info_config' failed! Build target 'gen_bin_info_config' not found in cmake targets. Available targets: ${all_targets}"
   fi
@@ -169,16 +169,16 @@ build_package() {
   if [[ "$ENABLE_BINARY" != "TRUE" && "$ENABLE_CUSTOM" != "TRUE" ]]; then
     # gen impl python files
     if grep -wq "ascendc_impl_gen" <<< "${all_targets}"; then
-      cmake --build . --target ascendc_impl_gen -- ${VERBOSE} -j $THREAD_NUM || { exit 1; }
+      cmake --build . --target ascendc_impl_gen ${VERBOSE} -- -j $THREAD_NUM || { exit 1; }
     fi
   fi
 
   cd "${BUILD_PATH}" && cmake ${CMAKE_ARGS} ..
   if grep -wq "build_es_cv" <<< "${all_targets}"; then
-    cmake --build . --target build_es_cv -- ${VERBOSE} -j $THREAD_NUM || { echo "[ERROR] target:build_es_cv compile failed!" && exit 1; }
+    cmake --build . --target build_es_cv ${VERBOSE} -- -j $THREAD_NUM || { echo "[ERROR] target:build_es_cv compile failed!" && exit 1; }
   fi
   clean_rpm_deb_package
-  cmake --build . --target package -- ${VERBOSE} -j $THREAD_NUM || {
+  cmake --build . --target package ${VERBOSE} -- -j $THREAD_NUM || {
     echo "[ERROR] target:package build failed!"
     exit 1
   }
