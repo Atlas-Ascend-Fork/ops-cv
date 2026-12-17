@@ -32,3 +32,10 @@ set(SUPPORT_TILING_DIR "arch35")
 #     的 convert_to_camel('iou3d')='Iou3d'≠'Iou3D' round-trip 缺陷（该 gen 路径仅在无 checked-in json 时启用）。
 # aclnn_exclude：Iou3D 当前仅提供 GEIR 通路，没有 op_api/ACLNN 接口。
 add_all_modules_sources(OPTYPE iou3d ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DISABLE_IN_OPP TRUE)
+
+if(COMMAND add_kernel_sources)
+    add_kernel_sources(
+        KERNEL_SRC iou3d.cpp
+        COMPUTE_UNITS dav_3510
+    )
+endif()

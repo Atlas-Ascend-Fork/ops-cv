@@ -25,3 +25,10 @@ set(SUPPORT_COMPUTE_UNIT "ascend910b" "ascend910_93" "kirinx90" "kirin9030" "dav
 set(SUPPORT_TILING_DIR "arch22" "arch22" "arch22" "arch22" "arch35")
 
 add_all_modules_sources(OPTYPE stack_group_points ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DISABLE_IN_OPP TRUE)
+
+if(COMMAND add_kernel_sources)
+    add_kernel_sources(
+        KERNEL_SRC stack_group_points_apt.cpp
+        COMPUTE_UNITS dav_3510
+    )
+endif()
