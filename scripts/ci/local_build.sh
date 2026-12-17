@@ -200,8 +200,8 @@ if [[ "$ENABLE_UTEST" == "true" ]]; then
         bash build.sh -u --opgraph -f "$PR_FILELIST" --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} -j${THREAD_NUM}
         echo "--------------------------build opkernel ut start-----------------------------------"
         echo "exec cmd: [bash scripts/ci/check_kernel_ut.sh $PR_FILELIST --no_cov]"
-        bash scripts/ci/check_kernel_ut.sh $PR_FILELIST --no_cov | tee output.txt
-        if grep -q "error happened" output.txt; then
+        if ! (set -o pipefail; bash scripts/ci/check_kernel_ut.sh "$PR_FILELIST" --no_cov | tee output.txt) ||
+            grep -q "error happened" output.txt; then
             echo "[ERROR] Error happened in output check log"
             exit 1
         fi
@@ -252,14 +252,14 @@ if [[ "$ENABLE_SMOKE" == "true" ]]; then
         if [[ ${need_check_example} == "true" ]]; then
             # 执行受影响的算子
             echo "exec cmd: [bash scripts/ci/check_example.sh $PR_FILELIST]"
-            bash scripts/ci/check_example.sh $PR_FILELIST  2>&1 | tee -a ./run_test.log
-            if grep -w -e "FAIL" -e "errors" -e "fail" -e "failed" -e "error" -e "ERROR:" -e "Error" -e "error:" "./run_test.log"; then
+            if ! (set -o pipefail; bash scripts/ci/check_example.sh "$PR_FILELIST"  2>&1 | tee -a ./run_test.log) ||
+                grep -w -e "FAIL" -e "errors" -e "fail" -e "failed" -e "error" -e "ERROR:" -e "Error" -e "error:" "./run_test.log"; then
                 echo "[ERROR] run test case failed"
                 exit 1
             fi
         fi
     fi
-fi  
+fi
 
 echo "==============================check experimental===================================="
 rm -rf build && rm -rf build_out
@@ -270,13 +270,13 @@ if [ -f "${workspace_dir}/build_out/"*.run ]; then
     compile_package_name=$(get_pkg_name)
     if [[ -z "${compile_package_name}" ]]; then
         echo "[ERROR] Not find *.run in  ${workspace_dir}/build_out !"
-        exit 1 
+        exit 1
     fi
     chmod +x ./build_out/${compile_package_name}
     echo "exec cmd: [bash scripts/ci/check_experimental_example.sh $PR_FILELIST]"
     echo 'y' | bash ${compile_package_name} --quiet
-    bash scripts/ci/check_experimental_example.sh $PR_FILELIST 2>&1 | tee -a ./run_test.log
-    if grep -w -e "FAIL" -e "errors" -e "fail" -e "failed" -e "error" -e "ERROR:" -e "Error" -e "error:" "./run_test.log"; then
+    if ! (set -o pipefail; bash scripts/ci/check_experimental_example.sh "$PR_FILELIST" 2>&1 | tee -a ./run_test.log) ||
+        grep -w -e "FAIL" -e "errors" -e "fail" -e "failed" -e "error" -e "ERROR:" -e "Error" -e "error:" "./run_test.log"; then
         echo "[ERROR] run test case failed"
         exit 1
     fi
