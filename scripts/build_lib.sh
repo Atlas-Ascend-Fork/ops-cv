@@ -261,13 +261,11 @@ package_static() {
     local new_name="${run_file/ops-cv/ops-cv-static}"
     new_name="${new_name%.run}"
 
-    # Check weather $BUILD_PATH/static_library_files directory exists and not empty
+    # CMake creates the include and lib64 directories before installing the archive.
     local static_files_dir="$BUILD_PATH/static_library_files"
-    if [ ! -d "$static_files_dir" ]; then
-        return 0
-    fi
-    if [ -z "$(ls -A "$static_files_dir")" ]; then
-        echo "Error: Directory $static_files_dir is empty"
+    local static_lib="$static_files_dir/lib64/libcann_cv_static.a"
+    if [[ ! -f "$static_lib" || ! -s "$static_lib" ]]; then
+        echo "Error: Missing or empty static library: $static_lib" >&2
         return 1
     fi
 
