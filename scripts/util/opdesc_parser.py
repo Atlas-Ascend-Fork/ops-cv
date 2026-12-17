@@ -139,6 +139,7 @@ class OpDesc:
         self.op_intf = ""
         self.kern_name = ""
         self.op_file = ""
+        self.kernel_src = ""
         self.op_replay_flag = False
         self.op_replay_batch = False
         self.input_idx = -1
@@ -396,6 +397,8 @@ def get_op_desc(
                 op_desc.parse_kern_name(line)
             elif line.startswith("opFile.value"):
                 op_desc.parse_op_file(line)
+            elif line.startswith("kernelSrc.value="):
+                op_desc.kernel_src = line.partition("=")[2].strip()
             elif line.startswith("dynamicShapeSupport.flag"):
                 op_desc.parse_dynamic_shape(line)
             elif line.startswith("mc2.ctx"):

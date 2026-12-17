@@ -43,9 +43,10 @@ function get_binary_config_file() {
   # 优先级2：cv/{op_file_name}/op_host/config路径下，带_binary后缀
   local binary_config_file=""
   for item in ${OP_CATEGORY_LIST}; do
-    local cmd="find ${topdir}/${item} -name ${op_file_name}_binary.json | grep -w ${soc_version_lower}"
-    binary_config_file=$(${cmd})
-    if [! -z "${binary_config_file}"]; then
+    [[ -d "${topdir}/${item}" ]] || continue
+    binary_config_file=$(find "${topdir}/${item}" -name "${op_file_name}_binary.json" \
+      -path "*/${soc_version_lower}/*" -print -quit)
+    if [ -n "$binary_config_file" ]; then
       echo "${binary_config_file[0]}"
       return 0
     fi
@@ -80,9 +81,10 @@ function get_simplified_key_config_file() {
   # 优先级2： 搜索cv/{op_file_name}/op_host/config路径，后缀simplified_key.ini
   local simplified_key_config_file=""
   for item in ${OP_CATEGORY_LIST}; do
-    local cmd="find ${topdir}/${item} -name ${op_file_name}_simplified_key.ini | grep -w ${soc_version_lower}"
-    simplified_key_config_file=$(bash -c "${cmd}")
-    if [ ! -z "${simplified_key_config_file}" ]; then
+    [[ -d "${topdir}/${item}" ]] || continue
+    simplified_key_config_file=$(find "${topdir}/${item}" -name "${op_file_name}_simplified_key.ini" \
+      -path "*/${soc_version_lower}/*" -print -quit)
+    if [ -n "$simplified_key_config_file" ]; then
       echo "${simplified_key_config_file[0]}"
       return 0
     fi
@@ -104,6 +106,7 @@ main() {
   )
   local topdir=$(readlink -f ${workdir}/../../..)
   local binary_param_dir=${topdir}/build/tbe
+  source "$workdir/../../util/kernel_options.sh" || exit 1
   local op_type=$1
   local soc_version=$2
   local soc_version_lower=${soc_version,,}
@@ -145,7 +148,7 @@ main() {
   local op_python_file=$(echo ${opc_info_list} | awk -F',' 'BEGIN{OFS=",";} { if (NR==1)print $2}' | tr -d '\n' | tr -d '\r')
   local op_func=$(echo ${opc_info_list} | awk -F',' 'BEGIN{OFS=",";} { if (NR==1)print $3}' | tr -d '\n' | tr -d '\r')
   local op_python_path="${binary_param_dir}/${op_python_file}" # generated dynamic python file path
-  if ! test -f $op_python_path; then
+  if ! test -f "$op_python_path"; then
     echo "[ERROR] op:${op_python_path} do not get python script, will ignore"
     exit 1
   fi
@@ -178,50 +181,40 @@ main() {
     rm -f "${binary_compile_json_file}"
   fi
 
-  # step 4: get simplified_key_mode from binary_simplified_key_mode.ini
-  local simplified_key_file=$(get_simplified_key_config_file ${workdir} ${op_type} ${op_file_name_prefix} ${soc_version_lower})
-  local key_mode_default=0
-  if [ -z ${simplified_key_file} ];then
-    key_mode_default=""
-  else
-    if [ -f ${simplified_key_file} ]; then
-      dos2unix $simplified_key_file >/dev/null 2>&1
-      # if no file binary_simplified_key_mode.ini use mode=0
-      key_mode_default=$(awk -F "=" '/\['${op_type}'\]/{flag=1;next}/\[/{flag=0} flag && /default/{print $2}' $simplified_key_file)
-      key_mode_default=$(echo $key_mode_default | tr -d '[:space:]')
+  # step 4: fall back to the legacy per-op INI, then mode 0.
+  local config_dir="${binary_param_dir}/config"
+  local key_mode simplified_key_file simplified_key_param=""
+  key_mode=$(get_kernel_option "$config_dir" "$soc_version_lower" "$op_type" simplified_key)
+  if [ -z "$key_mode" ]; then
+    simplified_key_file=$(get_simplified_key_config_file "$workdir" "$op_type" "$op_file_name_prefix" "$soc_version_lower")
+    if [ -f "$simplified_key_file" ]; then
+      key_mode=$(read_kernel_ini_value "$simplified_key_file" "$op_type" default)
     fi
-  fi
-  local ascendc_config_file="${workdir}/../binary_config/ascendc_config.json"
-  local key_word_in_list="\"name\":\s*\"${op_type}\""
-  local ascendc_op_conf=$(grep ${key_word_in_list} ${ascendc_config_file} | grep -w $soc_version_lower)
-
-  if [ "$key_mode_default" != "" ]; then
-    key_mode=${key_mode_default}
-  else
-    key_mode=0
+    key_mode=${key_mode:-0}
   fi
 
-  if [ "$key_mode" != "None" ]; then
+  if [ "${key_mode,,}" != "none" ]; then
     simplified_key_param="--simplified_key_mode=${key_mode}"
+  fi
+
+  # step 5: preserve the legacy list and default when impl_mode is omitted.
+  local impl_list val="" is_optional=false
+  impl_list=$(get_kernel_option "$config_dir" "$soc_version_lower" "$op_type" impl_mode)
+  if [ -n "$impl_list" ]; then
+    if [[ "$impl_list" == *,optional ]]; then
+      is_optional=true
+      impl_list=${impl_list%,optional}
+    fi
   else
-    simplified_key_param=""
-  fi
-
-  # step 5: get impl_mode from all_ops_impl_mode.ini
-  # ascendc_config.json 配置超过两种以上的implmode使用ascendc_config的配置，否则使用binary_implmode_default
-  # 如果都没有配置，默认high_performance
-  local impl_mode_full_path="${workdir}/../binary_config/${IMPL_FILE_NAME}"
-  local impl_list=$(awk -F '=' '/^'${op_type}'=/{print $2;exit}' ${impl_mode_full_path})
-  if [ "${impl_list}" = "" ]; then
-    # 默认高性能模式
-    impl_list="high_performance"
-  fi
-
-  # 获取 impl_mode 默认值
-  local val=$(echo ${ascendc_op_conf} | awk -F "\"impl_mode\"" '{print $2}' | awk -F "\"" '{print $2}')
-  if [ "${val}" = "" ]; then
-    # 默认高性能模式
-    val="high_performance"
+    local impl_mode_full_path="${workdir}/../binary_config/${IMPL_FILE_NAME}"
+    local ascendc_config_file="${workdir}/../binary_config/ascendc_config.json"
+    local key_word_in_list="\"name\":\s*\"${op_type}\""
+    local ascendc_op_conf
+    impl_list=$(awk -F '=' -v op="$op_type" '$1 == op {print $2; exit}' "$impl_mode_full_path")
+    impl_list=${impl_list:-high_performance}
+    ascendc_op_conf=$(grep "$key_word_in_list" "$ascendc_config_file" | grep -w "$soc_version_lower")
+    val=$(echo "$ascendc_op_conf" | awk -F '"impl_mode"' '{print $2}' | awk -F '"' '{print $2}')
+    val=${val:-high_performance}
   fi
 
   # step 6: do opc compile all kernel
@@ -253,7 +246,7 @@ main() {
     for ((i = 0; i < ${thread_num}; i = i + 1)); do
       {
         new_file="${binary_config_new_full_path}_${i}"
-        if [ "${val}" = "${impl_mode}" ]; then
+        if [[ "${val}" == "${impl_mode}" || "$is_optional" == true ]]; then
           impl_mode_default="${impl_mode},optional"
           cmd="asc_opc ${op_python_path} --main_func=${op_func} --input_param=${new_file} --soc_version=${opc_soc_version} --output=${binary_bin_path} --impl_mode=${impl_mode_default} ${simplified_key_param} --op_mode=dynamic"
         else

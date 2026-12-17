@@ -799,10 +799,11 @@ endfunction()
 # DISABLE_IN_OPP 设置是否在opp包中编译tiling文件，布尔类型：TRUE，FALSE
 # HOSTCPU 设置是否编译host侧常量折叠OBJECT，布尔类型：TRUE，FALSE，仅在built-in包生效
 macro(add_all_modules_sources)
+  set(options AUTO_UT)
   set(oneValueArgs DISABLE_IN_OPP HOSTCPU)
   set(multiValueArgs OPTYPE ACLNNTYPE DEPENDENCIES COMPUTE_UNIT TILING_DIR)
 
-  cmake_parse_arguments(MODULE "" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+  cmake_parse_arguments(MODULE "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
   # NPU_ARCH 参数已合并进 COMPUTE_UNIT（支持 soc/npuArch 混配）：误传旧参数或其他未知参数时
   # 显式报错，避免被静默忽略后按缺省 COMPUTE_UNIT 处理或触发与根因无关的 key/value 长度报错
   if(MODULE_UNPARSED_ARGUMENTS)
@@ -971,6 +972,11 @@ macro(add_all_modules_sources)
   if(OP_GRAPH_PROTO_HEADERS)
     target_sources(${OP_GRAPH_NAME}_proto_headers INTERFACE ${OP_GRAPH_PROTO_HEADERS})
   endif()
+
+  # Opt in after removing the operator's legacy Host and ACLNN UT registration.
+  if(MODULE_AUTO_UT AND (UT_TEST_ALL OR OP_HOST_UT OR OP_API_UT))
+    add_all_ut_sources(OP_NAME "${OP_NAME}" TILING_DIR ${tiling_dir})
+  endif()
 endmacro()
 
 
@@ -1025,6 +1031,147 @@ function(get_system_info SYSTEM_INFO)
   else()
     message(FATAL_ERROR "${CMAKE_SYSTEM_NAME} not support.")
   endif()
+endfunction()
+
+# Resolve the registered type, optionally restricting the search to one operator directory.
+function(get_op_type_from_op_name OP_NAME OUT_VAR)
+  set(op_dir "${CMAKE_CURRENT_SOURCE_DIR}")
+  if(ARGC GREATER 2)
+    set(op_dir "${ARGV2}")
+  endif()
+  execute_process(
+    COMMAND find "${op_dir}" -name "${OP_NAME}_def.cpp" -exec grep OP_ADD {} \;
+    OUTPUT_VARIABLE registration
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+  string(REGEX MATCH "OP_ADD\\([ \t]*([A-Za-z_][A-Za-z_0-9]*)[ \t]*\\)" registration "${registration}")
+  set(${OUT_VAR} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+endfunction()
+
+# add_kernel_sources 检测状态按 configure pass 生命周期管理：
+# 用 CACHE INTERNAL 跨函数边界传播（PARENT_SCOPE 在包装函数调用链下会随中间作用域销毁，
+# 使 SoC/Arch 混用与重复注册检查静默失效），但 CMakeCache 跨 configure pass 持久，
+# 多 pass 构建（如 gen_esb 触发的重新 configure）会把上一 pass 的注册误判为重复，
+# 故在每次 configure 开始（本文件被 include 时，早于任何算子目录处理）清空上一 pass 残留。
+foreach(_aks_stale IN LISTS _aks_state_vars)
+  unset(${_aks_stale} CACHE)
+endforeach()
+unset(_aks_state_vars CACHE)
+
+# Call from the operator directory or its op_kernel subdirectory.
+# KERNEL_SRC is relative to op_kernel and defaults to <op_name>.cpp.
+# Defaults: all SoCs, simplified key 0, auto-sync enabled, high_performance,optional.
+function(add_kernel_sources)
+  cmake_parse_arguments(MODULE "" "KERNEL_SRC;SIMPLIFIED_KEY;AUTO_SYNC;IMPL_MODE" "COMPUTE_UNITS;OPTIONS" ${ARGN})
+  set(op_dir "${CMAKE_CURRENT_SOURCE_DIR}")
+  get_filename_component(op_name "${op_dir}" NAME)
+  if(op_name STREQUAL "op_kernel")
+    get_filename_component(op_dir "${op_dir}" DIRECTORY)
+    get_filename_component(op_name "${op_dir}" NAME)
+  endif()
+  if(ASCEND_OP_NAME AND NOT op_name IN_LIST ASCEND_OP_NAME)
+    return()
+  endif()
+  get_op_type_from_op_name("${op_name}" op_type "${op_dir}")
+  if(NOT op_type)
+    message(FATAL_ERROR "add_kernel_sources: cannot find OP_ADD for ${op_name} in ${op_dir}")
+  endif()
+
+  set(kernel_src "${op_name}")
+  if(MODULE_KERNEL_SRC)
+    string(REGEX REPLACE "\\.cpp$" "" kernel_src "${MODULE_KERNEL_SRC}")
+  endif()
+  get_filename_component(kernel_src_path "${kernel_src}" ABSOLUTE BASE_DIR "${op_dir}/op_kernel")
+
+  set(simplified_key "${MODULE_SIMPLIFIED_KEY}")
+  if(NOT simplified_key)
+    set(simplified_key "0")
+  endif()
+  string(TOLOWER "${simplified_key}" simplified_key_lower)
+  if(simplified_key_lower STREQUAL "none")
+    set(simplified_key "None")
+  endif()
+  set(impl_mode "${MODULE_IMPL_MODE}")
+  if(NOT impl_mode)
+    set(impl_mode "high_performance,optional")
+  endif()
+  string(TOLOWER "${MODULE_AUTO_SYNC}" auto_sync)
+  string(JOIN "," unit_options ${MODULE_OPTIONS})
+
+  set(explicit_arches)
+  set(explicit_socs)
+  set(declarations "${_aks_decl_${op_name}}")
+  foreach(unit IN LISTS MODULE_COMPUTE_UNITS)
+    string(TOLOWER "${unit}" unit)
+    get_npu_arch_by_soc_version("${unit}" arch)
+    if(arch)
+      list(APPEND explicit_socs "${unit}")
+      set(form "soc:${arch}")
+      set(conflict "arch:${arch}")
+    else()
+      set(arch "${unit}")
+      list(APPEND explicit_arches "${arch}")
+      set(form "arch:${arch}")
+      set(conflict "soc:${arch}")
+    endif()
+    if(conflict IN_LIST declarations)
+      message(FATAL_ERROR "add_kernel_sources: ${op_name} mixes SoC and npuArch declarations for ${arch}")
+    endif()
+    list(APPEND declarations "${form}")
+  endforeach()
+  list(REMOVE_DUPLICATES declarations)
+  # CACHE INTERNAL 而非 PARENT_SCOPE：调用链出现中间函数时 PARENT_SCOPE 落在中间函数
+  # 作用域并随其销毁，SoC/Arch 混用检查静默失效；与同函数内 KERNEL_SRC_LIST 等
+  # 列表的持久化机制保持一致（pass 开始时由文件头部的重置逻辑清空）
+  list(APPEND _aks_state_vars "_aks_decl_${op_name}")
+  list(REMOVE_DUPLICATES _aks_state_vars)
+  set(_aks_state_vars "${_aks_state_vars}" CACHE INTERNAL "add_kernel_sources state keys" FORCE)
+  set(_aks_decl_${op_name} "${declarations}" CACHE INTERNAL "add_kernel_sources declarations" FORCE)
+
+  set(target_units)
+  set(build_units "${ASCEND_COMPUTE_UNIT}")
+  list(REMOVE_DUPLICATES build_units)
+  foreach(unit IN LISTS build_units)
+    get_npu_arch_by_soc_version("${unit}" arch)
+    string(TOLOWER "${unit}" lower_unit)
+    if(MODULE_COMPUTE_UNITS AND NOT (lower_unit IN_LIST explicit_socs OR arch IN_LIST explicit_arches
+                                    OR lower_unit IN_LIST explicit_arches))
+      continue()
+    endif()
+    set(sources_var "_aks_sources_${op_name}_${unit}")
+    if(kernel_src_path IN_LIST ${sources_var})
+      message(FATAL_ERROR "add_kernel_sources: ${op_name} registers KERNEL_SRC '${kernel_src}' twice for ${unit}")
+    endif()
+    list(APPEND ${sources_var} "${kernel_src_path}")
+    list(APPEND _aks_state_vars "${sources_var}")
+    list(REMOVE_DUPLICATES _aks_state_vars)
+    set(_aks_state_vars "${_aks_state_vars}" CACHE INTERNAL "add_kernel_sources state keys" FORCE)
+    set(${sources_var} "${${sources_var}}" CACHE INTERNAL "add_kernel_sources registered sources" FORCE)
+    list(APPEND target_units "${unit}")
+  endforeach()
+  if(NOT MODULE_COMPUTE_UNITS)
+    set(target_units ALL)
+  endif()
+
+  foreach(unit IN LISTS target_units)
+    if(MODULE_KERNEL_SRC)
+      list(APPEND KERNEL_SRC_LIST "${op_type} ${unit} ${kernel_src}")
+    endif()
+    list(APPEND SIMPLIFIED_KEY_LIST "${op_type} ${unit} ${simplified_key}")
+    list(APPEND IMPL_MODE_LIST "${op_type} ${unit} ${impl_mode}")
+    if(auto_sync STREQUAL "false")
+      list(APPEND AUTO_SYNC_LIST "${op_type} ${unit} false")
+    elseif(auto_sync STREQUAL "true")
+      # 显式 TRUE 需要落盘以覆盖旧 ascendc_config.json 的 false（缺省不登记，走 legacy 回退）
+      list(APPEND AUTO_SYNC_LIST "${op_type} ${unit} true")
+    endif()
+    if(unit_options)
+      list(APPEND OPTION_LIST "${op_type} ${unit} ${unit_options}")
+    endif()
+  endforeach()
+  foreach(config_list KERNEL_SRC_LIST SIMPLIFIED_KEY_LIST IMPL_MODE_LIST AUTO_SYNC_LIST OPTION_LIST)
+    set(${config_list} "${${config_list}}" CACHE INTERNAL "Kernel source configuration" FORCE)
+  endforeach()
 endfunction()
 
 # ######################################################################################################################

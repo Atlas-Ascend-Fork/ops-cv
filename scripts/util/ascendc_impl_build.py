@@ -123,10 +123,13 @@ def get_shortsoc_compile_option(compile_option_list: list, shortsoc:str):
         compile_options.extend(compile_option_list['__ALLSOC__'])
     return compile_options
 
-def get_kernel_source(src_file, dir_snake, dir_ex):
+def get_kernel_source(src_file, dir_snake, dir_ex, explicit=False):
     src_ex = os.path.join(PYF_PATH, "..", "ascendc", dir_ex, src_file)
     if os.path.exists(src_ex):
         return src_ex
+    if explicit:
+        src = os.path.join(PYF_PATH, "..", "ascendc", dir_snake, src_file)
+        return src if os.path.exists(src) else src_ex
     src = os.environ.get('BUILD_KERNEL_SRC')
     if src and os.path.exists(src):
         return src
@@ -204,8 +207,8 @@ def {}({}, kernel_name="{}", impl_mode=""):
     origin_func_name = "{}"
     ascendc_src_dir_ex = "{}"
     ascendc_src_dir = "{}"
-    ascendc_src_file = "{}"
-    src = get_kernel_source(ascendc_src_file, ascendc_src_dir, ascendc_src_dir_ex)
+    ascendc_src_file = {!r}
+    src = get_kernel_source(ascendc_src_file, ascendc_src_dir, ascendc_src_dir_ex, {})
 """
 
 REPLAY_OP_API = """
@@ -383,17 +386,20 @@ class AdpBuilder(opdesc_parser.OpDesc):
         if os.environ.get("BUILD_BUILTIN_OPP") != "1" and impl_path != "":
             # pypto ops have a DSL .py kernel (op_kernel/<op_file>.py), not a <op_file>.cpp -- check for
             # that one instead; the wrapper resolves it through the same get_kernel_source() chain.
-            kernel_ext = ".py" if self.is_pypto else ".cpp"
-            if self.op_file.endswith("_apt"):
-                op_dir = self.op_file.replace("_apt", "")
-                src_file = os.path.join(impl_path, op_dir, self.op_file + kernel_ext)
-            elif self.op_file.endswith("_910b"):
-                op_dir = self.op_file.replace("_910b", "")
-                src_file = os.path.join(impl_path, op_dir, self.op_file + kernel_ext)
-            else:
-                src_file = os.path.join(
-                    impl_path, self.op_file, self.op_file + kernel_ext
+            if self.kernel_src:
+                src_file = self._get_kernel_source(
+                    impl_path,
+                    self._kernel_filename(),
+                    optype_snake(self.op_type),
+                    optype_snake_ex(self.op_type),
                 )
+            else:
+                op_dir = self.op_file
+                if self.op_file.endswith("_apt"):
+                    op_dir = self.op_file.replace("_apt", "")
+                elif self.op_file.endswith("_910b"):
+                    op_dir = self.op_file.replace("_910b", "")
+                src_file = os.path.join(impl_path, op_dir, self._kernel_filename())
             if not os.path.exists(src_file):
                 print(
                     f"[ERROR]: operator: {self.op_file} source file: {src_file} does not found, please check."
@@ -613,10 +619,22 @@ class AdpBuilder(opdesc_parser.OpDesc):
             fd.write("        __attrs__.append(attr)\n")
         fd.write("    return __inputs__, __outputs__, __attrs__\n")
 
+    def _kernel_filename(self):
+        ext = ".py" if self.is_pypto else ".cpp"
+        if not self.kernel_src:
+            return self.op_file + ext
+        stem = self.kernel_src
+        if stem.endswith((".cpp", ".py")):
+            stem = os.path.splitext(stem)[0]
+        return stem + ext
+
     def _get_kernel_source(self: any, kernel_src_dir, src_file, dir_snake, dir_ex):
         src_ex = os.path.join(kernel_src_dir, dir_ex, src_file)
         if os.path.exists(src_ex):
             return src_ex
+        if self.kernel_src:
+            src = os.path.join(kernel_src_dir, dir_snake, src_file)
+            return src if os.path.exists(src) else src_ex
         src = os.environ.get("BUILD_KERNEL_SRC")
         if src and os.path.exists(src):
             return src
@@ -647,7 +665,7 @@ class AdpBuilder(opdesc_parser.OpDesc):
             kern_name = self.op_intf
         # pypto ops: the kernel handed to the compiler is the DSL .py; get_kernel_source() resolves
         # it from the staged ascendc/<op_dir>/ exactly as it would a .cpp.
-        src = self.op_file + (".py" if self.is_pypto else ".cpp")
+        src = self._kernel_filename()
         virt_exprs = self._build_virtual()
         fd.write(
             IMPL_API.format(
@@ -664,6 +682,7 @@ class AdpBuilder(opdesc_parser.OpDesc):
                 optype_snake_ex(self.op_type),
                 optype_snake(self.op_type),
                 src,
+                bool(self.kernel_src),
             )
         )
         if self.op_replay_flag:

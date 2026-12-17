@@ -105,7 +105,7 @@ function(get_op_type_and_validate OP_DIR compute_unit op_name_var op_type_var is
       return()
     endif()
   else()
-    get_op_type_from_op_name("${op_name}" op_type)
+    get_op_type_from_op_name("${op_name}" op_type "${OP_DIR}")
     if(NOT op_type)
       message(STATUS "[INFO] On [${compute_unit}], [${op_name}] not need to compile.")
       set(${cache_key} "" CACHE INTERNAL "")
@@ -147,33 +147,23 @@ function(add_ops_impl_target)
     set(PYPTO_ADAPT_OPS_OPTION --pypto-ops ${_pypto_adapt_ops_str})
     # gen_compile_option.sh calls write_scripts() directly rather than through the CLI, so it reads the
     # same list from PYPTO_OPS.
-    set(PYPTO_OPS_ENV export PYPTO_OPS=${_pypto_adapt_ops_str} &&)
+    set(PYPTO_OPS_ENV PYPTO_OPS=${_pypto_adapt_ops_str})
   endif()
 
-  # py生成分路径：
-  # - EXPERIMENTAL：py由impl按--compute-units指定的当前soc的ops-info ini生成（opbuild按
-  #   def声明逐soc展开ini，全量glob会导致其他soc的ini条目覆盖同名py；不带编译选项，避免
-  #   experimental算子继承仓内同名算子的编译选项）。EXPERIMENTAL分支的gen_compile_options
-  #   只touch时间戳不写py。
-  # - 其余场景：py完全由gen_compile_option.sh按cur_op_pairs（当前soc合法的涉及算子，
-  #   含编译选项）生成，不再提前全量生成impl py（其产物要么被gen覆盖，要么是死产物）。
-  #   注意write_adapt不创建输出目录，gen命令需自行mkdir。
+  # Experimental wrappers use the selected SoCs' INIs and skip repository compile options.
+  # Otherwise gen_compile_option.sh generates the wrappers for the supported operator/SoC pairs.
   if(ENABLE_EXPERIMENTAL)
     add_custom_command(
       OUTPUT ${OPIMPL_OUT_DIR}/.impl_timestamp
+      COMMAND mkdir -m 700 -p ${OPIMPL_OUT_DIR}/dynamic
       COMMAND
-        mkdir -m 700 -p ${OPIMPL_OUT_DIR}/dynamic
-      COMMAND
-        ${ASCEND_PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/util/ascendc_impl_build.py \"\" \"${OPIMPL_OPS_BATCH}\"
-        \"${OPIMPL_OPS_ITERATE}\" ${OPIMPL_IMPL_DIR} ${OPIMPL_OUT_DIR}/dynamic ${ASCEND_AUTOGEN_PATH} --opsinfo-dir
+        ${ASCEND_PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/util/ascendc_impl_build.py "" "${OPIMPL_OPS_BATCH}"
+        "${OPIMPL_OPS_ITERATE}" ${OPIMPL_IMPL_DIR} ${OPIMPL_OUT_DIR}/dynamic ${OPIMPL_OPS_INFO_DIR} --opsinfo-dir
         ${OPIMPL_OPS_INFO_DIR} ${OPIMPL_OPS_INFO_DIR}/inner ${OPIMPL_OPS_INFO_DIR}/exc --compute-units
         ${ASCEND_COMPUTE_UNIT} ${PYPTO_ADAPT_OPS_OPTION}
-      COMMAND
-        rm -rf ${OPIMPL_OUT_DIR}/.impl_timestamp
-      COMMAND
-        touch ${OPIMPL_OUT_DIR}/.impl_timestamp
-      DEPENDS ${CMAKE_SOURCE_DIR}/scripts/util/ascendc_impl_build.py
-              ${OPIMPL_DEPENDS}
+      COMMAND ${CMAKE_COMMAND} -E touch ${OPIMPL_OUT_DIR}/.impl_timestamp
+      DEPENDS ${CMAKE_SOURCE_DIR}/scripts/util/ascendc_impl_build.py ${OPIMPL_DEPENDS}
+      VERBATIM
     )
     add_custom_target(${OPIMPL_TARGET} ALL DEPENDS ${OPIMPL_OUT_DIR}/.impl_timestamp)
   else()
@@ -181,8 +171,6 @@ function(add_ops_impl_target)
   endif()
 
   foreach(compute_unit ${ASCEND_COMPUTE_UNIT})
-    # experimental：py已由ascendc_impl_gen按当前soc生成且不继承编译选项，无需
-    # gen_compile_option.sh，也无需cur_op_pairs逐算子校验；保留空目标维持依赖关系
     if(ENABLE_EXPERIMENTAL)
       add_custom_target(gen_compile_options_${compute_unit} ALL)
       add_dependencies(${OPIMPL_TARGET} gen_compile_options_${compute_unit})
@@ -202,26 +190,25 @@ function(add_ops_impl_target)
       set(${compute_unit_op_cache} ${all_op_pairs} CACHE STRING "compute_unit:${compute_unit}")
     endif()
 
-    set(cur_op_pairs ${${compute_unit_op_cache}})
+    set(generator "${CMAKE_SOURCE_DIR}/scripts/util/gen_compile_option.sh")
     add_custom_command(OUTPUT ${OPIMPL_OUT_DIR}/${compute_unit}/.gen_timestamp
-      COMMAND mkdir -m 700 -p ${OPIMPL_OUT_DIR}/dynamic
-      COMMAND mkdir -m 700 -p ${OPIMPL_OUT_DIR}/${compute_unit}
-      COMMAND ${PYPTO_OPS_ENV} bash ${CMAKE_SOURCE_DIR}/scripts/util/gen_compile_option.sh ${cur_op_pairs}
-      COMMAND rm -rf ${OPIMPL_OUT_DIR}/${compute_unit}/.gen_timestamp
-      COMMAND touch ${OPIMPL_OUT_DIR}/${compute_unit}/.gen_timestamp
-      DEPENDS merge_ini_${compute_unit} ${OPIMPL_DEPENDS}
+      COMMAND mkdir -m 700 -p ${OPIMPL_OUT_DIR}/dynamic ${OPIMPL_OUT_DIR}/${compute_unit}
+      COMMAND ${CMAKE_COMMAND} -E env ${PYPTO_OPS_ENV} bash "${generator}" ${${compute_unit_op_cache}}
+      COMMAND ${CMAKE_COMMAND} -E touch ${OPIMPL_OUT_DIR}/${compute_unit}/.gen_timestamp
+      DEPENDS "${generator}" merge_ini_${compute_unit} ${OPIMPL_DEPENDS}
+      VERBATIM
     )
     add_custom_target(gen_compile_options_${compute_unit} ALL
       DEPENDS ${OPIMPL_OUT_DIR}/${compute_unit}/.gen_timestamp)
     add_dependencies(${OPIMPL_TARGET} gen_compile_options_${compute_unit})
   endforeach()
 
-  file(GLOB dynamic_impl ${OPIMPL_OUT_DIR}/dynamic/*.py)
   if(ENABLE_PACKAGE)
     install(
-      FILES ${dynamic_impl}
+      DIRECTORY ${OPIMPL_OUT_DIR}/dynamic/
       DESTINATION ${OPIMPL_INSTALL_DIR}
       OPTIONAL
+      FILES_MATCHING PATTERN "*.py"
       )
   endif()
 endfunction()
@@ -369,27 +356,6 @@ function(get_op_type_from_binary_json BINARY_JSON OP_TYPE)
 endfunction()
 
 # ######################################################################################################################
-# get op_type from def cpp
-# ######################################################################################################################
-function(get_op_type_from_op_name OP_NAME OP_TYPE)
-  execute_process(
-    COMMAND
-      find ${CMAKE_CURRENT_SOURCE_DIR} -name ${OP_NAME}_def.cpp -exec grep OP_ADD {} \;
-    OUTPUT_VARIABLE op_type
-    )
-  if(NOT op_type)
-    set(op_type "")
-  else()
-    string(REGEX REPLACE "OP_ADD\\(" "" op_type ${op_type})
-    string(REGEX REPLACE "\\).*$" "" op_type ${op_type})
-  endif()
-  set(${OP_TYPE}
-      ${op_type}
-      PARENT_SCOPE
-    )
-endfunction()
-
-# ######################################################################################################################
 # copy binary config from op_host/config to tbe/config path
 # ######################################################################################################################
 function(binary_config_copy)
@@ -443,6 +409,8 @@ function(prepare_compile_from_config)
           COMMAND cp ${CMAKE_BINARY_DIR}/binary/${CONFCMP_COMPUTE_UNIT}/gen/${CONFCMP_OP_NAME}/${CONFCMP_OP_NAME}_binary.json  ${ASCEND_KERNEL_CONF_DST}/${CONFCMP_COMPUTE_UNIT}/${CONFCMP_OP_NAME}
           COMMENT "cp ${CMAKE_BINARY_DIR}/binary/${CONFCMP_COMPUTE_UNIT}/gen/${CONFCMP_OP_NAME}/${CONFCMP_OP_NAME}_binary.json  ${ASCEND_KERNEL_CONF_DST}/${CONFCMP_COMPUTE_UNIT}/${CONFCMP_OP_NAME}"
     )
+    add_dependencies(bin_conf_${CONFCMP_OP_NAME}_${CONFCMP_COMPUTE_UNIT}_copy
+                     generate_bin_scripts_${CONFCMP_COMPUTE_UNIT}_${CONFCMP_OP_NAME})
   endif()
 
   if(NOT TARGET gen_opc_info_${CONFCMP_COMPUTE_UNIT})
@@ -452,7 +420,7 @@ function(prepare_compile_from_config)
             WORKING_DIRECTORY ${OPS_KERNEL_BINARY_SCRIPT}
             DEPENDS ${ASCEND_KERNEL_CONF_DST}/aic-${CONFCMP_COMPUTE_UNIT}-ops-info.ini
     )
-    add_dependencies(gen_opc_info_${CONFCMP_COMPUTE_UNIT} merge_ini_${compute_unit})
+    add_dependencies(gen_opc_info_${CONFCMP_COMPUTE_UNIT} merge_ini_${CONFCMP_COMPUTE_UNIT})
   endif()
   add_custom_target(
     config_compile_${CONFCMP_COMPUTE_UNIT}_${CONFCMP_OP_NAME}
@@ -464,7 +432,6 @@ function(prepare_compile_from_config)
             bin_conf_${CONFCMP_OP_NAME}_${CONFCMP_COMPUTE_UNIT}_copy
           gen_opc_info_${CONFCMP_COMPUTE_UNIT}
     )
-    add_dependencies(config_compile_${CONFCMP_COMPUTE_UNIT}_${CONFCMP_OP_NAME} ascendc_impl_gen)
 
   if(NOT TARGET prepare_binary_compile_${CONFCMP_COMPUTE_UNIT})
     add_custom_target(prepare_binary_compile_${CONFCMP_COMPUTE_UNIT})
@@ -472,9 +439,10 @@ function(prepare_compile_from_config)
   add_custom_target(
     ${CONFCMP_TARGET}
     COMMAND
-      cp -r ${CONFCMP_IMPL_DIR}/*.* ${CONFCMP_OUT_DIR}/src
+      ${CMAKE_COMMAND} -E copy_directory "${CONFCMP_IMPL_DIR}" "${CONFCMP_OUT_DIR}/src"
     COMMAND
-      cp ${CONFCMP_OP_PYTHON_DIR}/${CONFCMP_OP_NAME}*.py ${CONFCMP_OUT_DIR}/src
+      find "${CONFCMP_OP_PYTHON_DIR}" -maxdepth 1 -name "${CONFCMP_OP_NAME}*.py" -exec cp -t "${CONFCMP_OUT_DIR}/src" {} +
+    VERBATIM
     )
   # pypto-pro ops: the generated artifacts live in the configure-time gen dir, not in the op's
   # op_kernel source dir copied above, so stage them into the binary src dir as well.
@@ -488,7 +456,9 @@ function(prepare_compile_from_config)
         )
     endif()
   endforeach()
-  add_dependencies(prepare_binary_compile_${CONFCMP_COMPUTE_UNIT} config_compile_${CONFCMP_COMPUTE_UNIT}_${CONFCMP_OP_NAME} ${CONFCMP_TARGET})
+  add_dependencies(${CONFCMP_TARGET} ascendc_impl_gen)
+  add_dependencies(config_compile_${CONFCMP_COMPUTE_UNIT}_${CONFCMP_OP_NAME} ${CONFCMP_TARGET})
+  add_dependencies(prepare_binary_compile_${CONFCMP_COMPUTE_UNIT} config_compile_${CONFCMP_COMPUTE_UNIT}_${CONFCMP_OP_NAME})
 
   if(ENABLE_PACKAGE)
     if(ENABLE_CUSTOM)
@@ -663,8 +633,81 @@ function(check_op_supported OP_NAME OP_DIR COMPUTE_UNIT OP_SUPPORTED_COMPUTE_UNI
     )
 endfunction()
 
+function(add_kernel_options_target)
+  # 记录值可含路径（如 -I/opt/...），用单元分隔符（ASCII 31）避免与记录内字符冲突
+  string(ASCII 31 aks_sep)
+  string(JOIN "${aks_sep}" simplified_keys ${SIMPLIFIED_KEY_LIST})
+  string(JOIN "${aks_sep}" impl_modes ${IMPL_MODE_LIST})
+  string(JOIN "${aks_sep}" auto_syncs ${AUTO_SYNC_LIST})
+  string(JOIN "${aks_sep}" options ${OPTION_LIST})
+
+  add_custom_target(gen_kernel_options
+    COMMAND ${ASCEND_PYTHON_EXECUTABLE} "${OPS_KERNEL_BINARY_SCRIPT}/gen_ops_compile_ini.py"
+            "${ASCEND_KERNEL_CONF_DST}" "${simplified_keys}" "${impl_modes}" "${auto_syncs}" "${options}"
+    VERBATIM
+    )
+endfunction()
+
+# The shared dynamic directory can only hold one wrapper per operator.
+function(check_registered_wrappers)
+  list(LENGTH ASCEND_COMPUTE_UNIT unit_count)
+  if(unit_count LESS 2)
+    return()
+  endif()
+
+  set(wrapper_fields KERNEL_SRC_LIST)
+  if(NOT ENABLE_EXPERIMENTAL)
+    list(APPEND wrapper_fields AUTO_SYNC_LIST OPTION_LIST)
+  endif()
+  foreach(field IN LISTS wrapper_fields)
+    foreach(entry IN LISTS ${field})
+      if(entry MATCHES "^([^ ]+) ([^ ]+) (.+)$")
+        set(op_type "${CMAKE_MATCH_1}")
+        set(${field}_${op_type}_${CMAKE_MATCH_2} "${CMAKE_MATCH_3}")
+        list(APPEND registered_ops "${op_type}")
+      endif()
+    endforeach()
+  endforeach()
+  if(NOT registered_ops)
+    return()
+  endif()
+
+  foreach(op_dir IN LISTS COMPILED_OP_DIRS)
+    get_filename_component(op_name "${op_dir}" NAME)
+    get_op_type_from_op_name("${op_name}" op_type "${op_dir}")
+    if(NOT op_type IN_LIST registered_ops)
+      continue()
+    endif()
+    if(NOT DEFINED KERNEL_SRC_LIST_${op_type}_ALL)
+      set(KERNEL_SRC_LIST_${op_type}_ALL "${op_name}")
+    endif()
+    unset(first_unit)
+    foreach(unit IN LISTS ASCEND_COMPUTE_UNIT)
+      check_op_supported("${op_name}" "${op_dir}" "${unit}" supported)
+      if(NOT supported)
+        continue()
+      endif()
+      foreach(field IN LISTS wrapper_fields)
+        set(value "${${field}_${op_type}_ALL}")
+        if(DEFINED ${field}_${op_type}_${unit})
+          set(value "${${field}_${op_type}_${unit}}")
+        endif()
+        if(NOT DEFINED first_unit)
+          set(first_${field} "${value}")
+        elseif(NOT value STREQUAL "${first_${field}}")
+          message(FATAL_ERROR "add_kernel_sources: ${op_name} needs separate wrappers (${field}) for ${first_unit} and ${unit}. Build each SoC separately.")
+        endif()
+      endforeach()
+      if(NOT DEFINED first_unit)
+        set(first_unit "${unit}")
+      endif()
+    endforeach()
+  endforeach()
+endfunction()
+
 # binary compile
 function(gen_ops_info_and_python)
+  check_registered_wrappers()
   gen_aclnn_with_opdef()
   if(NOT TARGET opbuild_custom_gen_aclnn_all)
     message(STATUS "no need build binary, for all the ops do not have any operator def")
@@ -676,7 +719,8 @@ function(gen_ops_info_and_python)
     ${ASCEND_KERNEL_SRC_DST}
     )
 
-  set(ascendc_impl_gen_depends ascendc_kernel_src_copy opbuild_custom_gen_aclnn_all)
+  add_kernel_options_target()
+  set(ascendc_impl_gen_depends ascendc_kernel_src_copy opbuild_custom_gen_aclnn_all gen_kernel_options)
   foreach(compute_unit ${ASCEND_ALL_COMPUTE_UNIT})
     # generate aic-${compute_unit}-ops-info.json, operator infos
     if(ENABLE_CUSTOM)
@@ -710,8 +754,11 @@ function(gen_ops_info_and_python)
       set(HAS_OP_COMPILE_OF_COMPUTE_UNIT FALSE)
       foreach(OP_DIR ${COMPILED_OP_DIRS})
         get_filename_component(op_name ${OP_DIR} NAME)
+        if(NOT IS_DIRECTORY "${OP_DIR}/op_kernel")
+          continue()
+        endif()
         set(op_type)
-        get_op_type_from_op_name("${op_name}" op_type)
+        get_op_type_from_op_name("${op_name}" op_type "${OP_DIR}")
         if(NOT op_type)
           message(STATUS "[INFO] On [${compute_unit}], [${op_name}] not need to compile.")
           continue()
@@ -762,7 +809,6 @@ function(gen_ops_info_and_python)
               COMPUTE_UNIT
               ${compute_unit}
         )
-        add_dependencies(ascendc_bin_${compute_unit}_${op_name} merge_ini_${compute_unit} ascendc_impl_gen gen_bin_scripts)
       endforeach()
       # binary compile from binary json config
 

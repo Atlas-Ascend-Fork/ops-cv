@@ -15,8 +15,7 @@ call_write_scripts() {
   local op_type="$1"
   local soc_version_lower="$2"
   local auto_sync="$3"
-  local compute_units="$4"
-  local compile_options="$5"
+  local compile_options="$4"
 
   local rep_cfg='{
     "batch": "",
@@ -108,7 +107,8 @@ main() {
   fi
   local workdir=$(cd "$(dirname $0)" && pwd)
   local topdir=$(readlink -f ${workdir}/../..)
-  local binary_param_dir=${topdir}/build/tbe
+  source "$workdir/kernel_options.sh" || exit 1
+  local config_dir="${topdir}/build/tbe/config"
   for pair in "${all_pairs[@]}"; do
     if [[ "$pair" != *:* ]]; then
       echo "[ERROR] Invalid format: '$pair'. Expected: op_type:compute_unit"
@@ -133,8 +133,10 @@ main() {
 
     json_line=$(echo "$ascendc_op_conf" | tr -d '\n\r')
 
-    auto_sync=""
-    if [ -n "$json_line" ]; then
+    local auto_sync compile_options
+    auto_sync=$(get_kernel_option "$config_dir" "$soc_version_lower" "$op_type" auto_sync)
+    compile_options=$(get_kernel_option "$config_dir" "$soc_version_lower" "$op_type" options)
+    if [ -z "$auto_sync" ] && [ -n "$json_line" ]; then
       val_part=$(echo "$json_line" | sed -E 's/.*"auto_sync"[[:space:]]*:[[:space:]]*(\{[^}]*\}|true|false).*/\1/')
       if [ "$val_part" = "true" ] || [ "$val_part" = "false" ]; then
         auto_sync="$val_part"
@@ -149,22 +151,20 @@ main() {
       fi
     fi
 
-    compute_units=$(echo "$json_line" | awk '
-    match($0, /"compute_units"[[:space:]]*:[[:space:]]*\[([^]]*)\]/, arr) {
-      str = arr[1]
-      gsub(/"/, "", str)
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", str)
-      gsub(/,[[:space:]]*/, " ", str)
-      print str
-    }')
+    if [ -n "$compile_options" ]; then
+      compile_options=$(python3 -c 'import json, sys
+print(json.dumps({sys.argv[1]: [option.strip() for option in sys.argv[2].split(",")]}))' \
+        "$soc_version_lower" "$compile_options") || exit 1
+    else
+      compile_options=$(echo "$json_line" | awk '
+        match($0, /"compile_options"[[:space:]]*:[[:space:]]*\{[^}]*\}/) {
+          value = substr($0, RSTART, RLENGTH)
+          sub(/^[^{]*/, "", value)
+          print value
+        }')
+    fi
 
-    compile_options=$(echo "$json_line" | awk '
-    match($0, /"compile_options"[[:space:]]*:[[:space:]]*(\{[^}]*\})/, arr) {
-      print arr[1]
-    }')
-    echo $compile_options
-
-    call_write_scripts "$op_type" "$soc_version_lower" "$auto_sync" "$compute_units" "$compile_options"
+    call_write_scripts "$op_type" "$soc_version_lower" "$auto_sync" "$compile_options"
   done
   exit 0
 }

@@ -204,8 +204,22 @@ function(gen_aclnn_with_opdef)
     message(STATUS "no operator info to generate")
     return()
   endif()
+  set(kernel_src_commands)
+  if(KERNEL_SRC_LIST)
+    string(JOIN "," kernel_srcs ${KERNEL_SRC_LIST})
+    foreach(compute_unit IN LISTS ASCEND_COMPUTE_UNIT)
+      foreach(subdir "" /inner /exc)
+        list(APPEND kernel_src_commands COMMAND ${ASCEND_PYTHON_EXECUTABLE}
+             "${OPS_CV_DIR}/scripts/util/insert_kernel_src.py"
+             "${kernel_srcs}" "${ASCEND_AUTOGEN_PATH}${subdir}" "${compute_unit}")
+      endforeach()
+    endforeach()
+  endif()
   add_custom_target(opbuild_custom_gen_aclnn_all
-                    COMMAND python3 ${PROJECT_SOURCE_DIR}/scripts/util/modify_gen_aclnn_static.py ${CMAKE_BINARY_DIR})
+    COMMAND python3 ${PROJECT_SOURCE_DIR}/scripts/util/modify_gen_aclnn_static.py ${CMAKE_BINARY_DIR}
+    ${kernel_src_commands}
+    VERBATIM
+    )
   add_dependencies(opbuild_custom_gen_aclnn_all ${dependency_list})
   if(opbuild_out_srcs)
     set_source_files_properties(${opbuild_out_srcs} PROPERTIES GENERATED TRUE)

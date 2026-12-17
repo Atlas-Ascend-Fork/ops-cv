@@ -37,6 +37,9 @@ set(NEED_COMPILE_OPS "${ASCEND_OP_NAME}" CACHE STRING "Need to be compiled Ops" 
 # 已编译的算子
 set(COMPILED_OPS CACHE STRING "Compiled Ops" FORCE)
 set(COMPILED_OP_DIRS CACHE STRING "Compiled Ops Dirs" FORCE)
+foreach(config_list KERNEL_SRC_LIST SIMPLIFIED_KEY_LIST IMPL_MODE_LIST AUTO_SYNC_LIST OPTION_LIST)
+  set(${config_list} "" CACHE INTERNAL "Kernel source configuration" FORCE)
+endforeach()
 set(ENABLE_AUTO_TF_PLUGIN_SOURCES OFF CACHE BOOL "Enable automatic collection of framework/*_tf_plugin.cpp")
 
 # src path
