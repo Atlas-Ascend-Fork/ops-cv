@@ -189,12 +189,12 @@
           $V_{ij} = get\_value\_bounded(input(N, C, H_{in}, W_{in}), ix_{nw}-1+i, iy_{nw}-1  +j)$，`x_coeffs_grad`和`y_coeffs_grad`是三次插值系数对tx/ty的导数：
 
           $$
-          x\_coeffs\_grad[0] = (-3A \cdot x - 10A) \cdot x - 8A \\
+          x\_coeffs\_grad[0] = (-3A \cdot x + 10A) \cdot x - 8A \\
           \quad x = |-1 - tx|
           $$
 
           $$
-          x\_coeffs\_grad[1] = (-3(A+2) \cdot x - 2(A+3)) \cdot x \\
+          x\_coeffs\_grad[1] = (-3(A+2) \cdot x + 2(A+3)) \cdot x \\
           \quad x = | 0 - tx|
           $$
 
@@ -209,12 +209,12 @@
           $$
 
           $$
-          y\_coeffs\_grad[0] = (-3A \cdot y - 10A) \cdot y - 8A \\
+          y\_coeffs\_grad[0] = (-3A \cdot y + 10A) \cdot y - 8A \\
           \quad y = |-1 - ty|
           $$
 
           $$
-          y\_coeffs\_grad[1] = (-3(A+2) \cdot y - 2(A+3)) \cdot y \\
+          y\_coeffs\_grad[1] = (-3(A+2) \cdot y + 2(A+3)) \cdot y \\
           \quad y = | 0 - ty|
           $$
 

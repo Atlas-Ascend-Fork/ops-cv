@@ -452,6 +452,7 @@ aclnnStatus aclnnGridSampler3DBackward(
 
 - 确定性计算：
   - aclnnGridSampler3DBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
+- grid中包含NaN/±Inf坐标时按越界处理，对应位置的梯度为0。
 
 ## 调用示例
 
