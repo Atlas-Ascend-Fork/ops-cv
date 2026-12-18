@@ -284,6 +284,26 @@ aclnnStatus aclnnUpsampleBicubic2dAAGrad(
     </tr>
   </tbody></table>
 
+  <!-- npu="A3,910b" id11 -->
+  > 说明：
+  >
+  > 在<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>场景下，满足如下任一条件，第一段接口进行入参校验也会返回错误码161002（对应的返回码为ACLNN_ERR_PARAM_INVALID）：
+  >
+  > - gradOutput或out的shape任意一维超过2^31-1。
+  > - $N * C * outputSize\_H$ > 2^31-1
+  > - 输入数据缩小倍数大于50。即：
+  >
+  >   $$
+  >   outputSize\_H / 输出shape的高度H > 50
+  >   $$
+  >
+  >   或者
+  >
+  >   $$
+  >   outputSize\_W / 输出shape的宽度W > 50
+  >   $$
+  <!-- end id11 -->
+
 ## aclnnUpsampleBicubic2dAAGrad
 
 - **参数说明**

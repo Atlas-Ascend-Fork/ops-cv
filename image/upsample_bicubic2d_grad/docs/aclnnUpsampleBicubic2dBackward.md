@@ -254,7 +254,7 @@ aclnnStatus aclnnUpsampleBicubic2dBackward(
       <td>gradOut和gradInput的数据类型不一致。</td>
     </tr>
     <tr>
-      <td>gradOut的维度不为4维。</td>
+      <td>gradOut或者gradInput的维度不为4维。</td>
     </tr>
     <tr>
       <td>outputSize的size不等于2。</td>
@@ -281,6 +281,14 @@ aclnnStatus aclnnUpsampleBicubic2dBackward(
       <td>gradOut和gradInput的数据格式不在支持的范围之内。</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="A3,910b" id10 -->
+  > 说明：
+  >
+  > <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：存在如下任一场景时，返回161002报错。
+  > - gradOut、gradInput的shape任一维度取值大于(2^31-1)。
+  > - N * C * outputSize\_H大于2^31-1。
+  <!-- end id10 -->
 
 ## aclnnUpsampleBicubic2dBackward
 
@@ -339,6 +347,10 @@ aclnnStatus aclnnUpsampleBicubic2dBackward(
 
 <!-- end id9 -->
 - 参数inputSize、outputSize、scalesH、scalesW需要满足如下约束：
+
+  > 说明：
+  >
+  > 以下约束需调用方自行保证。
 
   当输入scalesH取值大于0时：
 

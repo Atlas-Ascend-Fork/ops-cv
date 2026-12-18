@@ -248,7 +248,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>self和out的数据格式不一致。</td>
     </tr>
     <tr>
-      <td>self和out的shape不是4维。</td>
+      <td>self或out的shape不是4维，或者任一维的取值大于2^31-1。</td>
     </tr>
     <tr>
       <td>outputSize的size不等于2。</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
       <td>self在C、H、W维度上的大小不大于0。</td>
     </tr>
     <tr>
-      <td>outputSize的某个元素值不大于0。</td>
+      <td>outputSize的某个元素值不大于0，或者取值大于2^31-1。</td>
     </tr>
     <tr>
       <td>out在N、C维度上的大小不等于self在N、C维度上的大小。</td>
@@ -316,6 +316,12 @@ aclnnStatus aclnnUpsampleBicubic2d(
 ## 约束说明
 
 - 参数`self`、`out`的shape约束：
+
+  > 说明：
+  >
+  > - 以下约束均需调用方自行保证。
+  > - self和out的shape中每个维度的取值，以及outputSize中两个元素的取值不能超过2^31-1，否则aclnn会返回161002的报错。
+
   - 每个维度的取值小于等于2^20。
   - 参数`out`的N轴和C轴与`self`保持一致。
   - 内存占用需小于60GB。内存占用的计算公式如下：
