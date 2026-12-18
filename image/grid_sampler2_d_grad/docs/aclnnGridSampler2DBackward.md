@@ -63,8 +63,8 @@
        iy = \frac{(y+1) \cdot H_{in} - 1}{2}, \quad giy\_mult = \frac{H_{in}}{2}
        $$
   2. paddingMode对梯度乘子的影响：
-     - paddingMode="zeros"，`gix_mult`不变
-     - paddingMode="border"，$gix\_mult = gix\_mult × grad\_clip$（反归一化后的像素坐标不满足$0 < coord < (size - 1)$时grad_clip=0，否则为1）
+     - paddingMode="zeros"，`gix_mult`不变。
+     - paddingMode="border"，$gix\_mult = gix\_mult × grad\_clip$（反归一化后的像素坐标不满足$0 < coord < (size - 1)$时grad_clip=0，否则为1）。
      - paddingMode="reflection"，$gix\_mult = gix\_mult × grad\_refl × grad\_clip$（grad_refl是反射坐标变换函数对输入坐标的导数，表示反射后输出坐标随输入坐标变化的方向和速率取值为-1、0、1）。
   3. 各插值模式的梯度公式：
      - Bilinear（双线性插值）
@@ -101,11 +101,11 @@
        - dgrid（grid梯度）：对(ix, iy)的偏导
 
          $$
-         gix = \sum_{c} \left[ -V_{nw} \cdot (iy_{se} - iy) + V_{ne} \cdot   (iy_{sw} - iy) - V_{sw} \cdot (iy - iy_{ne}) + V_{se} \cdot (iy - iy_{nw}) \right] \cdot grad(N, C, H_{out}, W_{out})
+         gix = \sum_{c} \left[ -V_{nw} \cdot (iy_{se} - iy) + V_{ne} \cdot (iy_{sw} - iy) - V_{sw} \cdot (iy - iy_{ne}) + V_{se} \cdot (iy - iy_{nw}) \right] \cdot grad(N, C, H_{out}, W_{out})
          $$
 
          $$
-         giy = \sum_{c} \left[ -V_{nw} \cdot (ix_{se} - ix) - V_{ne} \cdot   (ix - ix_{sw}) + V_{sw} \cdot (ix_{ne} - ix) + V_{se} \cdot (ix - ix_{nw}) \right] \cdot grad(N, C, H_{out}, W_{out})
+         giy = \sum_{c} \left[ -V_{nw} \cdot (ix_{se} - ix) - V_{ne} \cdot (ix - ix_{sw}) + V_{sw} \cdot (ix_{ne} - ix) + V_{se} \cdot (ix - ix_{nw}) \right] \cdot grad(N, C, H_{out}, W_{out})
          $$
 
          其中 $V_p = input(N, C, iy_p, ix_p)$（仅当角点在边界内时参与计算）。
@@ -120,7 +120,7 @@
          dgrid(N, H_{out}, W_{out}, 1) = giy\_mult \cdot giy
          $$
 
-       - Nearest（最邻近插值）
+       - Nearest（最近邻插值）
 
          - dx：将上游梯度直接累加到最近邻位置
 
@@ -199,7 +199,7 @@
 
             其中：
 
-            $V_{ij} = get\_value\_bounded(input(N, C, H_{in}, W_{in}), ix_{nw}-1+i, iy_{nw}-1  +j)$，`x_coeffs_grad`和`y_coeffs_grad`是三次插值系数对tx/ty的导数：
+            $V_{ij} = get\_value\_bounded(input(N, C, H_{in}, W_{in}), ix_{nw}-1+i, iy_{nw}-1 +j)$，`x_coeffs_grad`和`y_coeffs_grad`是三次插值系数对tx/ty的导数：
 
             $$
             x\_coeffs\_grad[0] = (-3A \cdot x - 10A) \cdot x - 8A \\
@@ -338,7 +338,7 @@ aclnnStatus aclnnGridSampler2DBackward(
       <td>interpolationMode（int64_t）</td>
       <td>输入</td>
       <td>表示插值模式，对应公式描述中的`interpolationMode`。</td>
-      <td><ul><li>支持0：bilinear（双线性插值）、1：nearest（最邻近插值）、2：bicubic（双三次插值）三种模式。</li><li>当输入`gradOutput`的数据类型为DOUBLE时，不支持bicubic模式。</li><li>当输入`gradOutput`的C轴取值大于2048时，不支持bicubic模式。</li></ul></td>
+      <td><ul><li>支持0：bilinear（双线性插值）、1：nearest（最近邻插值）、2：bicubic（双三次插值）三种模式。</li><li>当输入`gradOutput`的数据类型为DOUBLE时，不支持bicubic模式。</li><li>当输入`gradOutput`的C轴取值大于2048时，不支持bicubic模式。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -347,7 +347,7 @@ aclnnStatus aclnnGridSampler2DBackward(
     <tr>
       <td>paddingMode（int64_t）</td>
       <td>输入</td>
-      <td>表示填充模式，即当(x, y)取值超过输入特征图采样范围时，返回一个特定值。对应公式描述中的`paddingMode`。</td>
+      <td>表示填充模式，即当(x, y)取值超过输入特征图采样范围时，返回一个特定值，对应公式描述中的`paddingMode`。</td>
       <td>支持0：zeros、1：border、2：reflection三种模式。</td>
       <td>-</td>
       <td>-</td>

@@ -76,43 +76,43 @@ aclnnStatus aclnnBlendImagesCustom(
       <th class="tg-0pky">数据类型</th>
       <th class="tg-0pky">数据格式</th>
       <th class="tg-0pky">维度(shape)</th>
-      <th class="tg-0pky">非连续tensor</th>
+      <th class="tg-0pky">非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
       <td class="tg-0pky">rgb(aclTensor*)</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">输入tensor。</td>
+      <td class="tg-0pky">输入Tensor。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">HWC(C=3)，与alpha满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</td>
+      <td class="tg-0pky">HWC(C=3)，与alpha满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">alpha(aclTensor*)</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">输入tensor。</td>
+      <td class="tg-0pky">输入Tensor。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">HWC(C=1)，与rgb满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</td>
+      <td class="tg-0pky">HWC(C=1)，与rgb满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0lax">frame(aclTensor*)</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">输入tensor。</td>
+      <td class="tg-0lax">输入Tensor。</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">UINT8</td>
       <td class="tg-0lax">ND</td>
-      <td class="tg-0lax">HWC(C=3)，与alpha满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</td>
+      <td class="tg-0lax">HWC(C=3)，与alpha满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</td>
       <td class="tg-0lax">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">out(aclTensor*)</td>
       <td class="tg-0pky">输出</td>
-      <td class="tg-0pky">输出tensor。</td>
+      <td class="tg-0pky">输出Tensor。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
@@ -170,7 +170,7 @@ aclnnStatus aclnnBlendImagesCustom(
       <td>rgb、alpha、frame的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>rgb、alpha、frame的shape无法做broadcast，rgb和frame支持HWC(C=3)，alpha支持HWC(C=1)。</td>
+      <td>rgb、alpha、frame的shape无法做Broadcast，rgb和frame支持HWC(C=3)，alpha支持HWC(C=1)。</td>
     </tr>
   </tbody>
   </table>
@@ -209,7 +209,7 @@ aclnnStatus aclnnBlendImagesCustom(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>
@@ -227,7 +227,7 @@ aclnnStatus aclnnBlendImagesCustom(
 
 示例代码如下，输入rgb、alpha、frame均为UINT8类型的HWC张量，示例中alpha取255表示完全不透明，因此按公式混合后输出与rgb一致，结果由PrintOutResult打印到终端，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

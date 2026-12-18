@@ -84,7 +84,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0pky">必须与boxes、out数据类型一致。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">NCHW</td>
-      <td class="tg-0pky">4维，为（B，C，inputHeight，inputWidth）<br>表示输入张量一个batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、C、inputHeight、inputWidth不支持0维。</td>
+      <td class="tg-0pky">4维，为（B, C, inputHeight, inputWidth）<br>表示输入张量一个Batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、C、inputHeight、inputWidth不支持0维。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -94,7 +94,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0pky">必须与self、out数据类型一致。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">2维，为（K，5）<br>5代表box相关信息（image_id，x1，y1，x2，y2）<br>K需要与out第0维保持一致。<br>image_id取值范围[0, B)，向下取整到图像id，B为self第0维大小。坐标满足0 &lt;= x1 &lt;= x2 &lt;= inputWidth/spatialScale、0 &lt;= y1 &lt;= y2 &lt;= inputHeight/spatialScale。</td>
+      <td class="tg-0pky">2维，为（K, 5）<br>5代表box相关信息（image_id, x1, y1, x2, y2）<br>K需要与out第0维保持一致。<br>image_id取值范围[0, B)，向下取整到图像id，B为self第0维大小。坐标满足0 &lt;= x1 &lt;= x2 &lt;= inputWidth/spatialScale、0 &lt;= y1 &lt;= y2 &lt;= inputHeight/spatialScale。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -154,7 +154,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0lax">必须与self、boxes数据类型一致。</td>
       <td class="tg-0lax">FLOAT、FLOAT16</td>
       <td class="tg-0lax">NCHW</td>
-      <td class="tg-0lax">4维，为（K，C，pooledHeight，pooledWidth）<br>表示输出张量一个batch内有K个元素，每个元素有C个尺寸为pooledHeight * pooledWidth的特征图。</td>
+      <td class="tg-0lax">4维，为（K, C, pooledHeight, pooledWidth）<br>表示输出张量一个Batch内有K个元素，每个元素有C个尺寸为pooledHeight * pooledWidth的特征图。</td>
       <td class="tg-0lax">√</td>
     </tr>
     <tr>

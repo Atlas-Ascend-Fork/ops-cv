@@ -40,21 +40,21 @@
   $$
   scaleD =\begin{cases}
   scalesD & scalesD>0\&scalesH>0\&scalesW>0\\
-  outputSize[0]/inputSize[2] &  Otherwise\\
+  outputSize[0]/inputSize[2] & Otherwise\\
   \end{cases}
   $$
 
   $$
   scaleH =\begin{cases}
   scalesH & scalesD>0\&scalesH>0\&scalesW>0\\
-  outputSize[1]/inputSize[3] &  Otherwise\\
+  outputSize[1]/inputSize[3] & Otherwise\\
   \end{cases}
   $$
 
   $$
   scaleW =\begin{cases}
   scalesW & scalesD>0\&scalesH>0\&scalesW>0\\
-  outputSize[2]/inputSize[4] &  Otherwise\\
+  outputSize[2]/inputSize[4] & Otherwise\\
   \end{cases}
   $$
 
@@ -343,7 +343,7 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
   $$
 
   $$
-  inputSize\_W/outputSize\_W <=50
+  inputSize\_W/outputSize\_W <= 50
   $$
 
 - 参数`gradOut`、`gradInput`的shape约束：
@@ -361,7 +361,9 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
     - dtype代表输入张量的数据类型。
     - N \* C \* gradOut_D \* gradOut_H < 2^31
     - gradInput_W * gradInput_H < 2^31
+
   - 参数gradOut、gradInput的数据格式不为NCDHW或NDHWC时，输入其他数据格式默认按NCDHW处理。
+
 - 当输入scalesD、scalesH、scalesW的取值均大于0时，参数inputSize、outputSize、scalesD、scalesH、scalesW需要满足如下约束：
 
   $$
@@ -383,7 +385,7 @@ aclnnStatus aclnnUpsampleNearest3dBackward(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

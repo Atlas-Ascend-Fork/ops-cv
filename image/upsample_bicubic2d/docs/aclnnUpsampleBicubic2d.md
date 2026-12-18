@@ -321,14 +321,15 @@ aclnnStatus aclnnUpsampleBicubic2d(
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
-    (self\_H * self\_W + out\_H * out\_W + self\_H * out\_W) * N * C  * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    (self\_H * self\_W + out\_H * out\_W + self\_H * out\_W) * N * C * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：
-    - N代表输入和输出的N轴。
-    - C代表输入和输出的C轴。
-    - dtype代表输入张量的数据类型。
+    - N代表输入和输出的N轴
+    - C代表输入和输出的C轴
+    - dtype代表输入张量的数据类型
     - N \* C \* self_H < 2^31
+
 - 当输入scalesH取值大于0时，参数self、outputSize、scalesH需要满足如下约束：
 
   $$
@@ -348,7 +349,7 @@ aclnnStatus aclnnUpsampleBicubic2d(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -67,8 +67,8 @@
         iz = \frac{(z+1) \cdot D_{in} - 1}{2}, \quad giz\_mult = \frac{D_{in}}{2}
         $$
   2. paddingMode对梯度乘子的影响：
-      - paddingMode="zeros"，`gix_mult`不变
-      - paddingMode="border"，$gix\_mult = gix\_mult × grad\_clip$（反归一化后的像素坐标不满足$0 < coord < (size - 1)$时grad_clip=0，否则为1）
+      - paddingMode="zeros"，`gix_mult`不变。
+      - paddingMode="border"，$gix\_mult = gix\_mult × grad\_clip$（反归一化后的像素坐标不满足$0 < coord < (size - 1)$时grad_clip=0，否则为1）。
       - paddingMode="reflection"，$gix\_mult = gix\_mult × grad\_refl × grad\_clip$（grad_refl是反射坐标变换函数对输入坐标的导数，表示反射后输出坐标随输入坐标变化的方向和速率。取值为-1、0、1）。
   3. 各插值模式的梯度公式：
      - Bilinear
@@ -113,26 +113,26 @@
        $$
 
        $$
-       ix_{bnw} = ix_{tnw}  \\
-       iy_{bnw} = iy_{tnw}  \\
+       ix_{bnw} = ix_{tnw} \\
+       iy_{bnw} = iy_{tnw} \\
        iz_{bnw} = iz_{tnw} + 1 \\
        $$
 
        $$
-       ix_{bne} = ix_{tnw} + 1  \\
+       ix_{bne} = ix_{tnw} + 1 \\
        iy_{bne} = iy_{tnw}  \\
        iz_{bne} = iz_{tnw} + 1 \\
        $$
 
        $$
        ix_{bsw} = ix_{tnw}  \\
-       iy_{bsw} = iy_{tnw} + 1  \\
+       iy_{bsw} = iy_{tnw} + 1 \\
        iz_{bsw} = iz_{tnw} + 1 \\
        $$
 
        $$
        ix_{bse} = ix_{tnw} + 1 \\
-       iy_{bse} = iy_{tnw} + 1  \\
+       iy_{bse} = iy_{tnw} + 1 \\
        iz_{bse} = iz_{tnw} + 1 \\
        $$
 

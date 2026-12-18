@@ -168,7 +168,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
     <tr>
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
-      <td>表示反向计算的输出张量，对应公式中的`gradInput`。</td>
+      <td>表示反向计算的输出Tensor，对应公式中的`gradInput`。</td>
       <td><ul><li>H/W轴不支持空Tensor，支持N轴或C轴为0的空Tensor。</li><li>数据类型和数据格式与入参`gradOut`保持一致。</li><li>shape的N轴、C轴与入参`gradOut`保持一致，H轴、W轴与`inputSize`中的H、W保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、NHWC</td>
@@ -297,7 +297,7 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

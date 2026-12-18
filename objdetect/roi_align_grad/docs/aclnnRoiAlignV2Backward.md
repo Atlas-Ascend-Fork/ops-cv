@@ -75,7 +75,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <th class="tg-0pky">数据类型</th>
       <th class="tg-0pky">数据格式</th>
       <th class="tg-0pky">维度(shape)</th>
-      <th class="tg-0pky">非连续tensor</th>
+      <th class="tg-0pky">非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -85,7 +85,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <td class="tg-0pky">必须与boxes、gradInput数据类型一致。</td>
       <td class="tg-0pky">FLOAT</td>
       <td class="tg-0pky">NCHW</td>
-      <td class="tg-0pky">4维，shape为（K，C，pooledHeight，pooledWidth）<br>表示反向传播的输入梯度张量一个batch内有K个元素，每个元素有C个尺寸为pooledHeight * pooledWidth的特征图。<br>K需要与boxes第0维保持一致。</td>
+      <td class="tg-0pky">4维，shape为（K，C，pooledHeight，pooledWidth）<br>表示反向传播的输入梯度张量一个Batch内有K个元素，每个元素有C个尺寸为pooledHeight * pooledWidth的特征图。<br>K需要与boxes第0维保持一致。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -105,7 +105,7 @@ aclnnStatus aclnnRoiAlignV2Backward(
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">INT64</td>
       <td class="tg-0lax">-</td>
-      <td class="tg-0lax">size大小为4，值为（B，C，inputHeight，inputWidth）<br>表示正向RoiAlign的输入张量一个batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、C、inputHeight、inputWidth均需大于0。</td>
+      <td class="tg-0lax">size大小为4，值为（B，C，inputHeight，inputWidth）<br>表示正向RoiAlign的输入张量一个Batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、C、inputHeight、inputWidth均需大于0。</td>
       <td class="tg-0lax">-</td>
     </tr>
     <tr>
@@ -287,13 +287,13 @@ aclnnStatus aclnnRoiAlignV2Backward(
   <!-- end id9 -->
 - spatialScale：需为有限值且大于0。
 - sample_num/samplingRatio取非负整数，上限INT32_MAX，超出上限按非法参数处理；取0表示自适应采样（max(ceil(roi_size / pooled_size), 1)），当ROI宽或高为0或负值时对应方向的网格数按1处理，该ROI仍会产生梯度贡献。
-- 空tensor：rois数量为0时返回全0；pooledHeight/pooledWidth为0属非法输入。
+- 空Tensor：rois数量为0时返回全0；pooledHeight/pooledWidth为0属非法输入。
 
 ## 调用示例
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

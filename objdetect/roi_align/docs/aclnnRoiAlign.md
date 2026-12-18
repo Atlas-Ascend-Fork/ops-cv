@@ -75,7 +75,7 @@ aclnnStatus aclnnRoiAlign(
       <th class="tg-0pky">数据类型</th>
       <th class="tg-0pky">数据格式</th>
       <th class="tg-0pky">维度(shape)</th>
-      <th class="tg-0pky">非连续tensor</th>
+      <th class="tg-0pky">非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -101,7 +101,7 @@ aclnnStatus aclnnRoiAlign(
     <tr>
       <td class="tg-0lax">batchIndices(aclTensor*)</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">表示每batch对应图像的索引。</td>
+      <td class="tg-0lax">表示每Batch对应图像的索引。</td>
       <td class="tg-0lax">元素需满足0 &lt;= v &lt; self.shape[0]，由调用方保证；算子不对索引取值做运行时校验。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">ND</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnRoiAlign(
     <tr>
       <td class="tg-0lax">outputHeight(int)</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">输出图像的高度。取值范围[1, INT32_MAX]。</td>
+      <td class="tg-0lax">输出图像的高度，取值范围[1, INT32_MAX]。</td>
       <td class="tg-0lax">建议传值1。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">-</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnRoiAlign(
     <tr>
       <td class="tg-0lax">outputWidth(int)</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">输出图像的宽度。取值范围[1, INT32_MAX]。</td>
+      <td class="tg-0lax">输出图像的宽度，取值范围[1, INT32_MAX]。</td>
       <td class="tg-0lax">建议传值1。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">-</td>
@@ -141,7 +141,7 @@ aclnnStatus aclnnRoiAlign(
     <tr>
       <td class="tg-0lax">samplingRatio(int)</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">用于计算每个输出元素在H和W方向上的采样频率。取值范围：大于等于0的整数；建议传值0；取值小于0时接口返回ACLNN_ERR_PARAM_INVALID（161002）。取值范围[0, 46340]（即floor(sqrt(INT32_MAX))）。</td>
+      <td class="tg-0lax">用于计算每个输出元素在H和W方向上的采样频率。取值范围：大于等于0的整数；建议传值0；取值小于0时接口返回ACLNN_ERR_PARAM_INVALID（161002），取值范围[0, 46340]（即floor(sqrt(INT32_MAX))）。</td>
       <td class="tg-0lax">建议传值0。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">-</td>

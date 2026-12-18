@@ -28,13 +28,13 @@
 
   $$
   scale =\begin{cases}
-  outputSize[0] / L &  scales≤0\\
+  outputSize[0] / L & scales≤0\\
   scales & scales>0\\
   \end{cases}
   $$
 
   $$
-  l_{src} = min(floor((l_{dst} + 0.5) / scale),  L - 1)
+  l_{src} = min(floor((l_{dst} + 0.5) / scale), L - 1)
   $$
 
   $$
@@ -262,7 +262,7 @@ aclnnStatus aclnnUpsampleNearestExact1d(
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
-    N *  (ceil(C/16) * 16) * (self\_L + out\_L) * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    N * (ceil(C/16) * 16) * (self\_L + out\_L) * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：

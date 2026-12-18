@@ -205,7 +205,7 @@ aclnnStatus aclnnGridSampler3D(
       <td>interpolationMode（int64_t）</td>
       <td>输入</td>
       <td>表示插值模式，对应公式描述中的`interpolationMode`。</td>
-     <td>支持0：bilinear（双线性插值）、1：nearest（最邻近插值）两种模式。</td>
+     <td>支持0：bilinear（双线性插值）、1：nearest（最近邻插值）两种模式。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -214,7 +214,7 @@ aclnnStatus aclnnGridSampler3D(
     <tr>
       <td>paddingMode（int64_t）</td>
       <td>输入</td>
-      <td>表示grid范围外填充模式，即当grid有超过[-1, 1]范围的值，则按照paddingMode定义的方式处理相应的输出。对应公式描述中的`paddingMode`。</td>
+      <td>表示grid范围外填充模式，即当grid有超过[-1, 1]范围的值，则按照paddingMode定义的方式处理相应的输出，对应公式描述中的`paddingMode`。</td>
       <td>支持0：zeros、1：border、2：reflection三种模式。</td>
       <td>-</td>
       <td>-</td>
@@ -343,7 +343,7 @@ aclnnStatus aclnnGridSampler3D(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

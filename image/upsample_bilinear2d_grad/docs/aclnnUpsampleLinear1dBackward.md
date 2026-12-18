@@ -31,7 +31,7 @@
     2. 根据这个浮点数坐标，计算前后相邻的原始图像的点。
     3. 分别计算相邻点到对应目标点的权重，按照权重相乘累加即可得到目标点值。
   - 具体计算逻辑：
-    缩放方式分为角对齐和边对齐，角对齐（alignCorners为true）表示按照原始图像左上角像素中心点对齐，边对齐（alignCorners为false）表示按照原始图片左上角顶点及两条边对齐，在计算缩放系数和坐标位置时存在差异，则有以下公式：
+    缩放方式分为角对齐和边对齐，角对齐（alignCorners为true）表示按照原始图像左上角像素中心点对齐，边对齐（alignCorners为false）表示按照原始图像左上角顶点及两条边对齐，在计算缩放系数和坐标位置时存在差异，则有以下公式：
 
     $$
     scale =\begin{cases}
@@ -53,7 +53,7 @@
     - 记：
 
       $$
-      x_{0} =int(x'),x_{1} =int(x')+1, lambda_{0} = x_{1}-x', lambda_{1} =   1-lambda_{0}
+      x_{0} =int(x'),x_{1} =int(x')+1, lambda_{0} = x_{1}-x', lambda_{1} = 1-lambda_{0}
       $$
 
     - 则有以下公式：
@@ -152,7 +152,7 @@ aclnnStatus aclnnUpsampleLinear1dBackward(
       <td>alignCorners(bool)</td>
       <td>输入</td>
       <td>BOOL类型参数，对应公式中的`alignCorners`。</td>
-      <td><ul><li>如果设置为True，则输入和输出张量按其角像素的中心点对齐，保留角像素处的值；</li><li>如果设置为False，则输入和输出张量通过其角像素的角点对齐，并且插值使用边缘值对边界外的值进行填充。</li></ul></td>
+      <td><ul><li>如果设置为True，则输入和输出张量按其角像素的中心点对齐，保留角像素处的值。</li><li>如果设置为False，则输入和输出张量通过其角像素的角点对齐，并且插值使用边缘值对边界外的值进行填充。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -315,7 +315,7 @@ aclnnStatus aclnnUpsampleLinear1dBackward(
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
-    (gradOut\_L + out\_L + out\_L) * N * C  * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    (gradOut\_L + out\_L + out\_L) * N * C * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：
@@ -323,6 +323,7 @@ aclnnStatus aclnnUpsampleLinear1dBackward(
     - C代表输入和输出的C轴。
     - dtype代表输入张量的数据类型。
     - N * C < 2^31
+
   - 入参`gradOut`和出参`out`的数据格式不为NCL或ND时，输入其他数据格式默认按照NCL处理。
 
 <!-- npu="A3,910b" id9 -->

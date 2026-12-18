@@ -36,34 +36,34 @@
     $$
     scaleD =\begin{cases}
     scalesD & scalesD>0\\
-    outputSize[0] / self\_D &  Otherwise\\
+    outputSize[0] / self\_D & Otherwise\\
     \end{cases}
     $$
 
     $$
     scaleH =\begin{cases}
     scalesH & scalesH>0\\
-    outputSize[1] / self\_H &  Otherwise\\
+    outputSize[1] / self\_H & Otherwise\\
     \end{cases}
     $$
 
     $$
     scaleW =\begin{cases}
     scalesW & scalesW>0\\
-    outputSize[2] / self\_W &  Otherwise\\
+    outputSize[2] / self\_W & Otherwise\\
     \end{cases}
     $$
 
     $$
-    d_{src} = min(floor(d_{dst} / scaleD),  self\_D - 1)
+    d_{src} = min(floor(d_{dst} / scaleD), self\_D - 1)
     $$
 
     $$
-    h_{src} = min(floor(h_{dst}  / scaleH),  self\_H - 1)
+    h_{src} = min(floor(h_{dst} / scaleH), self\_H - 1)
     $$
 
     $$
-    w_{src} = min(floor(w_{dst}  / scaleW),  self\_W - 1)
+    w_{src} = min(floor(w_{dst} / scaleW), self\_W - 1)
     $$
 
     $$
@@ -336,7 +336,7 @@ aclnnStatus aclnnUpsampleNearest3d(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

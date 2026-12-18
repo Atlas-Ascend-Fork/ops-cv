@@ -102,7 +102,7 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
     <tr>
       <td>gradOut(aclTensor*)</td>
       <td>输入</td>
-      <td>表示反向计算的梯度Tensor，对应公式中的'gradOut'。</td>
+      <td>表示反向计算的梯度Tensor，对应公式中的“gradOut”。</td>
       <td><ul><li>L轴不支持空Tensor。</li>
       <li>当数据格式为ND时，默认按照NCL格式处理。</li>
       <li>输入必须是3维。</li></ul></td>
@@ -134,7 +134,7 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
     <tr>
       <td>scales(double)</td>
       <td>输入</td>
-      <td>表示输出`out`的L维度乘数，对应公式中的'scales'。</td>
+      <td>表示输出`out`的L维度乘数，对应公式中的“scales”。</td>
       <td>scales取值不支持NaN和Inf。</td>
       <td>-</td>
       <td>-</td>
@@ -144,7 +144,7 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
     <tr>
       <td>out(aclTensor*)</td>
       <td>输出</td>
-      <td>表示反向计算的输出张量，对应公式中的'out'。</td>
+      <td>表示反向计算的输出张量，对应公式中的“out”。</td>
       <td><ul><li>L轴不支持空Tensor。</li><li>数据类型与`gradOut`保持一致。</li><li>输入维度必须是3维。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE</td>
       <td>NCL、ND</td>
@@ -200,7 +200,7 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
+      <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
@@ -283,7 +283,7 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

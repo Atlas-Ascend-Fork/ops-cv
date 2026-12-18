@@ -33,23 +33,23 @@
   $$
   scaleH =\begin{cases}
   scalesH & scalesH>0\\
-  outputSize[0] / self\_H &  Otherwise\\
+  outputSize[0] / self\_H & Otherwise\\
   \end{cases}
   $$
 
   $$
   scaleW =\begin{cases}
   scalesW & scalesW>0\\
-  outputSize[1] / self\_W &  Otherwise\\
+  outputSize[1] / self\_W & Otherwise\\
   \end{cases}
   $$
 
   $$
-  h_{src} = min(floor(h_{dst} / scaleH),  self\_H - 1)
+  h_{src} = min(floor(h_{dst} / scaleH), self\_H - 1)
   $$
 
   $$
-  w_{src} = min(floor(w_{dst} / scaleW),  self\_W - 1)
+  w_{src} = min(floor(w_{dst} / scaleW), self\_W - 1)
   $$
 
   $$
@@ -226,7 +226,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
       <td>out的H轴或W轴与outputSize不一致。</td>
     </tr>
     <tr>
-      <td>out的N轴、C轴与入参self保持不一致。</td>
+      <td>out的N轴、C轴与入参self不一致。</td>
     </tr>
     <tr>
       <td>outputSize中存在值为0的元素。</td>
@@ -301,7 +301,7 @@ aclnnStatus aclnnUpsampleNearest2dV2(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -11,7 +11,7 @@
 
 - **示例代码**
 
-   已知GridSample算子功能是提供一个输入Tensor以及一个对应的grid网格，然后根据grid中每个位置提供的坐标信息，将input中对应位置的像素值填充到网格指定的位置，得到最终的输出。您可以从[aclnnGridSampler2D](../../../image/grid_sample/docs/aclnnGridSampler2D.md)中“调用示例”获取示例代码，并将代码文件命名为“**test\_grid\_sampler2\_d.cpp**”。
+   已知GridSample算子功能是提供一个输入Tensor以及一个对应的grid网格，然后根据grid中每个位置提供的坐标信息，将input中对应位置的像素值填充到网格指定的位置，得到最终的输出。可以从[aclnnGridSampler2D](../../../image/grid_sample/docs/aclnnGridSampler2D.md)中“调用示例”获取示例代码，并将代码文件命名为“**test\_grid\_sampler2\_d.cpp**”。
 
 - **CMakeLists文件**
 

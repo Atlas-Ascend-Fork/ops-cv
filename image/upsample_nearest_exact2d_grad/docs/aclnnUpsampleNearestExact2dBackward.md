@@ -29,7 +29,7 @@
 - 接口功能：[aclnnUpsampleNearestExact2d](../../upsample_nearest/docs/aclnnUpsampleNearestExact2d.md)的反向传播。
 - 计算公式：
 
-  对于输入gradOut(N，C，h，w)，输出gradInput上任意一点(N，C，H，W)，则有：
+  对于输入gradOut(N, C, h, w)，输出gradInput上任意一点(N, C, H, W)，则有：
 
   $$
   gradInput(N, C, H, W) = \sum_{h = srcH}^{srcHUp - 1}\sum_{w = srcW}^{srcWUp - 1}gradOut(N, C, h, w)
@@ -324,7 +324,7 @@ aclnnStatus aclnnUpsampleNearestExact2dBackward(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

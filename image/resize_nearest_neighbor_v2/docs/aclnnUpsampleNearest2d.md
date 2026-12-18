@@ -30,11 +30,11 @@
 - 计算公式：
 
   $$
-  h_{src} = min(floor(h_{dst} * scalesH),  H - 1), \ scalesH = self\_H / outputSize[0]
+  h_{src} = min(floor(h_{dst} * scalesH), H - 1), \ scalesH = self\_H / outputSize[0]
   $$
 
   $$
-  w_{src} = min(floor(w_{dst} * scalesW),  W - 1), \ scalesW = self\_W / outputSize[1]
+  w_{src} = min(floor(w_{dst} * scalesW), W - 1), \ scalesW = self\_W / outputSize[1]
   $$
 
   $$
@@ -254,7 +254,7 @@ aclnnStatus aclnnUpsampleNearest2d(
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
-    N *  (ceil(C/16) * 16) * (self\_H * self\_W + out\_H * out\_W) * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    N * (ceil(C/16) * 16) * (self\_H * self\_W + out\_H * out\_W) * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：

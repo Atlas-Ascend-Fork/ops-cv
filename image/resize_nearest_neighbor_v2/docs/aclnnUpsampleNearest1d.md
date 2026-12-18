@@ -31,7 +31,7 @@
 - 计算公式：
 
   $$
-  out(N, C, l) = self(N, C, min(floor(l * scale),  L-1)), \ scale = self\_L / outputSize[0]
+  out(N, C, l) = self(N, C, min(floor(l * scale), L-1)), \ scale = self\_L / outputSize[0]
   $$
 
 ## 函数原型
@@ -226,7 +226,7 @@ aclnnStatus aclnnUpsampleNearest1d(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream，类型为aclrtStream，通过aclrtCreateStream创建后传入。</td>
+      <td>指定执行任务的stream，类型为aclrtStream，通过aclrtCreateStream创建后传入。</td>
     </tr>
   </tbody>
   </table>

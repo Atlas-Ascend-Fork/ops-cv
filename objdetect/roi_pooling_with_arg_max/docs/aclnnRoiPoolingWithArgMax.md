@@ -81,7 +81,7 @@
 
     $(h^*, w^*)$ 为bin内最大值位置（多解取第一个）；空 $R$ 为 -1。
 
-  - **输出Shape**：
+  - **输出shape**：
 
     | 输出 | Shape | 数据类型 |
     |------|--------|----------|
@@ -327,13 +327,13 @@ aclnnStatus aclnnRoiPoolingWithArgMax(
 
 - 确定性计算：
   - aclnnRoiPoolingWithArgMax默认确定性实现。
-- x.shape[0] 表示输入batch数；y、argmax的shape[0] 等于rois.shape[0]（num_rois）。
+- x.shape[0] 表示输入Batch数；y、argmax的shape[0] 等于rois.shape[0]（num_rois）。
 
 ## 调用示例
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。实际调用时需先通过opgen生成`aclnnop/aclnn_roi_pooling_with_arg_max.h`，若生成的头文件或接口签名不同，请以生成接口为准。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

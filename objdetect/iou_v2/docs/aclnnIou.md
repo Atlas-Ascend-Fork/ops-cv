@@ -88,7 +88,7 @@ aclnnStatus aclnnIou(
       <th class="tg-0pky">数据类型</th>
       <th class="tg-0pky">数据格式</th>
       <th class="tg-0pky">维度(shape)</th>
-      <th class="tg-0pky">非连续tensor</th>
+      <th class="tg-0pky">非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -234,7 +234,7 @@ aclnnStatus aclnnIou(
     <tr>
       <td>ACLNN_ERR_RUNTIME_ERROR</td>
       <td>361001</td>
-      <td>API调用npu runtime的接口异常，如SocVersion不支持。</td>
+      <td>API调用NPU Runtime的接口异常，如SocVersion不支持。</td>
     </tr>
   </tbody>
   </table>

@@ -52,15 +52,15 @@
 
   其中：
 
-  - alignCorners为true，表示输入和输出张量的角像素点对齐；alignCorners为false，表示输入和输出张量的边像素点对齐。
-  - 当alignCorners为true且outputSize[0]（或outputSize[1]）等于1时，上式分母outputSize-1为0，此时scaleH（或scaleW）取0.0。
-  - i和j是$W(i, j)$的索引变量。
-  - 输入坐标系中的核支持半径为$R_H=2\max(scaleH, 1)$、$R_W=2\max(scaleW, 1)$。因此下采样（$scale\geq1$）会扩大核窗口；上采样时半径为2。
-  - $kH$和$kW$分别表示核窗口的最大采样点数：$kH=2\lceil R_H\rceil+1$、$kW=2\lceil R_W\rceil+1$。实际窗口按输出位置生成，并裁剪到输入边界。
-  - 权重计算时，H和W方向的输入坐标距离分别乘以$1/scaleH$和$1/scaleW$（对应scale≥1），否则乘以1。该距离缩放与核窗口半径是两个不同量。
+  - alignCorners为true，表示输入和输出张量的角像素点对齐；alignCorners为false，表示输入和输出张量的边像素点对齐
+  - 当alignCorners为true且outputSize[0]（或outputSize[1]）等于1时，上式分母outputSize-1为0，此时scaleH（或scaleW）取0.0
+  - i和j是$W(i, j)$的索引变量
+  - 输入坐标系中的核支持半径为$R_H=2\max(scaleH, 1)$、$R_W=2\max(scaleW, 1)$。因此下采样（$scale\geq1$）会扩大核窗口；上采样时半径为2
+  - $kH$和$kW$分别表示核窗口的最大采样点数：$kH=2\lceil R_H\rceil+1$、$kW=2\lceil R_W\rceil+1$。实际窗口按输出位置生成，并裁剪到输入边界
+  - 权重计算时，H和W方向的输入坐标距离分别乘以$1/scaleH$和$1/scaleW$（对应scale≥1），否则乘以1。该距离缩放与核窗口半径是两个不同量
   - $h_i = |h| - R_H + i$
   - $w_j = |w| - R_W + j$
-  - $f(h_i, w_j)$是原图像在$(h_i, w_j)$的像素值。
+  - $f(h_i, w_j)$是原图像在$(h_i, w_j)$的像素值
   - $W(i, j)$是双三次抗锯齿插值的权重，定义为：
 
     $$
@@ -72,12 +72,12 @@
     $$
 
     其中：
-    - 抗锯齿场景$a=-0.5$。
+    - 抗锯齿场景$a=-0.5$
     - $d = |(h, w) - (h_i, w_j)|$
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnUpsampleBicubic2dAAGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnUpsampleBicubic2dAA”接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnUpsampleBicubic2dAAGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的OP执行器，再调用“aclnnUpsampleBicubic2dAA”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnUpsampleBicubic2dAAGetWorkspaceSize(
@@ -319,21 +319,21 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
 ## 约束说明
 
 - 参数`x`、`out`的shape约束：
-  - 参数`out`的N轴和C轴与`x`保持一致，且C轴、H轴、W轴大于0。
-  - 参数`x`与`out`的数据格式必须一致（同为`ND`或同为`NCHW`）。两者不一致时，算子在tiling阶段校验失败，第一段接口返回内部异常错误码（非入参校验错误码161002）。
-  - 空Tensor：支持N轴为0的空Tensor，此时第一段接口返回成功、workspaceSize为0且不执行计算；参数`x`的C轴、H轴、W轴任一为0时，第一段接口返回161002。
+  - 参数`out`的N轴和C轴与`x`保持一致，且C轴、H轴、W轴大于0
+  - 参数`x`与`out`的数据格式必须一致（同为`ND`或同为`NCHW`）。两者不一致时，算子在tiling阶段校验失败，第一段接口返回内部异常错误码（非入参校验错误码161002）
+  - 空Tensor：支持N轴为0的空Tensor，此时第一段接口返回成功、workspaceSize为0且不执行计算；参数`x`的C轴、H轴、W轴任一为0时，第一段接口返回161002
 - 以下上界由调用者保证，算子不做校验，超出时行为未定义：
-  - 每个维度的取值小于等于2^20。
+  - 每个维度的取值小于等于2^20
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
-    (x\_H * x\_W + out\_H * out\_W + x\_H * out\_W) * N * C  * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    (x\_H * x\_W + out\_H * out\_W + x\_H * out\_W) * N * C * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：
-    - N代表输入和输出的N轴。
-    - C代表输入和输出的C轴。
-    - dtype代表输入张量的数据类型。
+    - N代表输入和输出的N轴
+    - C代表输入和输出的C轴
+    - dtype代表输入张量的数据类型
 
   - N \* C \* x_H < 2^31
 
@@ -347,7 +347,7 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
   $$
 
   $$
-  输入shape的宽度W/outputSize\_W <=50
+  输入shape的宽度W/outputSize\_W <= 50
   $$
 <!-- end id8 -->
 
@@ -383,7 +383,7 @@ aclnnStatus aclnnUpsampleBicubic2dAA(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

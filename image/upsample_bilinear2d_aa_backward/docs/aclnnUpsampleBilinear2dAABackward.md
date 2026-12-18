@@ -50,7 +50,7 @@
   $$
 
   - 其中：
-    - alignCorners为true，表示输入和输出张量的角像素点对齐；alignCorners为false，表示输入和输出张量的边像素点对齐。
+    - alignCorners为true，表示输入和输出张量的角像素点对齐；alignCorners为false，表示输入和输出张量的边像素点对齐
     - $kW$、$kH$分别表示W方向和H方向影响插值点大小的点的数量
     - 如果$scaleH >= 1$，则$kH = floor(scaleH) * 2 + 1$，否则$kH = 3$
     - 如果$scaleW >= 1$，则$kW = floor(scaleW) * 2 + 1$，否则$kW = 3$
@@ -291,17 +291,17 @@ aclnnStatus aclnnUpsampleBilinear2dAABackward(
   >
   > - gradOutput或out的shape任意一维超过2^31-1。
   > - $N * C * outputSize\_H$ > 2^31-1
-  > - 输入数据缩小倍数大于50。即：
+  > - 输入数据缩小倍数大于50，即：
   >
-  >   $$
-  >   outputSize\_H / 输出shape的高度H > 50
-  >   $$
+  > $$
+  > outputSize\_H / 输出shape的高度H > 50
+  > $$
   >
-  >   或者
+  > 或者
   >
-  >   $$
-  >   outputSize\_W / 输出shape的宽度W > 50
-  >   $$
+  > $$
+  > outputSize\_W / 输出shape的宽度W > 50
+  > $$
   <!-- end id10 -->
 
 ## aclnnUpsampleBilinear2dAABackward
@@ -392,7 +392,7 @@ aclnnStatus aclnnUpsampleBilinear2dAABackward(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -116,13 +116,13 @@
       其中：
 
       $$
-      x_{in} = min(round(x),  W_{in} - 1)\\
-      x_{in} = max(x_{in},  0)
+      x_{in} = min(round(x), W_{in} - 1)\\
+      x_{in} = max(x_{in}, 0)
       $$
 
       $$
-      y_{in} = min(round(y),  H_{in} - 1)\\
-      y_{in} = max(y_{in},  0)
+      y_{in} = min(round(y), H_{in} - 1)\\
+      y_{in} = max(y_{in}, 0)
       $$
 
     - interpolationMode=2，表示取(x, y)周围十六个坐标的加权平均值。
@@ -409,7 +409,7 @@ aclnnStatus aclnnGridSampler2D(
 
 - 参数`input`、`grid`、`out`的数据格式只支持(N, C, H, W)，当输入其他数据格式时，默认按照(N, C, H, W)格式处理。
 - 输入`input`的（H轴的大小 * W轴的大小）< INT32的最大值。
-- 输入`input`的（C轴的大小 \* （H轴的大小 \* W轴的大小 - 1） \* sizeof（T）） > INT32的最大值时，精度可能产生偏差。
+- 输入`input`的（C轴的大小 \*（H轴的大小 \* W轴的大小 - 1）\* sizeof（T））> INT32的最大值时，精度可能产生偏差。
 - 当grid的输入值*图像（长或宽）大于24位的二进制数（16777216）时，采样点可能存在误差，精度可能产生偏差。
 - 如果grid含有大量超过[-1, 1]范围的数据，使用zeros或者border的填充策略时，计算结果中的值会大量重复。
 
@@ -428,7 +428,7 @@ aclnnStatus aclnnGridSampler2D(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

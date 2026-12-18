@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：实现RoiPoolingWithArgMax的反向。遍历每个ROI的池化结果，将feature map坐标上的反向梯度贡献累加，即完成整张图上的反向计算。
+- 接口功能：实现RoiPoolingWithArgMax的反向。遍历每个ROI的池化结果，将特征图坐标上的反向梯度贡献累加，即完成整张图上的反向计算。
 - 计算公式：
 
   $$
@@ -33,7 +33,7 @@
   其中，
 
   $$
-  [i = i^*(r,j)]  = \begin{cases} 1, & i = i^*(r,j) \\ 0, & otherwise \end{cases}
+  [i = i^*(r,j)] = \begin{cases} 1, & i = i^*(r,j) \\ 0, & otherwise \end{cases}
   $$
 
   判决函数`[i = i^*(r,j)]`表示i节点是否被候选区域r的第j个输出节点选为最大值输出。

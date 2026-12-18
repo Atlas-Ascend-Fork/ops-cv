@@ -316,7 +316,7 @@ aclnnStatus aclnnUpsampleBicubic2dBackward(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>
@@ -358,15 +358,15 @@ aclnnStatus aclnnUpsampleBicubic2dBackward(
 
   aclnnUpsampleBicubic2dBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。当满足如下条件时不支持确定性计算：
   - $inputSize\_W$ > 130000
-  - $inputSize\_H$/$outputSize\_H$ >=50
-  - $inputSize\_W$/$outputSize\_W$ >=50 && $inputSize\_N$ \* $inputSize\_C$ \* $inputSize\_H$ > $inputSize\_W$ \* 0.5
+  - $inputSize\_H$/$outputSize\_H$ >= 50
+  - $inputSize\_W$/$outputSize\_W$ >= 50 && $inputSize\_N$ \* $inputSize\_C$ \* $inputSize\_H$ > $inputSize\_W$ \* 0.5
   - $inputSize\_H$/$outputSize\_H$ < 0.02 && $inputSize\_W$/$outputSize\_W$ < 0.02 && $inputSize\_N$ \* $inputSize\_C$ \* $inputSize\_H$ > $inputSize\_W$ \* 10000
 
 ## 调用示例
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

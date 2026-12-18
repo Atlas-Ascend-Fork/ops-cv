@@ -32,18 +32,18 @@
 
   $$
   scale =\begin{cases}
-  outputSize[0] / self\_L &  scaleL≤0\\
+  outputSize[0] / self\_L & scaleL≤0\\
   scaleL & scaleL>0\\
   \end{cases}
   $$
 
   $$
-  out(N, C, l) = self(N, C, min(floor(l / scale),  L-1))
+  out(N, C, l) = self(N, C, min(floor(l / scale), L-1))
   $$
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnUpsampleNearest1dV2GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnUpsampleNearest1dV2”接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnUpsampleNearest1dV2GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的OP执行器，再调用“aclnnUpsampleNearest1dV2”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnUpsampleNearest1dV2GetWorkspaceSize(
@@ -269,7 +269,7 @@ aclnnStatus aclnnUpsampleNearest1dV2(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

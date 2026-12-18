@@ -79,7 +79,7 @@ aclnnStatus aclnnMrgbaCustom(
       <th class="tg-0pky">数据类型</th>
       <th class="tg-0pky">数据格式</th>
       <th class="tg-0pky">维度(shape)</th>
-      <th class="tg-0pky">非连续tensor</th>
+      <th class="tg-0pky">非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -89,7 +89,7 @@ aclnnStatus aclnnMrgbaCustom(
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">HWC(C=3)，与alpha满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</td>
+      <td class="tg-0pky">HWC(C=3)，与alpha满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -99,13 +99,13 @@ aclnnStatus aclnnMrgbaCustom(
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
-      <td class="tg-0pky">HWC(C=1)，与rgb满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</td>
+      <td class="tg-0pky">HWC(C=1)，与rgb满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
       <td class="tg-0pky">out(aclTensor*)</td>
       <td class="tg-0pky">输出</td>
-      <td class="tg-0pky">输出tensor。</td>
+      <td class="tg-0pky">输出Tensor。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
@@ -202,7 +202,7 @@ aclnnStatus aclnnMrgbaCustom(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>
@@ -220,7 +220,7 @@ aclnnStatus aclnnMrgbaCustom(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -75,11 +75,11 @@
     - 记：
 
       $$
-      x_{0} =int(x'),x_{1} =int(x')+1, lambda_{0} = x_{1}-x', lambda_{1} =   1-lambda_{0}
+      x_{0} =int(x'),x_{1} =int(x')+1, lambda_{0} = x_{1}-x', lambda_{1} = 1-lambda_{0}
       $$
 
       $$
-      y_{0} =int(y'),y_{1} =int(y')+1, lambdb_{0} = y_{1}-y', lambdb_{1} =   1-lambdb_{0}
+      y_{0} =int(y'),y_{1} =int(y')+1, lambdb_{0} = y_{1}-y', lambdb_{1} = 1-lambdb_{0}
       $$
 
     - 则有以下公式：
@@ -158,7 +158,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardV2(
     <tr>
       <td>outputSize(aclIntArray*)</td>
       <td>输入</td>
-      <td>表示输入`gradOut`在H和W维度上的空间大小。对应公式中的`outputSize`。</td>
+      <td>表示输入`gradOut`在H和W维度上的空间大小，对应公式中的`outputSize`。</td>
       <td>size为2，且各元素均大于零。</td>
       <td>INT64</td>
       <td>-</td>
@@ -168,7 +168,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardV2(
     <tr>
       <td>inputSize(aclIntArray*)</td>
       <td>输入</td>
-      <td>表示输出`out`分别在N、C、H和W维度上的空间大小。对应公式中的`inputSize`。</td>
+      <td>表示输出`out`分别在N、C、H和W维度上的空间大小，对应公式中的`inputSize`。</td>
       <td>size为4，且各元素均大于零。</td>
       <td>INT64</td>
       <td>-</td>
@@ -356,14 +356,15 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardV2(
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
-    (gradOut\_H * gradOut\_W + out\_H * out\_W + gradOut\_H * out\_W) * N * C  * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    (gradOut\_H * gradOut\_W + out\_H * out\_W + gradOut\_H * out\_W) * N * C * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：
-    - N代表输入和输出的N轴。
-    - C代表输入和输出的C轴。
-    - dtype代表输入张量的数据类型。
+    - N代表输入和输出的N轴
+    - C代表输入和输出的C轴
+    - dtype代表输入张量的数据类型
     - N \* C \* gradOut_H < 2^31
+
 - 参数inputSize、outputSize、scalesH、scalesW需要满足如下约束：
 
   $$
@@ -387,7 +388,7 @@ aclnnStatus aclnnUpsampleBilinear2dBackwardV2(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -330,18 +330,18 @@ aclnnStatus aclnnUpsampleBicubic2dAAGrad(
 ## 约束说明
 
 - 参数`gradOutput`、`out`的shape约束：
-  - 每个维度的取值小于等于2^20。
-  - 参数`out`的N轴和C轴与`gradOutput`保持一致。
+  - 每个维度的取值小于等于2^20
+  - 参数`out`的N轴和C轴与`gradOutput`保持一致
   - 内存占用需要满足如下条件：
 
     $$
-    (gradOutput\_H * gradOutput\_W + out\_H * out\_W + gradOutput\_H * out\_W) * N * C  * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    (gradOutput\_H * gradOutput\_W + out\_H * out\_W + gradOutput\_H * out\_W) * N * C * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：
-    - N代表输入和输出的N轴。
-    - C代表输入和输出的C轴。
-    - dtype代表输入张量的数据类型。
+    - N代表输入和输出的N轴
+    - C代表输入和输出的C轴
+    - dtype代表输入张量的数据类型
 
   - N \* C \* gradOutput_H < 2^31
 
@@ -355,7 +355,7 @@ aclnnStatus aclnnUpsampleBicubic2dAAGrad(
   $$
 
   $$
-  outputSize\_W / 输出shape的宽度W <=50
+  outputSize\_W / 输出shape的宽度W <= 50
   $$
 
 <!-- end id7 -->

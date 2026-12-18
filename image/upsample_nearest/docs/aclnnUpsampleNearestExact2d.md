@@ -28,24 +28,24 @@
 
   $$
   scaleH =\begin{cases}
-  outputSize[0] / H &  scalesH≤0\\
+  outputSize[0] / H & scalesH≤0\\
   scalesH & scalesH>0\\
   \end{cases}
   $$
 
   $$
   scaleW =\begin{cases}
-  outputSize[1] / W &  scalesW≤0\\
+  outputSize[1] / W & scalesW≤0\\
   scalesW & scalesW>0\\
   \end{cases}
   $$
 
   $$
-  h_{src} = min(floor((h_{dst} + 0.5) / scaleH),  H - 1)
+  h_{src} = min(floor((h_{dst} + 0.5) / scaleH), H - 1)
   $$
 
   $$
-  w_{src} = min(floor((w_{dst} + 0.5) / scaleW),  W - 1)
+  w_{src} = min(floor((w_{dst} + 0.5) / scaleW), W - 1)
   $$
 
   $$
@@ -289,7 +289,7 @@ aclnnStatus aclnnUpsampleNearestExact2d(
   - 内存占用需小于60GB。内存占用的计算公式如下：
 
     $$
-    N *  (ceil(C/16) * 16) * (self\_H * self\_W + out\_H * out\_W) * sizeof(dtype) < 60 * 1024 * 1024 * 1024
+    N * (ceil(C/16) * 16) * (self\_H * self\_W + out\_H * out\_W) * sizeof(dtype) < 60 * 1024 * 1024 * 1024
     $$
 
     其中：

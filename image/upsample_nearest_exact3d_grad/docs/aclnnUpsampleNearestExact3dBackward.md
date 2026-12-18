@@ -40,21 +40,21 @@
   $$
   scaleD =\begin{cases}
   scalesD & scalesD>0\&scalesH>0\&scalesW>0\\
-  outputSize[0]/inputSize[2] &  Otherwise\\
+  outputSize[0]/inputSize[2] & Otherwise\\
   \end{cases}
   $$
 
   $$
   scaleH =\begin{cases}
   scalesH & scalesD>0\&scalesH>0\&scalesW>0\\
-  outputSize[1]/inputSize[3] &  Otherwise\\
+  outputSize[1]/inputSize[3] & Otherwise\\
   \end{cases}
   $$
 
   $$
   scaleW =\begin{cases}
   scalesW & scalesD>0\&scalesH>0\&scalesW>0\\
-  outputSize[2]/inputSize[4] &  Otherwise\\
+  outputSize[2]/inputSize[4] & Otherwise\\
   \end{cases}
   $$
 
@@ -350,7 +350,9 @@ aclnnStatus aclnnUpsampleNearestExact3dBackward(
     - dtype代表输入张量的数据类型。
     - N \* C \* gradOut_D \* gradOut_H < 2^31
     - gradInput_W * gradInput_H < 2^31
+
   - 参数gradOut、gradInput的数据格式不为NCDHW或NDHWC时，输入其他数据格式默认按NCDHW处理。
+
 - 反向接口的输入数据缩小倍数必须小于等于50，即：
 
   $$

@@ -52,11 +52,11 @@
 
   其中：
 
-  - alignCorners为true，表示输入和输出张量的角像素点对齐；alignCorners为false，表示输入和输出张量的边像素点对齐。
-  - $kW$、$kH$分别表示W方向和H方向影响插值点大小的点的数量。
+  - alignCorners为true，表示输入和输出张量的角像素点对齐；alignCorners为false，表示输入和输出张量的边像素点对齐
+  - $kW$、$kH$分别表示W方向和H方向影响插值点大小的点的数量
   - 如果$scaleH >= 1$，则$kH = floor(scaleH) * 2 + 1$，否则$kH = 3$
   - 如果$scaleW >= 1$，则$kW = floor(scaleW) * 2 + 1$，否则$kW = 3$
-  - $f(h_i, w_j)$是原图像在$(h_i, w_j)$的像素值。
+  - $f(h_i, w_j)$是原图像在$(h_i, w_j)$的像素值
   - $w(i)$、$w(j)$是双线性抗锯齿插值的W方向和H方向权重，计算公式为：
 
     $$
@@ -348,7 +348,7 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
