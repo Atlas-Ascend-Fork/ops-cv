@@ -240,7 +240,7 @@ aclnnStatus aclnnGridSampler3DBackward(
       <td>表示反向传播过程中上一层的输出梯度，对应公式描述中的`grad`。</td>
       <td><ul><li>支持空Tensor。</li><li>数据类型与`input`的数据类型一致。</li><li>当数据类型为DOUBLE时，数据格式不支持NDHWC。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE</td>
-      <td>NCDHW、NDHWC</td>
+      <td>NCDHW、ND、NDHWC</td>
       <td>5</td>
       <td>√</td>
     </tr>
@@ -250,7 +250,7 @@ aclnnStatus aclnnGridSampler3DBackward(
       <td>表示反向传播的输入张量，对应公式描述中的`input`。</td>
       <td><ul><li>支持空Tensor。</li><li>当数据类型为DOUBLE时，数据格式不支持NDHWC。</li><li>当数据格式为NDHWC时，C轴取值不可超过2048。</li><li>`input`和`gradOutput`的N轴和C轴的值保持一致，且`input`的D、H、W值不可为0。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE</td>
-      <td>NCDHW、NDHWC</td>
+      <td>NCDHW、ND、NDHWC</td>
       <td>5</td>
       <td>√</td>
     </tr>
@@ -310,7 +310,7 @@ aclnnStatus aclnnGridSampler3DBackward(
       <td>表示反向传播的输出梯度，对应公式描述中的`dx`。</td>
       <td><ul><li>支持空Tensor。</li><li>数据类型、数据格式和shape与`input`的数据类型、数据格式和shape保持一致。</li><li>当数据类型为DOUBLE时，数据格式不支持NDHWC。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE</td>
-      <td>NCDHW、NDHWC</td>
+      <td>NCDHW、ND、NDHWC</td>
       <td>5</td>
       <td>√</td>
     </tr>
@@ -375,11 +375,11 @@ aclnnStatus aclnnGridSampler3DBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOutput、input、grid、inputGrad或gridGrad是空指针。</td>
+      <td>传入的gradOutput、input、grid、inputGrad、gridGrad或outputMask是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>gradOutput、input、grid、inputGrad或gridGrad的数据类型不在支持的范围之内或数据类型不一致。</td>
     </tr>
     <tr>
@@ -389,7 +389,19 @@ aclnnStatus aclnnGridSampler3DBackward(
       <td>gradOutput、input、grid、inputGrad、gridGrad的维度关系不匹配。</td>
     </tr>
     <tr>
+      <td>gradOutput、input、grid、inputGrad、gridGrad的数据格式不在支持的范围之内，或gradOutput、inputGrad与input的数据格式不一致。</td>
+    </tr>
+    <tr>
       <td>input的数据格式为NDHWC，且C轴取值大于2048。</td>
+    </tr>
+    <tr>
+      <td>当数据类型为DOUBLE时，gradOutput、input或inputGrad的数据格式为NDHWC。</td>
+    </tr>
+    <tr>
+      <td>outputMask的元素个数不为2。</td>
+    </tr>
+    <tr>
+      <td>input的D、H、W维度值为0，或grid最后一维的值不等于3。</td>
     </tr>
   </tbody></table>
 

@@ -193,14 +193,14 @@
       <td>输入</td>
       <td>表示反向传播过程中上一层的输出梯度，对应公式描述中的`grad`。数据类型与`x`的数据类型一致。当数据类型DOUBLE时，数据格式不支持NDHWC。</td>
       <td>FLOAT16、FLOAT32、DOUBLE、BFLOAT16</td>
-      <td>NCDHW、NDHWC</td>
+      <td>NCDHW、ND、NDHWC</td>
     </tr>
     <tr>
       <td>x</td>
       <td>输入</td>
       <td>表示反向传播的输入张量，对应公式描述中的`input`。shape仅支持五维，且需满足`x`和`grad`的N轴和C轴的值保持一致，x的D，H，W值不可为0。</td>
       <td>FLOAT16、FLOAT32、DOUBLE、BFLOAT16</td>
-      <td>NCDHW、NDHWC</td>
+      <td>NCDHW、ND、NDHWC</td>
     </tr>
     <tr>
       <td>grid</td>
@@ -235,7 +235,7 @@
       <td>输出</td>
       <td>表示反向传播的输出梯度，对应公式描述中的`dx`。数据类型、数据格式和shape与`x`的数据类型、数据格式和shape保持一致。</td>
       <td>FLOAT16、FLOAT32、DOUBLE、BFLOAT16</td>
-      <td>NCDHW、NDHWC</td>
+      <td>NCDHW、ND、NDHWC</td>
     </tr>
     <tr>
       <td>dgrid</td>

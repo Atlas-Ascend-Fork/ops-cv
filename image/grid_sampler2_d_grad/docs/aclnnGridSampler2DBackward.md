@@ -439,11 +439,11 @@ aclnnStatus aclnnGridSampler2DBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOutput、input、grid、inputGrad、gridGrad是空指针。</td>
+      <td>传入的gradOutput、input、grid、inputGrad、gridGrad或outputMask是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="11">161002</td>
+      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="12">161002</td>
       <td>gradOutput、input、grid、inputGrad、gridGrad的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -473,6 +473,9 @@ aclnnStatus aclnnGridSampler2DBackward(
     </tr>
     <tr>
       <td>input的shape和inputGrad的shape不一致，或grid的shape和gridGrad的shape不一致。</td>
+    </tr>
+    <tr>
+      <td>outputMask的元素个数不为2。</td>
     </tr>
   </tbody></table>
 

@@ -195,14 +195,14 @@ English | [简体中文](./README.md)
       <td>Input</td>
       <td>Output gradient of the upper layer in the backpropagation process. It corresponds to `grad` in the formula description. Its data type is the same as that of `x`. When the data type is DOUBLE, the data format does not support NDHWC.</td>
       <td>FLOAT16, FLOAT32, DOUBLE, BFLOAT16</td>
-      <td>NCDHW, NDHWC</td>
+      <td>NCDHW, ND, NDHWC</td>
     </tr>
     <tr>
       <td>x</td>
       <td>Input</td>
       <td>Input tensor of the backpropagation. It corresponds to `input` in the formula description. The shape supports only five dimensions. The N axis and C axis values of `x` and `grad` must be the same, and the D, H, and W values of x cannot be 0.</td>
       <td>FLOAT16, FLOAT32, DOUBLE, BFLOAT16</td>
-      <td>NCDHW, NDHWC</td>
+      <td>NCDHW, ND, NDHWC</td>
     </tr>
     <tr>
       <td>grid</td>
@@ -237,7 +237,7 @@ English | [简体中文](./README.md)
       <td>Output</td>
       <td>Output gradient of the backpropagation. It corresponds to `dx` in the formula description. Its data type, data format, and shape are the same as the data type, data format, and shape of `x`.</td>
       <td>FLOAT16, FLOAT32, DOUBLE, BFLOAT16</td>
-      <td>NCDHW, NDHWC</td>
+      <td>NCDHW, ND, NDHWC</td>
     </tr>
     <tr>
       <td>dgrid</td>
