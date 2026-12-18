@@ -33,7 +33,16 @@ struct YoloCompileInfo {
     std::string _pattern;
 };
 
-static int64_t CeilDiv(int64_t a, int64_t b) { return (a + b - 1) / b; }
+static int64_t CeilDiv(int64_t a, int64_t b) { return a / b + ((a % b) != 0 ? 1 : 0); }
+
+static bool SafeAdd(int64_t a, int64_t b, int64_t& out)
+{
+    if (a < 0 || b < 0 || a > std::numeric_limits<int64_t>::max() - b) {
+        return false;
+    }
+    out = a + b;
+    return true;
+}
 
 static bool SafeMul(int64_t a, int64_t b, int64_t& out)
 {
@@ -45,6 +54,18 @@ static bool SafeMul(int64_t a, int64_t b, int64_t& out)
     }
     out = a * b;
     return true;
+}
+
+// Compute CeilX(count * 2 + 32, 32) / 2 without overflowing int64.
+static bool AlignedOutputWidth(int64_t count, int64_t& out)
+{
+    int64_t doubled = 0;
+    int64_t padded = 0;
+    int64_t rounded = 0;
+    if (!SafeMul(count, 2, doubled) || !SafeAdd(doubled, 32, padded) || !SafeAdd(padded, 31, rounded)) {
+        return false;
+    }
+    return SafeMul(rounded / 32, 16, out);
 }
 
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
@@ -313,15 +334,14 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
     // CeilX(size, 32) = (size + 31) / 32 * 32
     // ceilHW = CeilX(HW * 2 + 32, 32) / 2
     // ceilBoxesHw = CeilX(boxes * HW * 2 + 32, 32) / 2
-    int64_t hw2 = 0;
     int64_t boxesHw = 0;
-    int64_t boxesHw2 = 0;
-    OP_CHECK_IF(!SafeMul(HW, 2, hw2) || !SafeMul(boxes, HW, boxesHw) || !SafeMul(boxesHw, 2, boxesHw2),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow",
-                                                      "The aligned output dimension overflows int64"),
-                return ge::GRAPH_FAILED);
-    int64_t ceilHW = (hw2 + 32 + 31) / 32 * 32 / 2;
-    int64_t ceilBoxesHw = (boxesHw2 + 32 + 31) / 32 * 32 / 2;
+    int64_t ceilHW = 0;
+    int64_t ceilBoxesHw = 0;
+    OP_CHECK_IF(
+        !SafeMul(boxes, HW, boxesHw) || !AlignedOutputWidth(HW, ceilHW) || !AlignedOutputWidth(boxesHw, ceilBoxesHw),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow",
+                                              "The aligned output dimension overflows int64"),
+        return ge::GRAPH_FAILED);
 
     // Validate that every element count the kernel will compute fits in int64. The kernel
     // uses the same evaluation order to select a 32/64-bit index width, so accepting only
@@ -361,7 +381,7 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
     // boxes * HW == UNIT_FLOATS, the coord row stage fits ROW_STAGE_FLOATS, and both pads fit the
     // Duplicate band. Keep this in sync with the gate in yolo_simd_channel_permute.h.
     if (useChannelPermute) {
-        const int64_t unitFloats = boxes * HW;
+        const int64_t unitFloats = boxesHw;
         const int64_t padCls = ceilBoxesHw - unitFloats;
         const int64_t padCoord = ceilHW - HW;
         useChannelPermute = (unitFloats == CHANNEL_PERMUTE_UNIT_FLOATS && ceilHW <= CHANNEL_PERMUTE_ROW_FLOATS &&
@@ -378,7 +398,7 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
     int64_t simdTotalBlocks = 0;
     int64_t simdCoreNum = needCoreNum;
     if (useSimd) {
-        simdBlocksPerImg = CeilDiv(boxes * HW, static_cast<int64_t>(YOLO_SIMD_BLOCK));
+        simdBlocksPerImg = CeilDiv(boxesHw, static_cast<int64_t>(YOLO_SIMD_BLOCK));
         OP_CHECK_IF(!SafeMul(N, simdBlocksPerImg, simdTotalBlocks),
                     OP_LOGE(context, "N * ceil(boxes*HW/BLOCK) overflows int64"), return ge::GRAPH_FAILED);
         simdCoreNum = (simdTotalBlocks < coreNum) ? simdTotalBlocks : coreNum;

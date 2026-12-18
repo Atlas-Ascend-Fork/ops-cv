@@ -56,13 +56,13 @@ public:
 
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR coord, GM_ADDR obj, GM_ADDR cls, const YoloTilingData* tiling)
     {
-        boxes_ = static_cast<uint32_t>(tiling->boxes);
-        hw_ = static_cast<uint32_t>(tiling->HW);
-        ceilHW_ = static_cast<uint32_t>(tiling->ceilHW);
-        ceilBoxesHw_ = static_cast<uint32_t>(tiling->ceilBoxesHw);
-        classes_ = static_cast<uint32_t>(tiling->classes);
+        boxes_ = static_cast<uint64_t>(tiling->boxes);
+        hw_ = static_cast<uint64_t>(tiling->HW);
+        ceilHW_ = static_cast<uint64_t>(tiling->ceilHW);
+        ceilBoxesHw_ = static_cast<uint64_t>(tiling->ceilBoxesHw);
+        classes_ = static_cast<uint64_t>(tiling->classes);
         unitsPerImage_ = COORDS + 1 + classes_;
-        numUnits_ = static_cast<uint32_t>(tiling->N) * unitsPerImage_;
+        numUnits_ = static_cast<uint64_t>(tiling->N) * unitsPerImage_;
         padCls_ = ceilBoxesHw_ - UNIT_FLOATS;
         padCoord_ = ceilHW_ - hw_;
 
@@ -81,15 +81,15 @@ public:
 
     __aicore__ inline void Process()
     {
-        const uint32_t core = GetBlockIdx();
-        const uint32_t coreNum = GetBlockNum();
-        const uint32_t perCore = numUnits_ / coreNum;
-        const uint32_t remainder = numUnits_ % coreNum;
-        uint32_t u = core * perCore + (core < remainder ? core : remainder);
-        const uint32_t count = perCore + (core < remainder ? 1u : 0u);
-        for (uint32_t i = 0; i < count; ++i, ++u) {
-            const uint32_t img = u / unitsPerImage_;
-            const uint32_t coef = u % unitsPerImage_;
+        const uint64_t core = GetBlockIdx();
+        const uint64_t coreNum = GetBlockNum();
+        const uint64_t perCore = numUnits_ / coreNum;
+        const uint64_t remainder = numUnits_ % coreNum;
+        uint64_t u = core * perCore + (core < remainder ? core : remainder);
+        const uint64_t count = perCore + (core < remainder ? 1ULL : 0ULL);
+        for (uint64_t i = 0; i < count; ++i, ++u) {
+            const uint64_t img = u / unitsPerImage_;
+            const uint32_t coef = static_cast<uint32_t>(u % unitsPerImage_);
             if (coef < COORDS) {
                 CoordUnit(img, coef);
             } else if (coef == COORDS) {
@@ -111,23 +111,23 @@ private:
     }
 
     // One class or obj unit: 8 contiguous sub-blocks, identity for the tile base.
-    __aicore__ inline void BlockUnit(uint32_t u, uint32_t img, GlobalTensor<float>& dst)
+    __aicore__ inline void BlockUnit(uint64_t u, uint64_t img, GlobalTensor<float>& dst)
     {
-        const uint32_t srcBase = u * UNIT_FLOATS;
-        uint32_t dstBase;
+        const uint64_t srcBase = u * UNIT_FLOATS;
+        uint64_t dstBase;
         if (u % unitsPerImage_ == COORDS) {
             dstBase = img * ceilBoxesHw_;
         } else {
-            const uint32_t k = (u % unitsPerImage_) - (COORDS + 1);
+            const uint64_t k = (u % unitsPerImage_) - (COORDS + 1);
             dstBase = (img * classes_ + k) * ceilBoxesHw_;
         }
         for (uint32_t s = 0; s < SUB_BLOCKS; ++s) {
             const bool last = (s == SUB_BLOCKS - 1);
             const uint32_t len = last ? (UNIT_FLOATS - (SUB_BLOCKS - 1) * SUB_FLOATS) : SUB_FLOATS;
-            const uint32_t outLen = last ? (len + padCls_) : len;
+            const uint32_t outLen = last ? (len + static_cast<uint32_t>(padCls_)) : len;
 
             LocalTensor<float> inBuf = inQue_.AllocTensor<float>();
-            DataCopy(inBuf, xGm_[srcBase + s * SUB_FLOATS], len);
+            DataCopy(inBuf, xGm_[srcBase + static_cast<uint64_t>(s) * SUB_FLOATS], len);
             inQue_.EnQue(inBuf);
             inBuf = inQue_.DeQue<float>();
 
@@ -140,14 +140,14 @@ private:
             inQue_.FreeTensor(inBuf);
 
             outBuf = outQue_.DeQue<float>();
-            DataCopy(dst[dstBase + s * SUB_FLOATS], outBuf, outLen);
+            DataCopy(dst[dstBase + static_cast<uint64_t>(s) * SUB_FLOATS], outBuf, outLen);
             outQue_.FreeTensor(outBuf);
         }
     }
 
     // One coord unit: boxes destination rows of ceilHW floats, source row = b*HW of the unit.
     // coordIdx: coef 0 -> 0 sigmoid, coef 1 -> 1 sigmoid, coef 2 (w) -> 3 move, coef 3 (h) -> 2 move.
-    __aicore__ inline void CoordUnit(uint32_t img, uint32_t coef)
+    __aicore__ inline void CoordUnit(uint64_t img, uint32_t coef)
     {
         uint32_t coordIdx;
         if (coef == 0) {
@@ -160,12 +160,12 @@ private:
             coordIdx = 2;
         }
         const bool isSigmoid = (coef < 2);
-        const uint32_t srcCenter = (img * unitsPerImage_ + coef) * UNIT_FLOATS;
-        const uint32_t dstCenter = (img * COORDS * boxes_ + coordIdx * boxes_) * ceilHW_;
+        const uint64_t srcCenter = (img * unitsPerImage_ + coef) * UNIT_FLOATS;
+        const uint64_t dstCenter = (img * COORDS * boxes_ + static_cast<uint64_t>(coordIdx) * boxes_) * ceilHW_;
         DataCopyPadExtParams<float> padParams{false, 0, 0, 0.0f};
         const DataCopyExtParams extParams{1, static_cast<uint32_t>(hw_ * sizeof(float)), 0, 0, 0};
         const int32_t hwCount = static_cast<int32_t>(hw_);
-        for (uint32_t b = 0; b < boxes_; ++b) {
+        for (uint64_t b = 0; b < boxes_; ++b) {
             LocalTensor<float> inRow = rowInQue_.AllocTensor<float>();
             DataCopyPad(inRow, xGm_[srcCenter + b * hw_], extParams, padParams);
             rowInQue_.EnQue(inRow);
@@ -177,7 +177,7 @@ private:
             // HW real values; the 22-float tail keeps its zero.
             Duplicate(outRow, 0.0f, static_cast<int32_t>(ROW_STAGE_FLOATS));
             if (isSigmoid) {
-                Sigmoid(outRow, inRow, hw_);
+                Sigmoid(outRow, inRow, static_cast<uint32_t>(hw_));
             } else {
                 Muls(outRow, inRow, 1.0f, hwCount);
             }
@@ -185,21 +185,21 @@ private:
             rowInQue_.FreeTensor(inRow);
 
             outRow = outQue_.DeQue<float>();
-            DataCopy(coordGm_[dstCenter + b * ceilHW_], outRow, ceilHW_);
+            DataCopy(coordGm_[dstCenter + b * ceilHW_], outRow, static_cast<uint32_t>(ceilHW_));
             outQue_.FreeTensor(outRow);
         }
     }
 
     TPipe* pipe_;
-    uint32_t boxes_ = 0;
-    uint32_t hw_ = 0;
-    uint32_t ceilHW_ = 0;
-    uint32_t ceilBoxesHw_ = 0;
-    uint32_t classes_ = 0;
-    uint32_t unitsPerImage_ = 0;
-    uint32_t numUnits_ = 0;
-    uint32_t padCls_ = 0;
-    uint32_t padCoord_ = 0;
+    uint64_t boxes_ = 0;
+    uint64_t hw_ = 0;
+    uint64_t ceilHW_ = 0;
+    uint64_t ceilBoxesHw_ = 0;
+    uint64_t classes_ = 0;
+    uint64_t unitsPerImage_ = 0;
+    uint64_t numUnits_ = 0;
+    uint64_t padCls_ = 0;
+    uint64_t padCoord_ = 0;
     GlobalTensor<float> xGm_;
     GlobalTensor<float> coordGm_;
     GlobalTensor<float> objGm_;
@@ -221,10 +221,10 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR coord_data, GM_ADDR obj_prob, 
 {
 #if __NPU_ARCH__ == 3510
     if constexpr (std::is_same<T, float>::value) {
-        const uint32_t unitFloats = static_cast<uint32_t>(tilingData->boxes) * static_cast<uint32_t>(tilingData->HW);
-        const uint32_t ceilHW = static_cast<uint32_t>(tilingData->ceilHW);
-        const uint32_t padCls = static_cast<uint32_t>(tilingData->ceilBoxesHw) - unitFloats;
-        const uint32_t padCoord = ceilHW - static_cast<uint32_t>(tilingData->HW);
+        const uint64_t unitFloats = static_cast<uint64_t>(tilingData->boxes) * static_cast<uint64_t>(tilingData->HW);
+        const uint64_t ceilHW = static_cast<uint64_t>(tilingData->ceilHW);
+        const uint64_t padCls = static_cast<uint64_t>(tilingData->ceilBoxesHw) - unitFloats;
+        const uint64_t padCoord = ceilHW - static_cast<uint64_t>(tilingData->HW);
         if (unitFloats == UNIT_FLOATS && ceilHW <= ROW_STAGE_FLOATS && padCls >= PAD_MIN && padCls <= PAD_MAX &&
             padCoord >= PAD_MIN && padCoord <= PAD_MAX) {
             TPipe pipe;

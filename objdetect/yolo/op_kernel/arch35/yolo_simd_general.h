@@ -88,7 +88,7 @@ public:
     __aicore__ inline void Process()
     {
         const int32_t block = YOLO_SIMD_BLOCK;
-        const int64_t blocksPerImg = (L_ + block - 1) / block;
+        const int64_t blocksPerImg = L_ / block + ((L_ % block) != 0 ? 1 : 0);
         const int64_t totalBlocks = static_cast<int64_t>(N_) * blocksPerImg;
 
         const uint32_t core = GetBlockIdx();
@@ -129,7 +129,7 @@ private:
     }
     __aicore__ inline int64_t CoordOutOff(int32_t n, int32_t cidx, int32_t b) const
     {
-        return (static_cast<int64_t>(n) * 4 * boxes_ + cidx * boxes_ + b) * ceilHW_;
+        return (static_cast<int64_t>(n) * 4 * boxes_ + static_cast<int64_t>(cidx) * boxes_ + b) * ceilHW_;
     }
 
     // ---------------------------------------------------------------- data movement

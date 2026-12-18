@@ -21,7 +21,22 @@ using namespace ge;
 
 namespace ops {
 
-static int64_t CeilX(int64_t size, int64_t alignSize) { return (size + alignSize - 1) / alignSize * alignSize; }
+namespace {
+inline bool SafeAddI64(int64_t a, int64_t b, int64_t& r) { return !__builtin_add_overflow(a, b, &r); }
+inline bool SafeMulI64(int64_t a, int64_t b, int64_t& r) { return !__builtin_mul_overflow(a, b, &r); }
+
+// Compute CeilX(count * 2 + 32, 32) / 2 without overflowing int64.
+static bool AlignedOutputWidth(int64_t count, int64_t& out)
+{
+    int64_t doubled = 0;
+    int64_t padded = 0;
+    int64_t rounded = 0;
+    if (!SafeMulI64(count, 2, doubled) || !SafeAddI64(doubled, 32, padded) || !SafeAddI64(padded, 31, rounded)) {
+        return false;
+    }
+    return SafeMulI64(rounded / 32, 16, out);
+}
+} // namespace
 
 static constexpr int64_t IDX_0 = 0;
 static constexpr int64_t IDX_1 = 1;
@@ -89,7 +104,11 @@ static ge::graphStatus InferShapeYolo(gert::InferShapeContext* context)
         return ge::GRAPH_FAILED);
 
     // Validate channel consistency
-    int64_t expectedC = boxes * (coords + 1 + classes);
+    int64_t expectedC = 0;
+    OP_CHECK_IF(!SafeMulI64(boxes, coords + 1 + classes, expectedC),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow",
+                                                      "boxes*(coords+1+classes) overflows int64"),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(C != ge::UNKNOWN_DIM && C != expectedC,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", std::to_string(C).c_str(),
                                                       "The C of x must equal boxes * (coords + 1 + classes)"),
@@ -97,22 +116,48 @@ static ge::graphStatus InferShapeYolo(gert::InferShapeContext* context)
 
     // H/W unknown: dims derived from H*W stay unknown
     const bool hwKnown = (H != ge::UNKNOWN_DIM && W != ge::UNKNOWN_DIM);
-    int64_t HW = hwKnown ? H * W : ge::UNKNOWN_DIM;
+    int64_t HW = ge::UNKNOWN_DIM;
+    int64_t boxesHw = ge::UNKNOWN_DIM;
+    int64_t coordWidth = ge::UNKNOWN_DIM;
+    int64_t classWidth = ge::UNKNOWN_DIM;
+    int64_t coordRowDim = 0;
+    OP_CHECK_IF(
+        !SafeMulI64(boxes, coords, coordRowDim),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow", "boxes*coords overflows int64"),
+        return ge::GRAPH_FAILED);
+    if (hwKnown) {
+        OP_CHECK_IF(
+            !SafeMulI64(H, W, HW),
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow", "H*W overflows int64"),
+            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            !SafeMulI64(boxes, HW, boxesHw),
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow", "boxes*H*W overflows int64"),
+            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!AlignedOutputWidth(HW, coordWidth),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow",
+                                                          "coord output width overflows int64"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!AlignedOutputWidth(boxesHw, classWidth),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "overflow",
+                                                          "obj/class output width overflows int64"),
+                    return ge::GRAPH_FAILED);
+    }
 
     // Set coord_data shape: (N, boxes*coords, H*W)
     gert::Shape* coordShape = context->GetOutputShape(IDX_0);
     OP_CHECK_NULL_WITH_CONTEXT(context, coordShape);
     coordShape->SetDimNum(3);
     coordShape->SetDim(IDX_0, N);
-    coordShape->SetDim(IDX_1, boxes * coords);
-    coordShape->SetDim(IDX_2, hwKnown ? CeilX(HW * 2 + 32, 32) / 2 : ge::UNKNOWN_DIM);
+    coordShape->SetDim(IDX_1, coordRowDim);
+    coordShape->SetDim(IDX_2, hwKnown ? coordWidth : ge::UNKNOWN_DIM);
 
     // Set obj_prob shape: (N, boxes*H*W)
     gert::Shape* objShape = context->GetOutputShape(IDX_1);
     OP_CHECK_NULL_WITH_CONTEXT(context, objShape);
     objShape->SetDimNum(2);
     objShape->SetDim(IDX_0, N);
-    objShape->SetDim(IDX_1, hwKnown ? CeilX(boxes * HW * 2 + 32, 32) / 2 : ge::UNKNOWN_DIM);
+    objShape->SetDim(IDX_1, hwKnown ? classWidth : ge::UNKNOWN_DIM);
 
     // Set classes_prob shape: (N, classes, boxes*H*W)
     gert::Shape* clsShape = context->GetOutputShape(IDX_2);
@@ -120,7 +165,7 @@ static ge::graphStatus InferShapeYolo(gert::InferShapeContext* context)
     clsShape->SetDimNum(3);
     clsShape->SetDim(IDX_0, N);
     clsShape->SetDim(IDX_1, classes);
-    clsShape->SetDim(IDX_2, hwKnown ? CeilX(boxes * HW * 2 + 32, 32) / 2 : ge::UNKNOWN_DIM);
+    clsShape->SetDim(IDX_2, hwKnown ? classWidth : ge::UNKNOWN_DIM);
 
     OP_LOGD(context->GetNodeName(), "End to do InferShapeYolo");
     return GRAPH_SUCCESS;
