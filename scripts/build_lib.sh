@@ -191,7 +191,11 @@ find_rpm_deb_package() {
     return 0
   fi
 
-  find "${BUILD_PATH}" -type f -name "cann-ops-cv*.${PACKAGE_TYPE}" | sort
+  if [[ "$PACKAGE_TYPE" == "all" ]]; then
+    find "${BUILD_PATH}" -type f \( -name 'cann-ops-cv*.rpm' -o -name 'cann-ops-cv*.deb' \) | sort
+  else
+    find "${BUILD_PATH}" -type f -name "cann-ops-cv*.${PACKAGE_TYPE}" | sort
+  fi
 }
 
 clean_rpm_deb_package() {
