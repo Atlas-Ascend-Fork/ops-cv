@@ -17,7 +17,7 @@
 #include "graph/graph.h"
 #include "graph/operator.h"
 #include "nlohmann/json.hpp"
-#include "op_cv_proto_extend.h"
+#include "../../../objdetect/grid_assign_positive/op_graph/grid_assign_positive_proto.h"
 #include "register/register.h"
 #include "stub_ops.h"
 

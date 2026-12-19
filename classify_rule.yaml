@@ -113,6 +113,10 @@ objdetect@ops-cv:
                 - ops/ops-cv/objdetect/g_io_u_grad/op_kernel/
                 - ops/ops-cv/objdetect/g_io_u_grad/examples/
                 - ops/ops-cv/objdetect/g_io_u_grad/tests/
+                - ops/ops-cv/objdetect/grid_assign_positive/op_host/
+                - ops/ops-cv/objdetect/grid_assign_positive/op_kernel/
+                - ops/ops-cv/objdetect/grid_assign_positive/examples/
+                - ops/ops-cv/objdetect/grid_assign_positive/tests/
                 - ops/ops-cv/objdetect/iou3d/op_host/
                 - ops/ops-cv/objdetect/iou3d/op_kernel/
                 - ops/ops-cv/objdetect/iou3d/examples/
