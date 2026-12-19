@@ -1096,5 +1096,15 @@
     <td>AI Core</td>
     <td>多级FPN特征金字塔的RoI特征提取：按RoI尺度分配特征层级并做双线性池化，输出各RoI的池化特征。</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_pre_detection/README.md">yolo_pre_detection</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>AI Core</td>
+    <td>YOLO v2/v3/v5检测后处理前置算子：对检测头输出执行激活、拆分与重排，一次性产出坐标、目标置信度与类别概率三路结果。基于CANNBot DSL实现，仅在ascend950上编译。</td>
+  </tr>
 </tbody>
 </table>

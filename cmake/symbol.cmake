@@ -22,9 +22,10 @@ function(gen_common_symbol)
 endfunction()
 
 # ophost shared
-function(gen_ophost_symbol)
+# 生成 ophost 共享库：AscendC 的 infer/tiling/aicpu 对象、仓内公共对象，以及固定的运行库链接行
+function(_gen_ophost_library target)
   add_library(
-    ${OPHOST_NAME} SHARED
+    ${target} SHARED
     $<$<TARGET_EXISTS:${OPHOST_NAME}_infer_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_infer_obj>>
     $<$<TARGET_EXISTS:${OPHOST_NAME}_tiling_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_tiling_obj>>
     $<$<TARGET_EXISTS:${OPHOST_NAME}_aicpu_objs>:$<TARGET_OBJECTS:${OPHOST_NAME}_aicpu_objs>>
@@ -35,7 +36,7 @@ function(gen_ophost_symbol)
     )
 
   target_link_libraries(
-    ${OPHOST_NAME}
+    ${target}
     PRIVATE $<BUILD_INTERFACE:intf_pub_cxx17>
             c_sec
             -Wl,--no-as-needed
@@ -50,7 +51,23 @@ function(gen_ophost_symbol)
             mmpa
     )
 
-  target_link_directories(${OPHOST_NAME} PRIVATE ${ASCEND_DIR}/${SYSTEM_PREFIX}/lib64)
+  target_link_directories(${target} PRIVATE ${ASCEND_DIR}/${SYSTEM_PREFIX}/lib64)
+endfunction()
+
+function(gen_ophost_symbol)
+  _gen_ophost_library(${OPHOST_NAME})
+
+  # DSL Native 归档链入 ophost
+  cannbotdsl_link_host(${OPHOST_NAME})
+
+  # 带 cannbotdsl Native 归档时，${OPHOST_NAME} 含 DSL 运行时。AscendC 编译进程经
+  # ASCEND_CUSTOM_OPP_PATH 加载的 tiling 库只需要 AscendC 的 tiling 注册，另出一份不含 DSL 的副本
+  # （对齐 ops-transformer 的 cust_opmaster_compile），由 build_binary() 软链为编译期的 liboptiling.so
+  get_property(_dsl_archives GLOBAL PROPERTY CANNBOTDSL_NATIVE_ARCHIVES)
+  if(_dsl_archives)
+    _gen_ophost_library(${OPHOST_NAME}_compile)
+    add_dependencies(${OPHOST_NAME} ${OPHOST_NAME}_compile)
+  endif()
 
   if(NOT ENABLE_CUSTOM)
     install(
@@ -256,6 +273,7 @@ function(gen_opapi_symbol)
   # opapi shared
   add_library(
     ${OPAPI_NAME} SHARED
+    $<$<TARGET_EXISTS:${OPHOST_NAME}_cannbotdsl_opapi_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_cannbotdsl_opapi_obj>>
     $<$<TARGET_EXISTS:${OPHOST_NAME}_opapi_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_opapi_obj>>
     $<$<TARGET_EXISTS:opbuild_gen_aclnn_all>:$<TARGET_OBJECTS:opbuild_gen_aclnn_all>>
     )
@@ -263,7 +281,10 @@ function(gen_opapi_symbol)
   target_link_libraries(
     ${OPAPI_NAME}
     PUBLIC $<BUILD_INTERFACE:intf_pub_cxx17>
-    PRIVATE c_sec nnopbase -Wl,-Bsymbolic
+    PRIVATE c_sec
+            $<TARGET_NAME_IF_EXISTS:${OPHOST_NAME}_cannbotdsl_opapi_obj>
+            nnopbase
+            -Wl,-Bsymbolic
     $<$<BOOL:${BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG}>:$<BUILD_INTERFACE:opapi_math>>
     )
 
@@ -278,19 +299,23 @@ function(gen_cust_opapi_symbol)
   npu_op_library(cust_opapi ACLNN)
   target_sources(
     cust_opapi
-    PUBLIC $<$<TARGET_EXISTS:${OPHOST_NAME}_opapi_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_opapi_obj>>
+    PUBLIC $<$<TARGET_EXISTS:${OPHOST_NAME}_cannbotdsl_opapi_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_cannbotdsl_opapi_obj>>
+           $<$<TARGET_EXISTS:${OPHOST_NAME}_opapi_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_opapi_obj>>
            $<$<TARGET_EXISTS:opbuild_gen_aclnn_all>:$<TARGET_OBJECTS:opbuild_gen_aclnn_all>>
     )
   target_link_libraries(
     cust_opapi
     PUBLIC $<BUILD_INTERFACE:intf_pub_cxx17>
+    PRIVATE $<TARGET_NAME_IF_EXISTS:${OPHOST_NAME}_cannbotdsl_opapi_obj>
     $<$<BOOL:${BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG}>:$<BUILD_INTERFACE:opapi_math>>
     )
 endfunction()
 
 function(gen_cust_optiling_symbol)
   # op_tiling
-  if(NOT TARGET ${OPHOST_NAME}_tiling_obj)
+  # tiling 对象或 DSL Native 归档任一存在才产出 cust_opmaster（DSL-only 算子没有 tiling cpp）
+  get_property(dsl_archives GLOBAL PROPERTY CANNBOTDSL_NATIVE_ARCHIVES)
+  if(NOT TARGET ${OPHOST_NAME}_tiling_obj AND NOT dsl_archives)
     return()
   endif()
   npu_op_library(cust_opmaster TILING)
@@ -305,6 +330,8 @@ function(gen_cust_optiling_symbol)
     cust_opmaster
     PUBLIC $<BUILD_INTERFACE:intf_pub_cxx17>
     )
+  # DSL Native 归档链入 cust_opmaster（OBJECT 库，实际链入延迟到包装 so）
+  cannbotdsl_link_host(cust_opmaster)
 endfunction()
 
 function(gen_cust_proto_symbol)

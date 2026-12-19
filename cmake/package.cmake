@@ -53,6 +53,9 @@ function(pack_custom)
         cust_opmaster
     )
   endif()
+
+  # npu_op_package_add 创建 cust_opmaster 的包装 so 后，补做 DSL 归档链入与 registry/元数据收尾
+  cannbotdsl_resolve_deferred_finalize(${PACK_CUSTOM_NAME})
 endfunction()
 
 function(pack_built_in)

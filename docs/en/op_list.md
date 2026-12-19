@@ -1098,5 +1098,15 @@ All operator categories and operators provided by the project are as follows:
     <td>AI Core</td>
     <td>Multi-level FPN RoI feature extraction: assigns each RoI to a feature level by scale and performs bilinear RoIAlign pooling.</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_pre_detection/README.md">yolo_pre_detection</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>AI Core</td>
+    <td>Front-stage operator of YOLO v2/v3/v5 detection post-processing: applies activation, split and reordering to the detection-head output and produces coordinates, object confidence and class probabilities in one call. Implemented with CANNBot DSL and compiled only on ascend950.</td>
+  </tr>
 </tbody>
 </table>

@@ -69,6 +69,12 @@ if(NOT PACKAGE_TYPE IN_LIST SUPPORTED_PACKAGE_TYPES)
   message(FATAL_ERROR "PACKAGE_TYPE only supports run/rpm/deb/all, got: ${PACKAGE_TYPE}")
 endif()
 set(ASCEND_COMPUTE_UNIT "ascend910b" CACHE STRING "soc that need to be compiled")
+# CANNBot DSL（cannbotdsl/opkit）编译芯片，须包含于 ASCEND_COMPUTE_UNIT，否则 DSL 算子整体跳过
+set(CANNBOTDSL_COMPUTE_UNIT "ascend950" CACHE STRING "DSL compute unit")
+# CANNBot DSL 编译 target（npuArch 形态）
+set(CANNBOTDSL_TARGET "dav-3510" CACHE STRING "DSL compiler target")
+# CANNBot DSL 编译并行数，空表示经 jobserver 继承父构建的并行度
+set(CANNBOTDSL_JOBS "" CACHE STRING "DSL compile jobs, empty inherits the parent jobserver")
 if(NOT CANN_3RD_LIB_PATH)
   set(CANN_3RD_LIB_PATH ${PROJECT_SOURCE_DIR}/third_party CACHE STRING "cann third party lib path")
 endif()
@@ -117,6 +123,9 @@ if(DOWNLOAD_OPS_TEST_KIT)
 endif()
 include(cmake/dependencies.cmake)
 include(cmake/variables.cmake)
+# OpKit 生成的 _opkit_native_finalize 用 HI_PYTHON 选择解释器（未定义时回退 find_package(Python3)，
+# 可能选到没有 opkit 的解释器）；与仓内其它 python 调用保持一致，统一取 ASCEND_PYTHON_EXECUTABLE
+set(HI_PYTHON "${ASCEND_PYTHON_EXECUTABLE}")
 include(cmake/opbuild.cmake)
 add_cann_third_party(eigen)
 add_cann_third_party(protobuf)

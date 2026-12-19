@@ -548,6 +548,8 @@ function(gen_binary_info_config_json)
   set(oneValueArgs TARGET BIN_DIR COMPUTE_UNIT)
   cmake_parse_arguments(GENBIN_INFOCFG "" "${oneValueArgs}" "" ${ARGN})
 
+  # 该目录通常由 ASC 的 exe 编译创建，DSL-only 芯片要先建好
+  file(MAKE_DIRECTORY ${GENBIN_INFOCFG_BIN_DIR}/bin/config/${GENBIN_INFOCFG_COMPUTE_UNIT})
   add_custom_command(
     OUTPUT ${GENBIN_INFOCFG_BIN_DIR}/bin/config/${GENBIN_INFOCFG_COMPUTE_UNIT}/binary_info_config.json
     COMMAND
@@ -569,6 +571,17 @@ function(gen_binary_info_config_json)
     add_custom_target(gen_bin_info_config)
   endif()
   add_dependencies(gen_bin_info_config ${GENBIN_INFOCFG_TARGET})
+
+  # DSL 设备产物发布在同一 bin 目录，索引需晚于 DSL kernel 完成
+  if("${GENBIN_INFOCFG_COMPUTE_UNIT}" STREQUAL CANNBOTDSL_COMPUTE_UNIT)
+    get_property(dsl_targets GLOBAL PROPERTY CANNBOTDSL_KERNEL_TARGETS)
+    if(dsl_targets)
+      add_dependencies(${GENBIN_INFOCFG_TARGET} ${dsl_targets})
+      if(TARGET binary)
+        add_dependencies(binary ${dsl_targets})
+      endif()
+    endif()
+  endif()
 
   if(ENABLE_PACKAGE)
     if(ENABLE_CUSTOM)
@@ -631,6 +644,29 @@ function(check_op_supported OP_NAME OP_DIR COMPUTE_UNIT OP_SUPPORTED_COMPUTE_UNI
       ${op_supported_compute_unit}
       PARENT_SCOPE
     )
+endfunction()
+
+# DSL-only 构建（所选算子只有 op_dsl 的 Native 导出，没有任何 op def）时，ASC 的
+# impl/ini/opc 链路整体不适用，但 DSL 设备 kernel 仍要与 AscendC 走同一份
+# binary_info_config.json 索引，故在此单独建 binary / gen_bin_info_config 目标收尾
+function(gen_cannbotdsl_binary_index_only)
+  get_property(dsl_targets GLOBAL PROPERTY CANNBOTDSL_KERNEL_TARGETS)
+  if(NOT dsl_targets)
+    message(STATUS "no need build binary, for all the ops do not have any operator def")
+    return()
+  endif()
+  foreach(compute_unit ${ASCEND_COMPUTE_UNIT})
+    if(NOT "${compute_unit}" STREQUAL CANNBOTDSL_COMPUTE_UNIT)
+      continue()
+    endif()
+    if(NOT TARGET binary)
+      add_custom_target(binary)
+    endif()
+    gen_binary_info_config_json(
+      TARGET gen_bin_info_config_${compute_unit} BIN_DIR ${CMAKE_BINARY_DIR}/binary/${compute_unit} COMPUTE_UNIT
+      ${compute_unit}
+      )
+  endforeach()
 endfunction()
 
 function(add_kernel_options_target)
@@ -710,7 +746,11 @@ function(gen_ops_info_and_python)
   check_registered_wrappers()
   gen_aclnn_with_opdef()
   if(NOT TARGET opbuild_custom_gen_aclnn_all)
-    message(STATUS "no need build binary, for all the ops do not have any operator def")
+    if(ENABLE_BINARY OR ENABLE_CUSTOM)
+      gen_cannbotdsl_binary_index_only()
+    else()
+      message(STATUS "no need build binary, for all the ops do not have any operator def")
+    endif()
     return()
   endif()
 
@@ -754,6 +794,11 @@ function(gen_ops_info_and_python)
       set(HAS_OP_COMPILE_OF_COMPUTE_UNIT FALSE)
       foreach(OP_DIR ${COMPILED_OP_DIRS})
         get_filename_component(op_name ${OP_DIR} NAME)
+        # DSL 芯片上带 op_dsl 的算子由 cannbotdsl 编译，跳过 ASC kernel 编译
+        if(EXISTS "${OP_DIR}/op_dsl/${op_name}.py" AND "${compute_unit}" STREQUAL CANNBOTDSL_COMPUTE_UNIT)
+          message(STATUS "[INFO] On [${compute_unit}], [${op_name}] compiles via cannbotdsl, skip ascendc binary.")
+          continue()
+        endif()
         if(NOT IS_DIRECTORY "${OP_DIR}/op_kernel")
           continue()
         endif()
@@ -820,7 +865,16 @@ function(gen_ops_info_and_python)
               COMPUTE_UNIT ${compute_unit}
       )
 
-      if(HAS_OP_COMPILE_OF_COMPUTE_UNIT)
+      # DSL 芯片上没有 ASC 编译时，DSL kernel 仍发布在同一 bin 目录，同样需要索引
+      set(HAS_DSL_KERNEL_OF_COMPUTE_UNIT FALSE)
+      if("${compute_unit}" STREQUAL CANNBOTDSL_COMPUTE_UNIT)
+        get_property(dsl_targets GLOBAL PROPERTY CANNBOTDSL_KERNEL_TARGETS)
+        if(dsl_targets)
+          set(HAS_DSL_KERNEL_OF_COMPUTE_UNIT TRUE)
+        endif()
+      endif()
+
+      if(HAS_OP_COMPILE_OF_COMPUTE_UNIT OR HAS_DSL_KERNEL_OF_COMPUTE_UNIT)
         # generate binary_info_config.json
         gen_binary_info_config_json(
           TARGET gen_bin_info_config_${compute_unit} BIN_DIR ${CMAKE_BINARY_DIR}/binary/${compute_unit} COMPUTE_UNIT

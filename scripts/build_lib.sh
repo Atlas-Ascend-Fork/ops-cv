@@ -131,12 +131,16 @@ build_binary() {
   local cur_path=$(pwd)
   mkdir -p "${cur_path}/op_impl/ai_core/tbe/op_tiling"
   if [ ! -L op_impl/ai_core/tbe/op_tiling/liboptiling.so ]; then
-    if [ -e "${cur_path}/libophost_cv.so" ]; then
-      ln -s "${cur_path}/libophost_cv.so" op_impl/ai_core/tbe/op_tiling/liboptiling.so
-    else
+    if [ ! -e "${cur_path}/libophost_cv.so" ]; then
       cmake --build . --target ophost_cv ${VERBOSE} -- -j $THREAD_NUM
-      ln -s "${cur_path}/libophost_cv.so" op_impl/ai_core/tbe/op_tiling/liboptiling.so
     fi
+    # 带 cannbotdsl Native 归档时 libophost_cv.so 含 DSL 运行时，而 AscendC 编译进程只需要 AscendC 的
+    # tiling 注册：优先软链不含 DSL 的 libophost_cv_compile.so（与 ops-transformer 的 cust_opmaster_compile 对齐）
+    local compile_tiling_lib="libophost_cv.so"
+    if [ -e "${cur_path}/libophost_cv_compile.so" ]; then
+      compile_tiling_lib="libophost_cv_compile.so"
+    fi
+    ln -s "${cur_path}/${compile_tiling_lib}" op_impl/ai_core/tbe/op_tiling/liboptiling.so
   fi
   export ASCEND_CUSTOM_OPP_PATH="${cur_path}"
   if grep -wq "binary" <<< "${all_targets}"; then
