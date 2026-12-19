@@ -90,8 +90,8 @@ TEST_F(Iou3DInfershape, iou3d_infershape_large_k)
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
 }
 
-// 正例：unknownRank（输入 rank 未知 -> 输出置 unknownRank）。仅校验返回 SUCCESS，
-// 不断言输出维值（unknownRank 分支只 SetDimNum 不 SetDim，维值未定义）。
+// 正例：unknownRank（输入 rank 未知 -> 输出置 unknownRank）。修复后输出维值写入 -2 哨兵
+// （原实现只 SetDimNum 不 SetDim，维值未定义），此处断言输出 shape 恰为 {-2}。
 TEST_F(Iou3DInfershape, iou3d_infershape_unknown_rank)
 {
     gert::InfershapeContextPara infershapeContextPara("Iou3D",
@@ -102,7 +102,7 @@ TEST_F(Iou3DInfershape, iou3d_infershape_unknown_rank)
                                                       {
                                                           {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
                                                       });
-    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS);
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, {{-2}});
 }
 
 // 反例：channel != 7（bboxes dim1=5）-> FAILED

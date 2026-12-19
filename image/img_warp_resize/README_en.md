@@ -93,7 +93,7 @@ Here $x_{float}$ and $y_{float}$ come from warp_index, and the four-corner pixel
 - Non-contiguous tensor inputs are not supported.
 - warp_index is always of the float32 type.
 - All intermediate computations are performed in float32 precision. float16 inputs are first converted to float32 for computation and then converted back to float16 for output.
-- The total number of output elements N*C*H*W does not exceed INT32_MAX.
+- The total number of output elements N*C*H*W does not exceed INT64_MAX.
 
 ## Invocation Description
 

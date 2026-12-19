@@ -75,7 +75,7 @@ __spec__ = {
     "IMGWarpResize": "ImgWarpResizeSpec",
 }
 
-INT32_MAX = numpy.iinfo(numpy.int32).max
+INT64_MAX = numpy.iinfo(numpy.int64).max
 
 
 def _validate(img, warp_index):
@@ -101,8 +101,8 @@ def _validate(img, warp_index):
         size == 0 for size in (img.shape[0], img.shape[2], img.shape[3], img.shape[4])
     ):
         raise ValueError("N/C/H/W dimensions must be non-zero")
-    if img.shape[0] * img.shape[2] * img.shape[3] * img.shape[4] > INT32_MAX:
-        raise ValueError("output element count must not exceed INT32_MAX")
+    if img.shape[0] * img.shape[2] * img.shape[3] * img.shape[4] > INT64_MAX:
+        raise ValueError("output element count must not exceed INT64_MAX")
 
 
 class ImgWarpResizeSpec:

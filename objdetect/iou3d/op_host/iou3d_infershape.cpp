@@ -39,7 +39,7 @@ static ge::graphStatus InferShape4Iou3D(gert::InferShapeContext* context)
 
     // 处理 unknownRank 场景：输入 rank 未知时，输出也设为 unknownRank
     if (Ops::Base::IsUnknownRank(*bboxesShape) || Ops::Base::IsUnknownRank(*gtboxesShape)) {
-        iouShape->SetDimNum(ge::UNKNOWN_RANK.size());
+        Ops::Base::SetUnknownRank(*iouShape);
         return ge::GRAPH_SUCCESS;
     }
 
@@ -99,8 +99,8 @@ static ge::graphStatus InferShape4Iou3D(gert::InferShapeContext* context)
 IMPL_OP_INFERSHAPE(Iou3D).InferShape(InferShape4Iou3D);
 
 // GE V1 图构建链不会桥接到上面的 gert InferShape。注册同语义的 V1
-// InferShapeAndType，覆盖 canndev 中只校验 batch 的历史实现，使 dtype、format、
-// rank、channel 和 batch 在进入 Tiling/Kernel 前完成校验。
+// InferShapeAndType，使 dtype、format、rank、channel 和 batch
+// 在进入 Tiling/Kernel 前完成校验。
 static ge::graphStatus InferShapeAndTypeForIou3D(ge::Operator& op)
 {
     const ge::TensorDesc bboxesDesc = op.GetInputDesc("bboxes");

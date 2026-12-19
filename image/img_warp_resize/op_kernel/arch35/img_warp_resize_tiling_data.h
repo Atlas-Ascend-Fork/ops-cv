@@ -20,9 +20,9 @@
 
 struct IMGWarpResizeTilingData {
     int32_t needCoreNum = 0;   // 需要启动的核数
-    int32_t batchNum = 0;      // N: batch 维度大小
-    int32_t channelNum = 0;    // C: 通道维度大小
-    int32_t imageArea = 0;     // H * W: 图像面积（用于索引分解）
+    int64_t batchNum = 0;      // N: batch 维度大小
+    int64_t channelNum = 0;    // C: 通道维度大小
+    int64_t imageArea = 0;     // H * W: 图像面积（用于索引分解）
     int64_t totalElements = 0; // N * C * H * W: 输出总元素数
 };
 

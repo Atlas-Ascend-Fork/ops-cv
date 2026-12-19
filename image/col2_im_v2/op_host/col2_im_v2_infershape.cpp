@@ -10,7 +10,7 @@
 
 /*!
  * \file col2_im_v2_infershape.cpp
- * \brief Col2ImV2 infershape v2.0（与 canndev col2im_v2.cc 语义一致）
+ * \brief Col2ImV2 infershape v2.0
  */
 
 #include "register/op_impl_registry.h"
@@ -68,32 +68,14 @@ static ge::graphStatus InferShape4Col2ImV2(gert::InferShapeContext* context)
     auto yShape = context->GetOutputShape(OUTPUT_IDX_Y);
     OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
 
-    // 1. 输入 dtype 校验（与 tiling ValidateDtype 对齐；GetInputDesc 写法参照 crop_infershape）
-    const auto* xDesc = context->GetInputDesc(INPUT_IDX_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
-    const auto xDtype = xDesc->GetDataType();
-    OP_CHECK_IF(
-        xDtype != ge::DT_FLOAT && xDtype != ge::DT_FLOAT16,
-        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", Ops::Base::ToString(xDtype).c_str(), "FLOAT/FLOAT16"),
-        return ge::GRAPH_FAILED);
-    for (size_t idx : {INPUT_IDX_OUTPUT_SIZE, INPUT_IDX_KERNEL_SIZE}) {
-        const auto* desc = context->GetInputDesc(idx);
-        OP_CHECK_NULL_WITH_CONTEXT(context, desc);
-        OP_CHECK_IF(desc->GetDataType() != ge::DT_INT32,
-                    OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(),
-                                              (idx == INPUT_IDX_OUTPUT_SIZE ? "output_size" : "kernel_size"),
-                                              Ops::Base::ToString(desc->GetDataType()).c_str(), "INT32"),
-                    return ge::GRAPH_FAILED);
-    }
-
-    // 2. 任一输入 UnknownRank → 输出 UnknownRank
+    // 1. 任一输入 UnknownRank → 输出 UnknownRank
     if (Ops::Base::IsUnknownRank(*xShape) || Ops::Base::IsUnknownRank(*outputSizeShape) ||
         Ops::Base::IsUnknownRank(*kernelSizeShape)) {
         Ops::Base::SetUnknownRank(*yShape);
         return ge::GRAPH_SUCCESS;
     }
 
-    // 3. 校验 x 为 3-D
+    // 2. 校验 x 为 3-D
     OP_CHECK_IF(xShape->GetDimNum() != X_RANK,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x",
                                              (std::to_string(xShape->GetDimNum()) + "D").c_str(), "3D"),
@@ -109,7 +91,7 @@ static ge::graphStatus InferShape4Col2ImV2(gert::InferShapeContext* context)
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "kernel_size", "Invalid kernel_size shape"),
         return ge::GRAPH_FAILED);
 
-    // 4. 读取 const tensor 值
+    // 3. 读取 const tensor 值
     int64_t outH = 0;
     int64_t outW = 0;
     int64_t kernelH = 0;
@@ -119,7 +101,7 @@ static ge::graphStatus InferShape4Col2ImV2(gert::InferShapeContext* context)
     OP_CHECK_IF(GetSizeValue(context, INPUT_IDX_KERNEL_SIZE, "kernel_size", kernelH, kernelW) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context->GetNodeName(), "Get kernel_size value failed"), return ge::GRAPH_FAILED);
 
-    // 5. unknown shape（dim=-1）短路：c 维依赖 dim(1)/(kH*kW)，unknown 传递
+    // 4. unknown shape（dim=-1）短路：c 维依赖 dim(1)/(kH*kW)，unknown 传递
     // （outH/outW 来自 const 值总是具体；dim(0) 直接传递，unknown 与否均正确）
     if (Ops::Base::IsUnknownShape(*xShape)) {
         yShape->SetDimNum(0);
@@ -130,7 +112,7 @@ static ge::graphStatus InferShape4Col2ImV2(gert::InferShapeContext* context)
         return ge::GRAPH_SUCCESS;
     }
 
-    // 6. 校验 kH*kW != 0（除零保护）
+    // 5. 校验 kH*kW != 0（除零保护）
     int64_t kernelArea = kernelH * kernelW;
     OP_CHECK_IF(kernelArea == 0,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -139,7 +121,7 @@ static ge::graphStatus InferShape4Col2ImV2(gert::InferShapeContext* context)
                     "kernel size product must not be 0"),
                 return ge::GRAPH_FAILED);
 
-    // 7. y = (x[0], x[1]/(kH*kW), outH, outW)
+    // 6. y = (x[0], x[1]/(kH*kW), outH, outW)
     yShape->SetDimNum(0);
     yShape->AppendDim(xShape->GetDim(DIM_N));
     yShape->AppendDim(xShape->GetDim(DIM_C) / kernelArea);

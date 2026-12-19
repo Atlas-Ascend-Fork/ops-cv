@@ -24,6 +24,7 @@
 #include <iostream>
 #include "infershape_context_faker.h"
 #include "infershape_case_executor.h"
+#include "../../../op_graph/blend_face_bg_part_two_graph_infer.cpp"
 
 namespace BlendFaceBgPartTwoUT {
 using namespace std;
@@ -81,12 +82,60 @@ TEST_F(BlendFaceBgPartTwoInfershape, infershape_rank4_failed)
     ExecuteTestCase(para, ge::GRAPH_FAILED, {});
 }
 
-// case 5：unknown rank（-2）透传 → 输出继承 unknown rank，成功
+// case 6：空 tensor（dim=0，rank=3）→ 透传：输出继承 acc_face 空 shape，SUCCESS
+TEST_F(BlendFaceBgPartTwoInfershape, infershape_empty_tensor_passthrough)
+{
+    auto para = MakePara({{0, 4, 3}, {0, 4, 3}}, {{}, {}});
+    std::vector<std::vector<int64_t>> expectOutputShape = {{0, 4, 3}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
 TEST_F(BlendFaceBgPartTwoInfershape, infershape_unknown_rank_passthrough)
 {
     auto para = MakePara({{-2}, {-2}}, {{}, {}});
     std::vector<std::vector<int64_t>> expectOutputShape = {{-2}};
     ExecuteTestCase(para, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+namespace {
+ge::op::BlendFaceBgPartTwo MakeVerifyOp(const std::vector<int64_t>& accFaceDims)
+{
+    ge::op::BlendFaceBgPartTwo op1("BlendFaceBgPartTwo");
+    ge::TensorDesc accDesc;
+    accDesc.SetShape(ge::Shape(accFaceDims));
+    accDesc.SetDataType(ge::DT_FLOAT);
+    op1.update_input_desc_acc_face(accDesc);
+    ge::TensorDesc maskDesc;
+    maskDesc.SetShape(ge::Shape({4, 3}));
+    maskDesc.SetDataType(ge::DT_FLOAT);
+    op1.update_input_desc_acc_mask(maskDesc);
+    op1.update_input_desc_max_mask(maskDesc);
+    ge::TensorDesc bgDesc;
+    bgDesc.SetShape(ge::Shape({4, 3}));
+    bgDesc.SetDataType(ge::DT_FLOAT);
+    op1.update_input_desc_bg_img(bgDesc);
+    op1.SetAttr("epsilon", 0.1f);
+    return op1;
+}
+} // namespace
+
+TEST_F(BlendFaceBgPartTwoInfershape, graph_verify_unknown_rank_exempted)
+{
+    // acc_face unknown rank（-2）：verify 豁免放行，动态语义由 infershape/tiling 处理
+    auto op1 = MakeVerifyOp({-2});
+    EXPECT_EQ(ops::Verify4BlendFaceBgPartTwo(op1), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(BlendFaceBgPartTwoInfershape, graph_verify_rank3_pass)
+{
+    auto op1 = MakeVerifyOp({2, 4, 3});
+    EXPECT_EQ(ops::Verify4BlendFaceBgPartTwo(op1), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(BlendFaceBgPartTwoInfershape, graph_verify_rank_mismatch_rejected)
+{
+    auto op1 = MakeVerifyOp({4, 3});
+    EXPECT_EQ(ops::Verify4BlendFaceBgPartTwo(op1), ge::GRAPH_FAILED);
 }
 
 } // namespace BlendFaceBgPartTwoUT

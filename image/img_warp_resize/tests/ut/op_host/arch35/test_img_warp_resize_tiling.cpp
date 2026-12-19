@@ -49,9 +49,8 @@ TEST_F(IMGWarpResizeTiling, img_warp_resize_fp32)
         262144, // the ubsize obtained in the tiling phase
         4096);  // specifies the maximum size of the tiling data in the tiling phase
     uint64_t expectTilingKey = 0;
-    // TilingData fields (as uint32 array): needCoreNum=1, batchNum=1, channelNum=3, imageArea=16,
-    // totalElements(int64)=48 -> low=48, high=0
-    string expectTilingData = "4294967297 68719476739 48 ";
+    // TilingData words (int64 dump): needCoreNum=1, batchNum=1, channelNum=3, imageArea=16, totalElements=48
+    string expectTilingData = "1 1 3 16 48 ";
     std::vector<size_t> expectWorkspaces = {16777216};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -77,16 +76,16 @@ TEST_F(IMGWarpResizeTiling, img_warp_resize_fp16)
         262144, // the ubsize obtained in the tiling phase
         4096);  // specifies the maximum size of the tiling data in the tiling phase
     uint64_t expectTilingKey = 0;
-    string expectTilingData = "4294967297 68719476739 48 ";
+    string expectTilingData = "1 1 3 16 48 ";
     std::vector<size_t> expectWorkspaces = {16777216};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-// ===================== T10 乘法前界检查分支(IMGWarpResize-I-002 留T16域: 巨维直调tiling上下文) =====================
-// 各维先检 <= INT32_MAX, 再按序 W*H→*C→*N 每步乘前先与 INT32_MAX 除法比较, 溢出输入校验阶段拒绝。
+// ===================== 乘法前界检查分支（巨维直调 tiling 上下文） =====================
+// 各维不设 INT32 上限；按序 W*H→*C→*N 每步乘前与 INT64_MAX 除法比较，乘积溢出在校验阶段拒绝。
 
-// 单维 N 超 INT32_MAX → 拒绝(N*C*H*W 积 2^33 无符号回绕风险形态)
-TEST_F(IMGWarpResizeTiling, dim_n_exceeds_int32max_rejected)
+// 单维 N 超 INT32_MAX → 接受(N*C*H*W=2^31 在 int64 域内)
+TEST_F(IMGWarpResizeTiling, dim_n_exceeds_int32max_accepted)
 {
     struct IMGWarpResizeCompileInfo {
     } compileInfo;
@@ -103,11 +102,14 @@ TEST_F(IMGWarpResizeTiling, dim_n_exceeds_int32max_rejected)
             /* attrs: none */
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 2147483648 1 1 2147483648 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-// 单维 C 超 INT32_MAX → 拒绝
-TEST_F(IMGWarpResizeTiling, dim_c_exceeds_int32max_rejected)
+// 单维 C 超 INT32_MAX → 接受
+TEST_F(IMGWarpResizeTiling, dim_c_exceeds_int32max_accepted)
 {
     struct IMGWarpResizeCompileInfo {
     } compileInfo;
@@ -124,11 +126,14 @@ TEST_F(IMGWarpResizeTiling, dim_c_exceeds_int32max_rejected)
             /* attrs: none */
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 1 2147483648 1 2147483648 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-// 单维 H 超 INT32_MAX → 拒绝
-TEST_F(IMGWarpResizeTiling, dim_h_exceeds_int32max_rejected)
+// 单维 H 超 INT32_MAX → 接受(imageArea=2^31)
+TEST_F(IMGWarpResizeTiling, dim_h_exceeds_int32max_accepted)
 {
     struct IMGWarpResizeCompileInfo {
     } compileInfo;
@@ -145,11 +150,14 @@ TEST_F(IMGWarpResizeTiling, dim_h_exceeds_int32max_rejected)
             /* attrs: none */
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 1 1 2147483648 2147483648 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-// 单维 W 超 INT32_MAX → 拒绝
-TEST_F(IMGWarpResizeTiling, dim_w_exceeds_int32max_rejected)
+// 单维 W 超 INT32_MAX → 接受(imageArea=2^31)
+TEST_F(IMGWarpResizeTiling, dim_w_exceeds_int32max_accepted)
 {
     struct IMGWarpResizeCompileInfo {
     } compileInfo;
@@ -166,11 +174,14 @@ TEST_F(IMGWarpResizeTiling, dim_w_exceeds_int32max_rejected)
             /* attrs: none */
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 1 1 2147483648 2147483648 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-// H*W 超 INT32_MAX(各维均合法: 65536*32768=2^31>INT32_MAX) → imageArea 前界拒绝
-TEST_F(IMGWarpResizeTiling, hw_product_exceeds_int32max_rejected)
+// H*W 超 INT32_MAX(65536*32768=2^31) → 接受
+TEST_F(IMGWarpResizeTiling, hw_product_exceeds_int32max_accepted)
 {
     struct IMGWarpResizeCompileInfo {
     } compileInfo;
@@ -187,11 +198,14 @@ TEST_F(IMGWarpResizeTiling, hw_product_exceeds_int32max_rejected)
             /* attrs: none */
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 1 1 2147483648 2147483648 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
-// C*H*W 超 INT32_MAX(imageArea=2^29 合法, *C=4 后 2^31 越界) → 乘 C 前界拒绝
-TEST_F(IMGWarpResizeTiling, chw_product_exceeds_int32max_rejected)
+// C*H*W 超 INT32_MAX(imageArea=2^29 合法, *C=4 后 2^31) → 接受
+TEST_F(IMGWarpResizeTiling, chw_product_exceeds_int32max_accepted)
 {
     struct IMGWarpResizeCompileInfo {
     } compileInfo;
@@ -208,12 +222,15 @@ TEST_F(IMGWarpResizeTiling, chw_product_exceeds_int32max_rejected)
             /* attrs: none */
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 1 4 536870912 2147483648 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
 
 // N*C*H*W 超 INT32_MAX(C*H*W=2^30 合法, *N=8 后 2^33 越界——T10 修复前该形态积 2^33 直接 int64 后仍 >INT32_MAX,
-// 但 65536^4 形态积 2^64 回绕 0 绕过门禁; 本例钉住乘 N 前界检查) → 乘 N 前界拒绝
-TEST_F(IMGWarpResizeTiling, nchw_product_exceeds_int32max_rejected)
+// N*C*H*W 超 INT32_MAX(C*H*W=2^30 合法, *N=8 后 2^33) → 接受
+TEST_F(IMGWarpResizeTiling, nchw_product_exceeds_int32max_accepted)
 {
     struct IMGWarpResizeCompileInfo {
     } compileInfo;
@@ -225,6 +242,32 @@ TEST_F(IMGWarpResizeTiling, nchw_product_exceeds_int32max_rejected)
         },
         {
             {{{8, 2, 16384, 32768}, {8, 2, 16384, 32768}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            /* attrs: none */
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    uint64_t expectTilingKey = 0;
+    string expectTilingData = "64 8 2 536870912 8589934592 ";
+    std::vector<size_t> expectWorkspaces = {16777216};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+// N*C*H*W 积 2^63 恰越 int64 上界（N=2^31, C=2^31, H=2, W=1：无乘前检查时 2^63 定点回绕 INT64_MIN）
+TEST_F(IMGWarpResizeTiling, nchw_product_overflows_int64_rejected)
+{
+    struct IMGWarpResizeCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "IMGWarpResize",
+        {
+            {{{2147483648LL, 4, 2147483648LL, 2, 1}, {2147483648LL, 4, 2147483648LL, 2, 1}},
+             ge::DT_FLOAT,
+             ge::FORMAT_ND},
+            {{{2147483648LL, 2, 2, 1}, {2147483648LL, 2, 2, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{1, 1, 2, 1}, {1, 1, 2, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
         },
         {
             /* attrs: none */
@@ -253,9 +296,8 @@ TEST_F(IMGWarpResizeTiling, total_elements_int32max_boundary_ok)
         },
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 0;
-    // [needCoreNum=64, batchNum=2147483647] = 64 + 2147483647*2^32 = 9223372032559808576
-    // [channelNum=1, imageArea=1] = 4294967297; totalElements = 2147483647
-    string expectTilingData = "9223372032559808576 4294967297 2147483647 ";
+    // words: needCoreNum=64, batchNum=2147483647, channelNum=1, imageArea=1, totalElements=2147483647
+    string expectTilingData = "64 2147483647 1 1 2147483647 ";
     std::vector<size_t> expectWorkspaces = {16777216};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -280,7 +322,7 @@ TEST_F(IMGWarpResizeTiling, large_shape_multi_core_ok)
         &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 0;
     // [needCoreNum=64, batchNum=1] = 4294967360; [channelNum=2, imageArea=65536] = 281474976710658
-    string expectTilingData = "4294967360 281474976710658 131072 ";
+    string expectTilingData = "64 1 2 65536 131072 ";
     std::vector<size_t> expectWorkspaces = {16777216};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }

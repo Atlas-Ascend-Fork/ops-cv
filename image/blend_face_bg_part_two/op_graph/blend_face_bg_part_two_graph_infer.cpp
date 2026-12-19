@@ -15,7 +15,7 @@
  * \brief BlendFaceBgPartTwo operator graph infer + verify
  *
  * VerifyFunc: GEIR 通路图编译阶段防线（早于 InferShape/Tiling），校验
- *   rank=3、空 tensor、四输入 shape 一致性、四输入 dtype 一致性、epsilon>=0。
+ *   四输入 dtype、rank=3（unknown-rank 豁免）、epsilon>=0；空 tensor 与四输入 shape 一致性由 Tiling 层校验。
  */
 
 #include "register/op_impl_registry.h"
@@ -55,8 +55,14 @@ static graphStatus Verify4BlendFaceBgPartTwo(Operator& op)
         return GRAPH_FAILED;
     }
 
-    // ---- 2) rank=3 校验 ----
+    // ---- 2) rank=3 校验（unknown-rank 豁免：动态 shape 语义，
+    //      编译期未收敛的 unknown-rank 交由运行期 infershape/tiling 处理，不在 Verify 层拦死） ----
     Shape accFaceShape = accFaceDesc.GetShape();
+    const std::vector<int64_t> accFaceDims = accFaceShape.GetDims();
+    if (accFaceDims == UNKNOWN_RANK) {
+        OP_LOGD("BlendFaceBgPartTwo", "acc_face is unknown rank, skip shape validation at verify stage");
+        return GRAPH_SUCCESS;
+    }
     size_t rank = accFaceShape.GetDimNum();
     if (rank != kExpectRank) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("BlendFaceBgPartTwo", "acc_face", std::to_string(rank).c_str(),
@@ -64,44 +70,7 @@ static graphStatus Verify4BlendFaceBgPartTwo(Operator& op)
         return GRAPH_FAILED;
     }
 
-    // ---- 3) 空 tensor 拦截（任意 dim==0） ----
-    for (size_t d = 0; d < rank; ++d) {
-        if (accFaceShape.GetDim(d) == 0) {
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("BlendFaceBgPartTwo", "acc_face", std::to_string(d).c_str(),
-                                                     "acc_face dim=0, empty tensor is not supported");
-            return GRAPH_FAILED;
-        }
-    }
-
-    // ---- 4) 四输入 shape 一致性校验（逐维） ----
-    Shape accMaskShape = accMaskDesc.GetShape();
-    Shape maxMaskShape = maxMaskDesc.GetShape();
-    Shape bgImgShape = bgImgDesc.GetShape();
-
-    const Shape* otherShapes[] = {&accMaskShape, &maxMaskShape, &bgImgShape};
-    const char* otherNames[] = {"acc_mask", "max_mask", "bg_img"};
-    for (size_t i = 0; i < 3; ++i) {
-        if (otherShapes[i]->GetDimNum() != rank) {
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                "BlendFaceBgPartTwo", otherNames[i],
-                (std::to_string(otherShapes[i]->GetDimNum()) + ", " + std::to_string(rank)).c_str(),
-                "rank must equal acc_face");
-            return GRAPH_FAILED;
-        }
-        for (size_t d = 0; d < rank; ++d) {
-            if (otherShapes[i]->GetDim(d) != accFaceShape.GetDim(d)) {
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                    "BlendFaceBgPartTwo", otherNames[i],
-                    (std::to_string(d) + ", " + std::to_string(otherShapes[i]->GetDim(d)) + ", " + std::to_string(d) +
-                     ", " + std::to_string(accFaceShape.GetDim(d)))
-                        .c_str(),
-                    "dim must equal acc_face");
-                return GRAPH_FAILED;
-            }
-        }
-    }
-
-    // ---- 5) epsilon 属性值域校验（>=0） ----
+    // ---- 3) epsilon 属性值域校验（>=0） ----
     float32_t epsilon = DEFAULT_EPSILON;
     (void)op.GetAttr("epsilon", epsilon);
     if (epsilon < 0.0f) {
@@ -109,7 +78,7 @@ static graphStatus Verify4BlendFaceBgPartTwo(Operator& op)
         return GRAPH_FAILED;
     }
 
-    OP_LOGD("BlendFaceBgPartTwo", "VerifyFunc passed: rank=3, shapes consistent, dtype valid, epsilon=%f", epsilon);
+    OP_LOGD("BlendFaceBgPartTwo", "VerifyFunc passed: rank=3, dtype valid, epsilon=%f", epsilon);
     return GRAPH_SUCCESS;
 }
 

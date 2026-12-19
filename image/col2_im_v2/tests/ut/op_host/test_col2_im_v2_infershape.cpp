@@ -274,38 +274,6 @@ TEST_F(Col2ImV2Infershape, infershape_reject_x_rank_5d)
     ExpectInfershapeRejected(para, "EZ0011", {{"param_name", "x"}, {"incorrect_dim", "5D"}, {"correct_dim", "3D"}});
 }
 
-TEST_F(Col2ImV2Infershape, infershape_reject_x_dtype_unsupported)
-{
-    int32_t outputSizeVal[2] = {3, 3};
-    int32_t kernelSizeVal[2] = {1, 3};
-    auto para = MakeInfershapeContextPara({5, 48, 7}, ge::DT_BF16, ge::DT_INT32, ge::DT_INT32, outputSizeVal,
-                                          kernelSizeVal);
-    ExpectInfershapeRejected(
-        para, "EZ0019", {{"param_name", "x"}, {"incorrect_dtype", "DT_BFLOAT16"}, {"correct_dtype", "FLOAT/FLOAT16"}});
-}
-
-TEST_F(Col2ImV2Infershape, infershape_reject_output_size_dtype_not_int32)
-{
-    int32_t outputSizeVal[2] = {19, 3};
-    int32_t kernelSizeVal[2] = {3, 1};
-    auto para = MakeInfershapeContextPara({6, 3, 36}, ge::DT_FLOAT, ge::DT_BF16, ge::DT_INT32, outputSizeVal,
-                                          kernelSizeVal);
-    ExpectInfershapeRejected(
-        para, "EZ0019",
-        {{"param_name", "output_size"}, {"incorrect_dtype", "DT_BFLOAT16"}, {"correct_dtype", "INT32"}});
-}
-
-TEST_F(Col2ImV2Infershape, infershape_reject_kernel_size_dtype_not_int32)
-{
-    int32_t outputSizeVal[2] = {19, 3};
-    int32_t kernelSizeVal[2] = {3, 1};
-    auto para = MakeInfershapeContextPara({6, 3, 36}, ge::DT_FLOAT, ge::DT_INT32, ge::DT_BF16, outputSizeVal,
-                                          kernelSizeVal);
-    ExpectInfershapeRejected(
-        para, "EZ0019",
-        {{"param_name", "kernel_size"}, {"incorrect_dtype", "DT_BFLOAT16"}, {"correct_dtype", "INT32"}});
-}
-
 TEST_F(Col2ImV2Infershape, infershape_reject_kernel_area_zero)
 {
     int32_t outputSizeVal[2] = {11, 2};
