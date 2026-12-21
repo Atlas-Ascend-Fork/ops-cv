@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Supported |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -202,7 +203,7 @@ $$
 
 ## Constraints
 
-1. Only ascend950 (arch35) is supported; all tensors of input x are FLOAT16 or FLOAT32 (uniform dtype; box_out follows the input dtype), ND, with consistent batch within the group, coord channels == boxes*4, and cls channels == classes.
+1. Only <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> (arch35) are supported; all tensors of input x are FLOAT16 or FLOAT32 (uniform dtype; box_out follows the input dtype), ND, with consistent batch within the group, coord channels == boxes*4, and cls channels == classes.
 2. Scale count K=3 (dynamic input tensor count N=10); other N values are currently rejected.
 3. coords must be 4; boxes ∈ [1, 4] (bias slot domain 2·boxes·K ≤ 24).
 4. Per-scale feature map h_i*w_i ∈ [16, 8192].

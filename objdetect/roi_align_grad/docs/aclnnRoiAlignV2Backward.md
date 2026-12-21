@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -276,6 +279,9 @@ aclnnStatus aclnnRoiAlignV2Backward(
   <!-- npu="910" id7 -->
   - <term>Atlas训练系列产品</term>：默认采用原子累加（非确定性）。
   <!-- end id7 -->
+  <!-- npu="960" id11 -->
+  - <term>Ascend 960DT系列产品</term>：默认确定性实现。
+  <!-- end id11 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：确定性实现。
   <!-- end id8 -->

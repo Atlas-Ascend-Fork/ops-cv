@@ -2,6 +2,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -277,6 +280,9 @@ aclnnStatus aclnnRoiAlignV2Backward(
   <!-- npu="910" id7 -->
   - <term>Atlas training products</term>: uses atomic accumulation by default (non-deterministic).
   <!-- end id7 -->
+  <!-- npu="960" id11 -->
+  - <term>Ascend 960DT products</term>: Defaults to a deterministic implementation.
+  <!-- end id11 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>: deterministic.
   <!-- end id8 -->

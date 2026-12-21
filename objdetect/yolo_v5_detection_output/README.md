@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | × |
 | <term>Atlas A2系列产品</term> | × |
@@ -200,7 +201,7 @@ $$
 
 ## 约束说明
 
-1. 仅支持ascend950（arch35）；输入x全部张量为FLOAT16或FLOAT32（须同dtype，输出box_out跟随输入dtype）、ND，batch在组内一致，coord通道数==boxes*4，cls通道数==classes。
+1. 仅支持<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>（arch35）；输入x全部张量为FLOAT16或FLOAT32（须同dtype，输出box_out跟随输入dtype）、ND，batch在组内一致，coord通道数==boxes*4，cls通道数==classes。
 2. 尺度数K=3（动态输入张量总数N=10）；其余N当前报错不支持。
 3. coords必须为4；boxes ∈ [1, 4]（偏置槽域2·boxes·K ≤ 24）。
 4. 各尺度特征图h_i*w_i ∈ [16, 8192]。
