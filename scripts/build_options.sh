@@ -393,6 +393,10 @@ check_help_combinations() {
 }
 
 check_param() {
+  if [[ "${BUILD_TYPE}" != "Release" && "${BUILD_TYPE}" != "Debug" ]]; then
+    echo "[ERROR] --build-type only supports Release and Debug"
+    exit 1
+  fi
     if [[ "$ENABLE_RUN_EXAMPLE" == "TRUE" ]]; then
       ENABLE_CUSTOM=FALSE
     fi
@@ -424,12 +428,6 @@ check_param() {
       exit 1
     fi
 
-    if [[ -n "${BUILD_TYPE}" ]]; then
-      if [[ "${BUILD_TYPE}" != "Release" && "${BUILD_TYPE}" != "Debug" ]]; then
-        echo "[ERROR] --build-type only support Release/Debug Mode"
-        exit 1
-      fi
-    fi
     if [[ "${BUILD_TYPE}" == "Debug" ]]; then
       if [[ "$ENABLE_MSSANITIZER" == "TRUE" || "$ENABLE_OOM" == "TRUE" || "$ENABLE_DUMP_CCE" == "TRUE" ]]; then
         echo "[ERROR] --build-type=Debug cannot be used with --mssanitizer, --oom or --dump_cce"
