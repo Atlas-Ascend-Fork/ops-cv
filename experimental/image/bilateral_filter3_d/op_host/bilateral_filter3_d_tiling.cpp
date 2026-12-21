@@ -43,6 +43,23 @@ static uint64_t TilingKeyFor(ge::DataType dt)
     return dt == ge::DT_FLOAT ? optiling::BF3D_TILING_KEY_FP32 : optiling::BF3D_TILING_KEY_FP16;
 }
 
+static ge::graphStatus ComputeLeadingVolume(gert::TilingContext* context, const gert::Shape& shape, size_t rank,
+                                            uint64_t& nVolume)
+{
+    nVolume = 1U;
+    for (size_t i = 0; i + 3U < rank; ++i) {
+        const int64_t leadDim = shape.GetDim(i);
+        OP_CHECK_IF(leadDim <= 0, OP_LOGE(context, "BilateralFilter3D does not support empty or negative dims."),
+                    return ge::GRAPH_FAILED);
+        const uint64_t dimU = static_cast<uint64_t>(leadDim);
+        OP_CHECK_IF(dimU > static_cast<uint64_t>(MAX_LEADING_BATCH) / nVolume,
+                    OP_LOGE(context, "product of leading dims exceeds the limit %ld.", MAX_LEADING_BATCH),
+                    return ge::GRAPH_FAILED);
+        nVolume *= dimU;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus BilateralFilter3DTilingFunc(gert::TilingContext* context)
 {
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
@@ -69,12 +86,8 @@ static ge::graphStatus BilateralFilter3DTilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(hDim > MAX_HW || wDim > MAX_HW,
                 OP_LOGE(context, "H/W=%ld/%ld exceeds the limit %ld.", hDim, wDim, MAX_HW), return ge::GRAPH_FAILED);
     uint64_t nVolume = 1U;
-    for (size_t i = 0; i + 3U < rank; ++i) {
-        nVolume *= static_cast<uint64_t>(shape.GetDim(i));
-    }
-    OP_CHECK_IF(nVolume > static_cast<uint64_t>(MAX_LEADING_BATCH),
-                OP_LOGE(context, "product of leading dims %lu exceeds the limit %ld.", nVolume, MAX_LEADING_BATCH),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ComputeLeadingVolume(context, shape, rank, nVolume) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "invalid leading dimensions."), return ge::GRAPH_FAILED);
 
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
@@ -106,7 +119,8 @@ static ge::graphStatus BilateralFilter3DTilingFunc(gert::TilingContext* context)
     const int64_t radius = *kernelSize / 2;
     const int64_t maskRows = 2 * radius + 1;
     const int64_t perChunkElem = (13 + maskRows) * 4 + 4 * dtypeBytes;
-    const int64_t swBytes = *kernelSize * *kernelSize * *kernelSize * 4;
+    const int64_t swAlignedElems = (*kernelSize * *kernelSize * *kernelSize + 7) / 8 * 8;
+    const int64_t swBytes = swAlignedElems * 4;
     constexpr int64_t UB_SLACK = 2048; // 预留给队列头信息等框架开销
     const int64_t budget = static_cast<int64_t>(ubSize) - swBytes - UB_SLACK;
     OP_CHECK_IF(budget <= 0,

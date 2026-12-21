@@ -163,6 +163,45 @@ TEST_F(BilateralFilter3DTiling, LeadingBatchExceedsLimitFails)
     ExecuteTestCase(para, ge::GRAPH_FAILED);
 }
 
+TEST_F(BilateralFilter3DTiling, EmptyLeadingDim4DFails)
+{
+    optiling::BilateralFilter3DCompileInfo compileInfo{AIV_CORE_NUM, UB_SIZE};
+    gert::TilingContextPara para("BilateralFilter3D", {{{{0, 4, 4, 4}, {0, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+                                 {{{{0, 4, 4, 4}, {0, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}}, MakeAttrs(3),
+                                 &compileInfo);
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
+
+TEST_F(BilateralFilter3DTiling, EmptyLeadingDim5DFails)
+{
+    optiling::BilateralFilter3DCompileInfo compileInfo{AIV_CORE_NUM, UB_SIZE};
+    gert::TilingContextPara para(
+        "BilateralFilter3D", {{{{2, 0, 4, 4, 4}, {2, 0, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{2, 0, 4, 4, 4}, {2, 0, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}}, MakeAttrs(3), &compileInfo);
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
+
+TEST_F(BilateralFilter3DTiling, NegativeLeadingDimFails)
+{
+    optiling::BilateralFilter3DCompileInfo compileInfo{AIV_CORE_NUM, UB_SIZE};
+    gert::TilingContextPara para("BilateralFilter3D", {{{{-1, 4, 4, 4}, {-1, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+                                 {{{{-1, 4, 4, 4}, {-1, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}}, MakeAttrs(3),
+                                 &compileInfo);
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
+
+TEST_F(BilateralFilter3DTiling, LeadingDimProductOverflowFails)
+{
+    constexpr int64_t kTwoPow32 = int64_t{1} << 32;
+    optiling::BilateralFilter3DCompileInfo compileInfo{AIV_CORE_NUM, UB_SIZE};
+    gert::TilingContextPara para(
+        "BilateralFilter3D",
+        {{{{kTwoPow32, kTwoPow32, 4, 4, 4}, {kTwoPow32, kTwoPow32, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{{{kTwoPow32, kTwoPow32, 4, 4, 4}, {kTwoPow32, kTwoPow32, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        MakeAttrs(3), &compileInfo);
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
+
 // ---------------------------------------------------------------------------
 // kernel_size must be one of 3/5/7/9.
 // ---------------------------------------------------------------------------

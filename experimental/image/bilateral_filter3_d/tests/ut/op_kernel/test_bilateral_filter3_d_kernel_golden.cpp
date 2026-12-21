@@ -352,3 +352,8 @@ TEST(BilateralFilter3DKernel, Fp32SigmaColorHuge)
 {
     RunCase<float>(optiling::BF3D_TILING_KEY_FP32, 1U, 4U, 4U, 11U, 5U, 1.0, 1e9, 1U);
 }
+
+TEST(BilateralFilter3DKernel, Fp32K3SpatialWeightTableSyncAndMultiCore)
+{
+    RunCase<float>(optiling::BF3D_TILING_KEY_FP32, 2U, 3U, 4U, 7U, 3U, 0.75, 1.25, 4U, 8U, 2026U);
+}

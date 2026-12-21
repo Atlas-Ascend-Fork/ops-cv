@@ -86,7 +86,8 @@ public:
         for (uint32_t i = 0; i < maskRows_; ++i) {
             pipe_.InitBuffer(mskBufs_[i], cBytes);
         }
-        pipe_.InitBuffer(swBuf_, swCount_ * sizeof(float));
+        const uint32_t swBytes = ((swCount_ + BF3D_ALIGN - 1U) / BF3D_ALIGN) * BF3D_ALIGN * sizeof(float);
+        pipe_.InitBuffer(swBuf_, swBytes);
         pipe_.InitBuffer(inQue_, 2, static_cast<uint32_t>(chunkLen_) * sizeof(xType));
         pipe_.InitBuffer(outQue_, 2, static_cast<uint32_t>(chunkLen_) * sizeof(xType));
 
@@ -149,6 +150,7 @@ private:
                 }
             }
         }
+        PipeBarrier<PIPE_ALL>();
         Muls(sw, sw, -inv2ss_, static_cast<int32_t>(swCount_));
         PipeBarrier<PIPE_V>();
         Exp(sw, sw, static_cast<int32_t>(swCount_));
