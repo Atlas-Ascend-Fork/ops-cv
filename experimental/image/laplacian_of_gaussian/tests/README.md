@@ -19,7 +19,7 @@
 - 已 `source` CANN 环境（`CANN_ENV` 或 `ASCEND_INSTALL_PATH`），可访问目标 Device；
 - Python 3.11，`numpy==1.26.4`、`scipy==1.13.1`（版本在 `launch.py` 中强校验，请使用独立 venv 或 `PYTHONPATH` 指向私有的固定版本，不要覆盖共享环境）；
 - `torch` 与 `torch_npu` 仅在跑性能对比（`--baseline`）时需要；
-- 通过 `ASCEND_RT_VISIBLE_DEVICES` 指定目标卡（默认脚本内为 4，可按环境调整）。
+- 本测试套件固定使用物理设备 4。`launch.py` 会将 `ASCEND_RT_VISIBLE_DEVICES` 设为 `4`，覆盖调用前的设置。运行前请确认物理设备 4 可用且空闲。
 
 ## 用例套件
 
