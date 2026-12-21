@@ -87,7 +87,7 @@ aclnnStatus aclnnCIoU(
       <td>bBoxes</td>
       <td>输入</td>
       <td>预测矩形框。</td>
-      <td>形状为[4, M]的二维Tensor，M须为1024的倍数，且与gtBoxes、overlap、atanSub的第二维一致。</td>
+      <td>形状为[4, M]的二维Tensor，M可为任意非负整数，且与gtBoxes、overlap、atanSub的第二维一致。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
       <td>2</td>

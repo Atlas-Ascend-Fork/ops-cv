@@ -86,7 +86,7 @@ aclnnStatus aclnnCIoU(
       <td>bBoxes</td>
       <td>Input</td>
       <td>Predicted bounding boxes.</td>
-      <td>A 2D tensor with shape [4, M]. M must be a multiple of 1024 and consistent with the second dimension of gtBoxes, overlap, and atanSub.</td>
+      <td>A 2D tensor with shape [4, M]. M may be any non-negative integer and must be consistent with the second dimension of gtBoxes, overlap, and atanSub.</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
