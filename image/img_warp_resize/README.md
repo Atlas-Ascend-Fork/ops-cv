@@ -91,7 +91,7 @@ $$
 - 不支持非连续Tensor输入。
 - warp_index始终为float32类型。
 - 所有中间计算在float32 精度下进行，float16输入先转换为float32计算再转回float16输出。
-- 输出总元素数N*C*H*W不超过INT32_MAX。
+- 输出总元素数N*C*H*W不超过INT64_MAX。
 
 ## 调用说明
 

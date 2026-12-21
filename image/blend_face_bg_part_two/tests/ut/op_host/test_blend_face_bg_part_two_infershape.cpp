@@ -81,7 +81,14 @@ TEST_F(BlendFaceBgPartTwoInfershape, infershape_rank4_failed)
     ExecuteTestCase(para, ge::GRAPH_FAILED, {});
 }
 
-// case 5：unknown rank（-2）透传 → 输出继承 unknown rank，成功
+// case 6：空 tensor（dim=0，rank=3）→ 透传：输出继承 acc_face 空 shape，SUCCESS
+TEST_F(BlendFaceBgPartTwoInfershape, infershape_empty_tensor_passthrough)
+{
+    auto para = MakePara({{0, 4, 3}, {0, 4, 3}}, {{}, {}});
+    std::vector<std::vector<int64_t>> expectOutputShape = {{0, 4, 3}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
 TEST_F(BlendFaceBgPartTwoInfershape, infershape_unknown_rank_passthrough)
 {
     auto para = MakePara({{-2}, {-2}}, {{}, {}});

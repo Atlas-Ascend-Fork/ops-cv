@@ -38,8 +38,8 @@ constexpr uint32_t THREAD_NUM = 512;
  *        Called by the VF kernel for each output element.
  */
 template <typename T>
-__simt_callee__ inline void BilinearInterpolate(__gm__ T* img, uint64_t imgBase, uint64_t cornerStride, uint32_t hw,
-                                                float xLerp, float yLerp, __gm__ T* warpImg, uint32_t idx)
+__simt_callee__ inline void BilinearInterpolate(__gm__ T* img, uint64_t imgBase, uint64_t cornerStride, uint64_t hw,
+                                                float xLerp, float yLerp, __gm__ T* warpImg, uint64_t idx)
 {
     float topLeft, topRight, bottomLeft, bottomRight;
     if constexpr (sizeof(T) == 2) {
@@ -77,22 +77,22 @@ __simt_callee__ inline void BilinearInterpolate(__gm__ T* img, uint64_t imgBase,
  */
 template <typename T>
 __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpIMGWarpResizeSimtKernel(
-    int32_t channelNum, int32_t imageArea, uint32_t totalElements, uint32_t magicNCa, uint32_t shiftNCa,
-    uint32_t magicArea, uint32_t shiftArea, __gm__ T* img, __gm__ float* warpIndex, __gm__ T* warpImg)
+    int64_t channelNum, int64_t imageArea, uint64_t totalElements, uint64_t magicNCa, uint64_t shiftNCa,
+    uint64_t magicArea, uint64_t shiftArea, __gm__ T* img, __gm__ float* warpIndex, __gm__ T* warpImg)
 {
-    const uint32_t divisor1 = static_cast<uint32_t>(channelNum) * static_cast<uint32_t>(imageArea);
-    const uint32_t divisor2 = static_cast<uint32_t>(imageArea);
+    const uint64_t divisor1 = static_cast<uint64_t>(channelNum) * static_cast<uint64_t>(imageArea);
+    const uint64_t divisor2 = static_cast<uint64_t>(imageArea);
     const uint64_t cornerStride = static_cast<uint64_t>(channelNum) * imageArea;
     const uint64_t nStrideImg = 4ULL * cornerStride;
     const uint64_t nStrideWarp = 2ULL * static_cast<uint64_t>(imageArea);
 
-    for (uint32_t idx = static_cast<uint32_t>(blockIdx.x * blockDim.x + threadIdx.x); idx < totalElements;
-         idx += static_cast<uint32_t>(blockDim.x * gridDim.x)) {
+    for (uint64_t idx = static_cast<uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x; idx < totalElements;
+         idx += static_cast<uint64_t>(blockDim.x) * gridDim.x) {
         // Index decomposition: idx -> (n, c, hw) via UintDiv fast division
-        uint32_t n = Simt::UintDiv<uint32_t>(idx, magicNCa, shiftNCa);
-        uint32_t rem = idx - n * divisor1;
-        uint32_t c = Simt::UintDiv<uint32_t>(rem, magicArea, shiftArea);
-        uint32_t hw = rem - c * divisor2;
+        uint64_t n = Simt::UintDiv<uint64_t>(idx, magicNCa, shiftNCa);
+        uint64_t rem = idx - n * divisor1;
+        uint64_t c = Simt::UintDiv<uint64_t>(rem, magicArea, shiftArea);
+        uint64_t hw = rem - c * divisor2;
 
         // Read floating-point coordinates and compute interpolation weights
         uint64_t warpBase = static_cast<uint64_t>(n) * nStrideWarp;
@@ -116,19 +116,19 @@ template <typename T>
 __aicore__ inline void Process(__gm__ T* imgGm, __gm__ float* warpIndexGm, __gm__ T* warpImgGm,
                                const IMGWarpResizeTilingData* tilingData)
 {
-    int32_t channelNum = tilingData->channelNum;
-    int32_t imageArea = tilingData->imageArea;
-    uint32_t totalElements = static_cast<uint32_t>(tilingData->totalElements);
+    int64_t channelNum = tilingData->channelNum;
+    int64_t imageArea = tilingData->imageArea;
+    uint64_t totalElements = static_cast<uint64_t>(tilingData->totalElements);
 
     // Precompute UintDiv magic/shift (device scalar scope)
-    uint32_t divisor1 = static_cast<uint32_t>(channelNum) * static_cast<uint32_t>(imageArea);
-    uint32_t divisor2 = static_cast<uint32_t>(imageArea);
-    uint32_t magicNCa = 0;
-    uint32_t shiftNCa = 0;
-    uint32_t magicArea = 0;
-    uint32_t shiftArea = 0;
-    GetUintDivMagicAndShift<uint32_t>(magicNCa, shiftNCa, divisor1);
-    GetUintDivMagicAndShift<uint32_t>(magicArea, shiftArea, divisor2);
+    uint64_t divisor1 = static_cast<uint64_t>(channelNum) * static_cast<uint64_t>(imageArea);
+    uint64_t divisor2 = static_cast<uint64_t>(imageArea);
+    uint64_t magicNCa = 0;
+    uint64_t shiftNCa = 0;
+    uint64_t magicArea = 0;
+    uint64_t shiftArea = 0;
+    GetUintDivMagicAndShift<uint64_t>(magicNCa, shiftNCa, divisor1);
+    GetUintDivMagicAndShift<uint64_t>(magicArea, shiftArea, divisor2);
 
     // Launch SIMT VF (thread count is compile-time constant)
     asc_vf_call<OpIMGWarpResizeSimtKernel<T>>(dim3(THREAD_NUM), channelNum, imageArea, totalElements, magicNCa,
