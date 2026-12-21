@@ -253,11 +253,11 @@ aclnnStatus aclnnUpsampleBilinear2d(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>API内部校验错误，通常由于输入数据或属性的规格不在支持的范围之内导致。</td>
+      <td>self、out或outputSize为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -271,6 +271,15 @@ aclnnStatus aclnnUpsampleBilinear2d(
     </tr>
     <tr>
       <td>self的C/H/W维或out的H/W维为0（空Tensor仅支持Batch（N）维为0）。</td>
+    </tr>
+    <tr>
+      <td>self和out的数据类型不一致。</td>
+    </tr>
+    <tr>
+      <td>outputSize的元素个数不为2，或outputSize与out的H/W维度大小不匹配。</td>
+    </tr>
+    <tr>
+      <td>self或out的维度不为4。</td>
     </tr>
   </tbody></table>
 

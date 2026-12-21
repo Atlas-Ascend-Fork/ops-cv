@@ -207,12 +207,6 @@ aclnnStatus aclnnUpsampleLinear1dBackward(
     入参`gradOut`和出参`out`的数据类型仅支持FLOAT32、FLOAT16。
   <!-- end id7 -->
 
-  <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-
-    入参`gradOut`：当gradOut的shape对应轴的值与inputSize对应轴的值不相同时，数据类型仅支持FLOAT32、FLOAT16。
-  <!-- end id8 -->
-
 - **返回值**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
