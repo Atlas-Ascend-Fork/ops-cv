@@ -397,6 +397,16 @@ All operator categories and operators provided by the project are as follows:
     <td>AI CPU</td>
     <td>Upsamples a 5-D input Tensor with trilinear interpolation to the size given by output_size or scales.</td>
   </tr>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/upsample_trilinear3d_grad/README_en.md">upsample_trilinear3d_grad</a></td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Computes the gradient of UpsampleTrilinear3d, scattering the upsampled gradient back to the original resolution.</td>
+  </tr>
   </tr>
     <tr>
     <td>image</td>

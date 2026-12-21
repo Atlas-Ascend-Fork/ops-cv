@@ -405,6 +405,16 @@
     <td>AI CPU</td>
     <td>使用三线性插值对输入5-D Tensor按output_size或scales上采样。</td>
   </tr>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/upsample_trilinear3d_grad/README.md">upsample_trilinear3d_grad</a></td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>计算UpsampleTrilinear3d的反向梯度，按三线性插值权重散射回原始分辨率。</td>
+  </tr>
   </tr>
     <tr>
     <td>image</td>
