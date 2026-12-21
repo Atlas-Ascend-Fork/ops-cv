@@ -78,10 +78,11 @@ def run_one(dump_dir, dtype, direction, border, shape, rtol):
     out = np.fromfile(out_path, dtype=np.float32).reshape(shape)
     ref = reference(src.astype(np.float32), direction, border).reshape(shape)
 
-    equal = bool(np.array_equal(out, ref))
+    different_bits = out.view(np.uint32) != ref.view(np.uint32)
+    equal = not different_bits.any()
     diff = np.abs(out.astype(np.float64) - ref.astype(np.float64))
     max_diff = float(diff.max()) if diff.size else 0.0
-    bad = int(np.count_nonzero(diff > 0))
+    bad = int(np.count_nonzero(different_bits))
     ok = (
         equal
         if rtol == 0
