@@ -23,9 +23,9 @@
 // gert::TilingContext — GetInputShape / GetInputDesc / GetAttrs / GetTilingData /
 //   SetBlockDim / SetTilingKey / GetWorkspaceSizes / GetPlatformInfo.
 #include "exe_graph/runtime/tiling_context.h"
-// gert::Tensor — GetDataType / GetStorageFormat (input tensor metadata).
+// gert::Tensor — GetDataType (input tensor metadata).
 #include "exe_graph/runtime/tensor.h"
-// ge::DataType / ge::Format — DT_FLOAT16, DT_FLOAT, FORMAT_ND, etc.
+// ge::DataType — DT_FLOAT16, DT_FLOAT, etc.
 #include "graph/types.h"
 // platform_ascendc::PlatformAscendC — GetCoreNumAiv / GetCoreMemSize(UB).
 #include "tiling/platform/platform_ascendc.h"
@@ -140,7 +140,7 @@ static void ComputeUbSplit(int64_t ubSize, int64_t sizeofT, int64_t K, int64_t b
 // =========================================================================
 // §9.3 BoundingBoxDecodePreCheck — 异常值校验
 //
-// Fixed order: null → dtype → format → rank(rank==2) → attr → shape.
+// Fixed order: null → dtype → rank(rank==2) → attr → shape.
 // On success returns true and fills N (box count) + isEmpty (N==0).
 // On any failure returns false (caller returns GRAPH_FAILED, no kernel launch).
 //
@@ -181,16 +181,6 @@ static bool BoundingBoxDecodePreCheck(gert::TilingContext* ctx, int64_t& N, bool
         const std::string dtypeMsg = Ops::Base::ToString(aDt) + " and " + Ops::Base::ToString(dDt);
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(ctx->GetNodeName(), "rois and deltas", dtypeMsg.c_str(),
                                                "rois and deltas must have the same dtype");
-        return false;
-    }
-
-    // 3. format check: inputs must be ND.
-    ge::Format aFmt = aDesc->GetStorageFormat();
-    ge::Format dFmt = dDesc->GetStorageFormat();
-    if (aFmt != ge::FORMAT_ND || dFmt != ge::FORMAT_ND) {
-        const std::string formatMsg = Ops::Base::ToString(aFmt) + " and " + Ops::Base::ToString(dFmt);
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(ctx->GetNodeName(), "rois and deltas", formatMsg.c_str(),
-                                                "only ND format is supported");
         return false;
     }
 
@@ -381,7 +371,7 @@ static ge::graphStatus BoundingBoxDecodeTilingFunc(gert::TilingContext* context)
         availableCoreNum = 1;
     }
 
-    // 3. PreCheck (§9.3): null → dtype → format → rank → attr → shape
+    // 3. PreCheck (§9.3): null → dtype → rank → attr → shape
     int64_t N = 0;
     bool isEmpty = false;
     if (!BoundingBoxDecodePreCheck(context, N, isEmpty)) {

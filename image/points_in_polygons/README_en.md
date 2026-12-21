@@ -83,7 +83,9 @@ Intersections use float32 multiplication before division. Only crossing edges pa
 
 ## Constraints
 
-- Inputs and output support FLOAT (float32) in ND format only.
+- On Ascend950 and later platforms, tiling does not require an ND storage format tag. The shape and layout requirements below still apply.
+
+- Inputs and output support FLOAT (float32) only.
 - points and polygons must both be rank 2. All actual input dimensions must be nonnegative.
 - output.shape=(N,M), where N=points.shape[0] and M=polygons.shape[1]. A dynamic declaration containing -1 produces (-1,-1); tiling validates the actual shapes.
 - When both N and M are nonzero, points.shape[1] must be 2 and polygons.shape[0] must be 8. When N=0 or M=0, return an empty output and skip these two dimension checks.

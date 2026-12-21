@@ -457,13 +457,13 @@ TEST_F(PointsInPolygonsTiling, errmsg_rank_not_2_ez0013)
                                              {"reason", "rank of points and polygons must be 2"}});
 }
 
-TEST_F(PointsInPolygonsTiling, errmsg_format_not_nd_ez0018)
+TEST_F(PointsInPolygonsTiling, AcceptsPublicFormat)
 {
     struct CompileInfo {
     } compileInfo;
     gert::TilingContextPara tilingContextPara("PointsInPolygons",
                                               {
-                                                  {{{4, 2}, {4, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW}, // 非 ND 不合法
+                                                  {{{4, 2}, {4, 2}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
                                                   {{{8, 2}, {8, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
                                               },
                                               {
@@ -473,11 +473,7 @@ TEST_F(PointsInPolygonsTiling, errmsg_format_not_nd_ez0018)
     errmsg_test::ClearErrorMessages();
     TilingInfo tilingInfo;
     bool tilingOk = ExecuteTiling(tilingContextPara, tilingInfo);
-    EXPECT_FALSE(tilingOk);
-    errmsg_test::ExpectFirstError("EZ0018", {{"param_names", "points, polygons, output"},
-                                             {"op_name", "PointsInPolygons"},
-                                             {"incorrect_formats", "NCHW, ND, ND"},
-                                             {"reason", "all formats must be ND"}});
+    EXPECT_TRUE(tilingOk);
 }
 
 // 平台 UB 为 0：非空输入下 requiredUb 必然大于 ubSize → tiling 失败

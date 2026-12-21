@@ -60,6 +60,36 @@ TEST_F(BoundingBoxDecodeTiling, bbd_fp32_normal)
         {0});
 }
 
+TEST_F(BoundingBoxDecodeTiling, AcceptsPublicFormat)
+{
+    struct BoundingBoxDecodeCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara(
+        "BoundingBoxDecode",
+        {
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{8, 4}, {8, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::TilingContextPara::OpAttr(
+                "means", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({0.0f, 0.0f, 0.0f, 0.0f})),
+            gert::TilingContextPara::OpAttr(
+                "stds", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::TilingContextPara::OpAttr("max_shape",
+                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({768, 1280})),
+            gert::TilingContextPara::OpAttr("wh_ratio_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.016f)),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    uint64_t expectTilingKey = 0;
+    ExecuteTestCase(
+        tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey,
+        "8 1 512 1 5248 1 512 1 8 0 0 4575657222473777152 4575657222473777152 768 1280 4790141150449390409 1015222895 ",
+        {0});
+}
+
 TEST_F(BoundingBoxDecodeTiling, bbd_fp16_normal)
 {
     struct BoundingBoxDecodeCompileInfo {

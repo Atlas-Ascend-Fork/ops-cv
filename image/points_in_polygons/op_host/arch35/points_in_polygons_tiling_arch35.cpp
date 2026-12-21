@@ -55,22 +55,6 @@ static ge::graphStatus TilingFuncPointsInPolygons(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
 
-    ge::Format pointsFmt = pointsDesc->GetStorageFormat();
-    ge::Format polygonsFmt = polygonsDesc->GetStorageFormat();
-    ge::Format outputFmt = ge::FORMAT_ND;
-    const auto* outputDesc = context->GetOutputDesc(0);
-    if (outputDesc != nullptr) {
-        outputFmt = outputDesc->GetStorageFormat();
-    }
-    if (pointsFmt != ge::FORMAT_ND || polygonsFmt != ge::FORMAT_ND || outputFmt != ge::FORMAT_ND) {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName, "points, polygons, output",
-                                                Ops::Base::ToString(pointsFmt) + ", " +
-                                                    Ops::Base::ToString(polygonsFmt) + ", " +
-                                                    Ops::Base::ToString(outputFmt),
-                                                "all formats must be ND");
-        return ge::GRAPH_FAILED;
-    }
-
     const gert::Shape& ptsDims = pointsShp->GetStorageShape();
     const gert::Shape& plyDims = polygonsShp->GetStorageShape();
     if (ptsDims.GetDimNum() != 2 || plyDims.GetDimNum() != 2) {
