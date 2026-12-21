@@ -8,20 +8,23 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
 
-if(NOT ENABLE_TEST AND NOT BENCHMARK)
-    list(REMOVE_ITEM CURRENT_DIRS tests)
-endif()
-
-foreach(SUB_DIR ${CURRENT_DIRS})
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SUB_DIR}/CMakeLists.txt")
-        add_subdirectory(${SUB_DIR})
-    endif()
-endforeach()
-
+# 设置算子定义时支持的芯片类型
 set(SUPPORT_COMPUTE_UNIT "dav_3510")
+# 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
 set(SUPPORT_TILING_DIR "arch35")
-add_all_modules_sources(OPTYPE sorted_nms ACLNNTYPE aclnn_exclude
+add_all_modules_sources(AUTO_UT OPTYPE sorted_nms ACLNNTYPE aclnn_exclude
                         COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
                         TILING_DIR ${SUPPORT_TILING_DIR})
+
+add_kernel_sources(
+    KERNEL_SRC sorted_nms_apt.cpp
+    COMPUTE_UNITS dav_3510
+    AUTO_SYNC false
+)
+
+if(UT_TEST_ALL OR OP_HOST_UT)
+    if(TARGET ${OP_TILING_MODULE_NAME}_cases_obj)
+        target_link_libraries(${OP_TILING_MODULE_NAME}_cases_obj PUBLIC error_manager)
+    endif()
+endif()

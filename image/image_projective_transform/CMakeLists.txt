@@ -30,4 +30,25 @@ set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/op_kernel/image_projective_transform_apt.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
-add_all_modules_sources(OPTYPE image_projective_transform ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DISABLE_IN_OPP TRUE)
+add_all_modules_sources(AUTO_UT OPTYPE image_projective_transform ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR} DISABLE_IN_OPP TRUE)
+add_kernel_sources(
+    KERNEL_SRC image_projective_transform_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
+    OPTIONS "--cce-prec-div=true"
+)
+
+if(UT_TEST_ALL OR OP_HOST_UT)
+    if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950" OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend350")
+        if(TARGET ${OP_TILING_MODULE_NAME}_cases_obj)
+            if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend350")
+                set(_ipt_ut_soc "Ascend350")
+            else()
+                set(_ipt_ut_soc "Ascend950")
+            endif()
+            target_compile_definitions(${OP_TILING_MODULE_NAME}_cases_obj PRIVATE
+                "IMAGE_PROJECTIVE_TRANSFORM_UT_SOC=\"${_ipt_ut_soc}\"")
+            unset(_ipt_ut_soc)
+        endif()
+    endif()
+endif()

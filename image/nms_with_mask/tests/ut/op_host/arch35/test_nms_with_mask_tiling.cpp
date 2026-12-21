@@ -12,7 +12,7 @@
 #include <iostream>
 #include <limits>
 #include <vector>
-#include "../../../op_host/arch35/nms_with_mask_tiling_arch35.h"
+#include "../../../../op_host/arch35/nms_with_mask_tiling_arch35.h"
 #include "base/context_builder/op_tiling_parse_context_builder.h"
 #include "base/registry/op_impl_space_registry_v2.h"
 #include "platform/platform_infos_def.h"

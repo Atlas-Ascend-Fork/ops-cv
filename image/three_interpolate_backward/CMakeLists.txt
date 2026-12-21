@@ -27,11 +27,18 @@ endforeach()
 set(SUPPORT_COMPUTE_UNIT "ascend910b" "ascend910_93" "ascend950" "ascend350")
 set(SUPPORT_TILING_DIR "arch22" "arch22" "arch35" "arch35")
 add_all_modules_sources(
+    AUTO_UT
     OPTYPE three_interpolate_backward
     ACLNNTYPE aclnn_exclude
     COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
     TILING_DIR ${SUPPORT_TILING_DIR}
     DISABLE_IN_OPP TRUE
+)
+add_kernel_sources(
+    KERNEL_SRC three_interpolate_backward_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
+    OPTIONS "--cce-prec-div=true"
 )
 
 # arch35 tiling 仅在 arch35 构建中编入，_tiling.cpp 用 ENABLE_ARCH35_TILING 守卫防止非 arch35
