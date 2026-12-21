@@ -21,6 +21,7 @@ using namespace AscendC;
 constexpr uint32_t GRAYSCALE_CHANNELS = 1;
 constexpr uint32_t RGB_CHANNELS = 3;
 constexpr uint32_t RGBA_CHANNELS = 4;
+constexpr uint32_t MAX_RADIUS = 750;
 constexpr uint32_t MAX_WEIGHT_ELEMENTS = 751;
 constexpr uint32_t MAX_WEIGHT_ELEMENTS_ALIGNED = 752;
 constexpr float INPUT_MIN = 0.0f;
@@ -38,35 +39,50 @@ public:
     __aicore__ inline void Init(GM_ADDR image, GM_ADDR enhanced, GM_ADDR workspace,
                                 const RetinexEnhanceTilingData* tilingData, TPipe* pipePtr)
     {
+        valid = false;
         pipe = pipePtr;
         tiling = tilingData;
+        if (!IsValidInitParams(image, enhanced, workspace, tilingData, pipePtr)) {
+            return;
+        }
         const uint64_t totalElements = static_cast<uint64_t>(tiling->height) * tiling->width * tiling->channels;
         imageGm.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(image), totalElements);
         enhancedGm.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(enhanced), totalElements);
         horizontalGm.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(workspace), totalElements);
 
-        pipe->InitBuffer(inputQueue, 1, tiling->rowElementsAligned * sizeof(float));
-        pipe->InitBuffer(verticalQueue, 1, tiling->tileElementsAligned * sizeof(float));
-        pipe->InitBuffer(outputQueue, 1, tiling->tileElementsAligned * sizeof(float));
-        pipe->InitBuffer(haloBuf, tiling->maxHaloElementsAligned * sizeof(float));
-        pipe->InitBuffer(indexBuf, tiling->maxHaloElementsAligned * sizeof(uint32_t));
-        pipe->InitBuffer(verticalIndexBuf, tiling->verticalIndexElementsAligned * sizeof(uint32_t));
-        pipe->InitBuffer(windowIndexBuf, tiling->tileElementsAligned * sizeof(uint32_t));
-        pipe->InitBuffer(tempBuf, tiling->tileElementsAligned * sizeof(float));
-        pipe->InitBuffer(sumBuf, tiling->tileElementsAligned * sizeof(float));
-        pipe->InitBuffer(verticalAccumBuf, tiling->verticalTileElementsAligned * sizeof(float));
+        pipe->InitBuffer(inputQueue, 1, static_cast<uint64_t>(tiling->rowElementsAligned) * sizeof(float));
+        pipe->InitBuffer(verticalQueue, 1, static_cast<uint64_t>(tiling->tileElementsAligned) * sizeof(float));
+        pipe->InitBuffer(outputQueue, 1, static_cast<uint64_t>(tiling->tileElementsAligned) * sizeof(float));
+        pipe->InitBuffer(haloBuf, static_cast<uint64_t>(tiling->maxHaloElementsAligned) * sizeof(float));
+        pipe->InitBuffer(indexBuf, static_cast<uint64_t>(tiling->maxHaloElementsAligned) * sizeof(uint32_t));
+        pipe->InitBuffer(verticalIndexBuf,
+                         static_cast<uint64_t>(tiling->verticalIndexElementsAligned) * sizeof(uint32_t));
+        pipe->InitBuffer(windowIndexBuf, static_cast<uint64_t>(tiling->tileElementsAligned) * sizeof(uint32_t));
+        pipe->InitBuffer(tempBuf, static_cast<uint64_t>(tiling->tileElementsAligned) * sizeof(float));
+        pipe->InitBuffer(sumBuf, static_cast<uint64_t>(tiling->tileElementsAligned) * sizeof(float));
+        pipe->InitBuffer(verticalAccumBuf, static_cast<uint64_t>(tiling->verticalTileElementsAligned) * sizeof(float));
         pipe->InitBuffer(weightBuf, MAX_WEIGHT_ELEMENTS_ALIGNED * sizeof(float));
+        valid = true;
     }
 
     __aicore__ inline void Process()
     {
+        if (!valid) {
+            return;
+        }
         const uint32_t blockId = GetBlockIdx();
         const uint32_t blockCount = GetBlockNum();
+        if (blockCount == 0) {
+            return;
+        }
         for (uint32_t scale = 0; scale < RETINEX_SCALE_COUNT; ++scale) {
             GenerateWeights(scale);
             BuildVerticalIndices(scale);
             for (uint32_t stripe = blockId; stripe < tiling->stripeCount; stripe += blockCount) {
                 const uint32_t xStart = stripe * tiling->tilePixels;
+                if (xStart >= tiling->width) {
+                    continue;
+                }
                 const uint32_t remaining = tiling->width - xStart;
                 const uint32_t pixelCount = remaining < tiling->tilePixels ? remaining : tiling->tilePixels;
                 HorizontalConvolution(scale, xStart, pixelCount);
@@ -77,6 +93,9 @@ public:
         GmStoreToLoadBarrier();
         for (uint32_t stripe = blockId; stripe < tiling->stripeCount; stripe += blockCount) {
             const uint32_t xStart = stripe * tiling->tilePixels;
+            if (xStart >= tiling->width) {
+                continue;
+            }
             const uint32_t remaining = tiling->width - xStart;
             const uint32_t pixelCount = remaining < tiling->tilePixels ? remaining : tiling->tilePixels;
             Finalize(xStart, pixelCount);
@@ -97,26 +116,45 @@ private:
         return static_cast<uint32_t>(mapped);
     }
 
-    __aicore__ inline void ScalarToVectorBarrier()
+    __aicore__ inline bool IsValidInitParams(GM_ADDR image, GM_ADDR enhanced, GM_ADDR workspace,
+                                             const RetinexEnhanceTilingData* tilingData, TPipe* pipePtr) const
     {
-        const event_t eventId = static_cast<event_t>(pipe->FetchEventID(HardEvent::S_V));
-        SetFlag<HardEvent::S_V>(eventId);
-        WaitFlag<HardEvent::S_V>(eventId);
+        if (tilingData == nullptr || pipePtr == nullptr || image == nullptr || enhanced == nullptr ||
+            workspace == nullptr || GetBlockNum() == 0) {
+            return false;
+        }
+        if (tilingData->height == 0 || tilingData->width == 0 || tilingData->channels == 0 ||
+            tilingData->tilePixels == 0 || tilingData->stripeCount == 0 || tilingData->verticalTileRows == 0 ||
+            tilingData->rowElements == 0 || tilingData->rowElementsAligned == 0 ||
+            tilingData->tileElementsAligned == 0 || tilingData->verticalTileElementsAligned == 0 ||
+            tilingData->maxHaloElementsAligned == 0 || tilingData->verticalIndexElementsAligned == 0) {
+            return false;
+        }
+        for (uint32_t scale = 0; scale < RETINEX_SCALE_COUNT; ++scale) {
+            if (tilingData->radii[scale] > MAX_RADIUS ||
+                tilingData->groupOffsets[scale] >= RETINEX_TOTAL_WEIGHT_GROUPS || tilingData->groupCounts[scale] == 0 ||
+                tilingData->groupCounts[scale] > RETINEX_TOTAL_WEIGHT_GROUPS - tilingData->groupOffsets[scale] ||
+                (tilingData->radii[scale] / RETINEX_WEIGHT_GROUP_SIZE) >= tilingData->groupCounts[scale]) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    __aicore__ inline void VectorToScalarBarrier()
+    template <HardEvent EVENT>
+    __aicore__ inline void SyncHardEvent() const
     {
-        const event_t eventId = static_cast<event_t>(pipe->FetchEventID(HardEvent::V_S));
-        SetFlag<HardEvent::V_S>(eventId);
-        WaitFlag<HardEvent::V_S>(eventId);
+        const event_t eventId = static_cast<event_t>(pipe->AllocEventID<EVENT>());
+        SetFlag<EVENT>(eventId);
+        WaitFlag<EVENT>(eventId);
+        pipe->ReleaseEventID<EVENT>(eventId);
     }
 
-    __aicore__ inline void GmStoreToLoadBarrier()
-    {
-        const event_t eventId = static_cast<event_t>(pipe->FetchEventID(HardEvent::MTE3_MTE2));
-        SetFlag<HardEvent::MTE3_MTE2>(eventId);
-        WaitFlag<HardEvent::MTE3_MTE2>(eventId);
-    }
+    __aicore__ inline void ScalarToVectorBarrier() const { SyncHardEvent<HardEvent::S_V>(); }
+
+    __aicore__ inline void VectorToScalarBarrier() const { SyncHardEvent<HardEvent::V_S>(); }
+
+    __aicore__ inline void GmStoreToLoadBarrier() const { SyncHardEvent<HardEvent::MTE3_MTE2>(); }
 
     __aicore__ inline void GenerateWeights(uint32_t scale)
     {
@@ -144,6 +182,7 @@ private:
         const uint32_t haloPixels = pixelCount + 2 * radius;
         const uint32_t haloElements = haloPixels * channels;
         LocalTensor<uint32_t> indices = indexBuf.Get<uint32_t>();
+        VectorToScalarBarrier();
         for (uint32_t element = haloElements; element < tiling->maxHaloElementsAligned; ++element) {
             indices.SetValue(element, 0U);
         }
@@ -445,6 +484,7 @@ private:
     TBuf<QuePosition::VECCALC> sumBuf;
     TBuf<QuePosition::VECCALC> verticalAccumBuf;
     TBuf<QuePosition::VECCALC> weightBuf;
+    bool valid = false;
 };
 } // namespace NsRetinexEnhance
 

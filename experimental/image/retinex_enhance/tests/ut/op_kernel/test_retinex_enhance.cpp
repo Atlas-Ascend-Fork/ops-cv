@@ -145,4 +145,43 @@ TEST(RetinexEnhanceKernel, RgbaTailStripesAndAlpha)
 {
     RunGolden(2, 33, 4, RetinexGolden::input4, RetinexGolden::output4);
 }
+
+TEST(RetinexEnhanceKernel, SingleCoreMultiStripeReuseAndZeroGuard)
+{
+    constexpr uint32_t height = 2;
+    constexpr uint32_t width = 33;
+    constexpr uint32_t channels = 4;
+    const size_t elements = static_cast<size_t>(height) * width * channels;
+    const size_t bytes = elements * sizeof(float);
+    GmBuffer image(static_cast<uint8_t*>(AscendC::GmAlloc(bytes)));
+    GmBuffer output(static_cast<uint8_t*>(AscendC::GmAlloc(bytes)));
+    GmBuffer workspace(static_cast<uint8_t*>(AscendC::GmAlloc(bytes)));
+    GmBuffer tilingBuffer(static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(RetinexEnhanceTilingData))));
+    ASSERT_NE(image.get(), nullptr);
+    ASSERT_NE(output.get(), nullptr);
+    ASSERT_NE(workspace.get(), nullptr);
+    ASSERT_NE(tilingBuffer.get(), nullptr);
+
+    std::memcpy(image.get(), RetinexGolden::input4, bytes);
+    const auto tiling = MakeTiling(height, width, channels);
+    std::memcpy(tilingBuffer.get(), &tiling, sizeof(tiling));
+    std::memset(output.get(), 0xFF, bytes);
+    std::memset(workspace.get(), 0xFF, bytes);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    // Run both stripes sequentially on 1 core to exercise cross-stripe indexBuf reuse in BuildHaloIndices.
+    ICPU_RUN_KF(RetinexEnhanceUt, 1, image.get(), output.get(), workspace.get(), tilingBuffer.get());
+    const auto* actual = reinterpret_cast<const float*>(output.get());
+    for (size_t i = 0; i < elements; ++i) {
+        ASSERT_TRUE(std::isfinite(actual[i])) << i;
+        EXPECT_LE(std::abs(static_cast<double>(actual[i]) - RetinexGolden::output4[i]), 0.5) << i;
+    }
+
+    RetinexEnhanceTilingData zeroTiling{};
+    std::memcpy(tilingBuffer.get(), &zeroTiling, sizeof(zeroTiling));
+    std::memset(output.get(), 0xA5, bytes);
+    ICPU_RUN_KF(RetinexEnhanceUt, 1, image.get(), output.get(), workspace.get(), tilingBuffer.get());
+    for (size_t b = 0; b < bytes; ++b) {
+        EXPECT_EQ(output.get()[b], 0xA5) << b;
+    }
+}
 } // namespace

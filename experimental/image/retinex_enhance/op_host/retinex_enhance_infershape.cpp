@@ -32,6 +32,7 @@ bool IsSupportedChannels(int64_t channels)
 
 static ge::graphStatus InferShapeRetinexEnhance(gert::InferShapeContext* context)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("RetinexEnhance", "InferShapeContext is nullptr"), return ge::GRAPH_FAILED);
     const gert::Shape* imageShape = context->GetInputShape(INPUT_IMAGE);
     OP_CHECK_NULL_WITH_CONTEXT(context, imageShape);
     gert::Shape* enhancedShape = context->GetOutputShape(OUTPUT_ENHANCED);
@@ -56,6 +57,8 @@ static ge::graphStatus InferShapeRetinexEnhance(gert::InferShapeContext* context
 
 static ge::graphStatus InferDataTypeRetinexEnhance(gert::InferDataTypeContext* context)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("RetinexEnhance", "InferDataTypeContext is nullptr"),
+                return ge::GRAPH_FAILED);
     const auto imageDtype = context->GetInputDataType(INPUT_IMAGE);
     OP_CHECK_IF(imageDtype != ge::DT_FLOAT, OP_LOGE(context->GetNodeName(), "RetinexEnhance only supports FLOAT32"),
                 return ge::GRAPH_FAILED);

@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "experimental/image/retinex_enhance/op_kernel/retinex_enhance_tiling_data.h"
+#include "register/op_impl_registry.h"
 #include "tiling_case_executor.h"
 #include "tiling_context_faker.h"
 
@@ -163,4 +164,22 @@ TEST(RetinexEnhanceTiling, RejectsWideImageExceedingUbBudget)
 {
     TilingInfo info;
     EXPECT_FALSE(ExecuteTiling(MakeContext({{1, 65536, 4}, {1, 65536, 4}}, {{1, 65536, 4}, {1, 65536, 4}}), info));
+}
+
+TEST(RetinexEnhanceTiling, RejectsUnsupportedDtypeAndNullContext)
+{
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("RetinexEnhance");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+
+    static uint8_t compileInfo = 0;
+    gert::StorageShape shape = {{17, 19, 3}, {17, 19, 3}};
+    gert::TilingContextPara fp16Ctx("RetinexEnhance", {{shape, ge::DT_FLOAT16, ge::FORMAT_ND}},
+                                    {{shape, ge::DT_FLOAT16, ge::FORMAT_ND}}, &compileInfo, "Ascend910B", 64, 262144,
+                                    sizeof(RetinexEnhanceTilingData));
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(fp16Ctx, info));
 }
