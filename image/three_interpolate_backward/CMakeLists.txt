@@ -21,11 +21,18 @@ foreach(SUB_DIR ${CURRENT_DIRS})
 endforeach()
 
 # 跨代隔离：ascend910b/ascend910_93 用 op_host/ 顶层 tiling（5HD），
-# ascend950/ascend350 额外编入 op_host/arch35/ tiling（ND）。
+# ascend950/ascend350/ascend960dt/ascend960pr 额外编入 op_host/arch35/ tiling（ND）。
 # add_all_modules_sources 按 npuArch 匹配 tiling 目录，ascend950 与 ascend350 同为 dav_3510，
-# 命中 arch35 目录；ascend910b/ascend910_93 命中 arch22 目录（仅顶层 tiling）。
-set(SUPPORT_COMPUTE_UNIT "ascend910b" "ascend910_93" "ascend950" "ascend350")
-set(SUPPORT_TILING_DIR "arch22" "arch22" "arch35" "arch35")
+# ascend960dt/ascend960pr 分别为 dav_9201/dav_9202，均命中 arch35 目录；
+# ascend910b/ascend910_93 命中 arch22 目录（仅顶层 tiling）。
+set(SUPPORT_COMPUTE_UNIT
+    "ascend910b" "ascend910_93"
+    "ascend950" "ascend350" "ascend960dt" "ascend960pr"
+)
+set(SUPPORT_TILING_DIR
+    "arch22" "arch22"
+    "arch35" "arch35" "arch35" "arch35"
+)
 add_all_modules_sources(
     AUTO_UT
     OPTYPE three_interpolate_backward
@@ -43,7 +50,10 @@ add_kernel_sources(
 
 # arch35 tiling 仅在 arch35 构建中编入，_tiling.cpp 用 ENABLE_ARCH35_TILING 守卫防止非 arch35
 # 构建引用未编入的 Tiling4ThreeInterpolateBackwardRegbase 符号。
-if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950" OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend350")
+if("${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend950"
+   OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend350"
+   OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend960dt"
+   OR "${ASCEND_COMPUTE_UNIT}" STREQUAL "ascend960pr")
     if(TARGET ${OPHOST_NAME}_tiling_obj)
         target_compile_definitions(${OPHOST_NAME}_tiling_obj PRIVATE ENABLE_ARCH35_TILING)
     endif()
