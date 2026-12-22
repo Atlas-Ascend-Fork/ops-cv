@@ -106,6 +106,7 @@ English | [简体中文](./README.md)
 - All input tensors must have the same shape, and the rank must be 3 (H,W,C).
 - The data types of acc_face, acc_mask, and max_mask must be FLOAT.
 - The data type of bg_img can be FLOAT or UINT8.
+- The value of epsilon must be greater than or equal to 0.
 - The data type of the output fused_img is fixed to FLOAT.
 
 ## Invocation Description

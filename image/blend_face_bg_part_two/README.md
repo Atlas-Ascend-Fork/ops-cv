@@ -104,6 +104,7 @@
 - 所有输入张量的shape必须相同，且rank必须为3（H,W,C）。
 - acc_face、acc_mask、max_mask的数据类型必须为FLOAT。
 - bg_img的数据类型可以是FLOAT或UINT8。
+- epsilon必须大于或等于0。
 - 输出fused_img的数据类型固定为FLOAT。
 
 ## 调用说明
