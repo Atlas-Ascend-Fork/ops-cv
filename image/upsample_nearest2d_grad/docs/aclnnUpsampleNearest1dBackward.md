@@ -203,8 +203,8 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
       <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>gradOut的数据类型不在支持的范围之内。</td>
     </tr>
     <tr><td>gradOut和out的数据类型不一致。</td>
@@ -222,6 +222,11 @@ aclnnStatus aclnnUpsampleNearest1dBackward(
     <tr><td>gradOut和out的N/C轴的维度大小不相等。</td>
     </tr>
     <tr><td>scales的取值为NaN或者Inf。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>out在L维度上的size与inputSize[2]不同。</td>
     </tr>
   </tbody></table>
 

@@ -328,7 +328,13 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
   <!-- end id10 -->
 
 - 确定性计算：
-  - aclnnUpsampleNearest2dBackward默认确定性实现。
+
+  <!-- npu="A3,910b,910,310p" id11 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：aclnnUpsampleNearest2dBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
+  <!-- end id11 -->
+  <!-- npu="950" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnUpsampleNearest2dBackward默认确定性实现。
+  <!-- end id12 -->
 
 ## 调用示例
 

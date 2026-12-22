@@ -297,6 +297,8 @@ aclnnStatus aclnnUpsampleNearest2dV2(
 - 确定性计算：
   - aclnnUpsampleNearest2dV2默认确定性实现。
 
+- 输入scalesH、scalesW仅在参数self为FLOAT32、FLOAT16或BFLOAT16类型时生效。
+
 ## 调用示例
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。

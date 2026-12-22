@@ -102,7 +102,7 @@ aclnnStatus aclnnResize(
       <td>scales(aclFloatArray*)</td>
       <td>输入</td>
       <td>指定self张量调整的倍数，对应公式中的`scales`。</td>
-      <td><ul><li>长度固定为4，与self的维度数相同；长度不为4直接返回161002。</li><li>当前仅支持调整self的H与W维，scales其他的N与C维度需保持为1。</li><li>元素按与self相同的轴序解释：self为NCHW时H、W系数位于下标2、3，为NHWC时位于下标1、2。</li><li>H、W系数的数值域：须为正值，且使`floor(self_dimension * scales)`落在`[1, INT64_MAX]`内；接口按`out_dimension`与`self_dimension * scales`在EPSILON容差内是否一致做校验，不要求scales为整数，非整数倍率按floor截断。</li></ul></td>
+      <td><ul><li>长度固定为4，与self的维度数相同；长度不为4直接返回161002。</li><li>当前仅支持调整self的H与W维，scales其他的N与C维度不参与计算。</li><li>元素按与self相同的轴序解释：self为NCHW时H、W系数位于下标2、3，为NHWC时位于下标1、2。</li><li>H、W系数的数值域：须为正值，且使`floor(self_dimension * scales)`落在`[1, INT64_MAX]`内；接口按`out_dimension`与`self_dimension * scales`在EPSILON容差内是否一致做校验，不要求scales为整数，非整数倍率按floor截断。</li></ul></td>
       <td>FloatArray</td>
       <td>-</td>
       <td>-</td>

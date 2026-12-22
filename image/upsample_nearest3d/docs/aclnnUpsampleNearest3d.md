@@ -266,6 +266,11 @@ aclnnStatus aclnnUpsampleNearest3d(
     <tr>
       <td>out的shape中N、C不等于self中对应的N、C。</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>self与out的数据格式不相同。</td>
+    </tr>
   </tbody></table>
 
 ## aclnnUpsampleNearest3d
