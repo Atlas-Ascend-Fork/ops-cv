@@ -65,6 +65,10 @@ main() {
         exit ${compile_rc}
       fi
       end_timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+      # Compiler output may end without a newline. Keep the timing record on its own line.
+      if [[ -n "$(tail -c 1 "$log_file")" ]]; then
+        printf '\n' >> "$log_file"
+      fi
       echo "[$end_timestamp] exe_time: $exe_time s" >> "$log_file"
       echo "[INFO]exe_task: end to build kernel: ${key} --exe_time=${exe_time}"
   fi
