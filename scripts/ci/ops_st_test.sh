@@ -710,10 +710,10 @@ run_single_op_test() {
             for csv in "${type_csvs[@]}"; do
                 if [[ -f "${csv}" ]]; then
                     if [[ ${first_csv} -eq 1 ]]; then
-                        head -1 "${csv}" > "${merged_result}"
+                        awk 'NR == 1 { print; exit }' "${csv}" > "${merged_result}"
                         first_csv=0
                     fi
-                    tail -n +2 "${csv}" >> "${merged_result}"
+                    awk 'NR > 1' "${csv}" >> "${merged_result}"
                 fi
             done
 
