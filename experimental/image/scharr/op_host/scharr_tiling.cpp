@@ -8,8 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#include "scharr_tiling_data.h"
-#include "scharr_tiling_key.h"
+#include "../op_kernel/scharr_tiling_data.h"
+#include "../op_kernel/scharr_tiling_key.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "register/tilingdata_base.h"
 #include "register/op_impl_registry.h"
