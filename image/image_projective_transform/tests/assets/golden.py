@@ -112,13 +112,13 @@ class ImageProjectiveTransformTestSpec:
 
     third_party = {"tf": TfThirdPartyImpl}
 
-    # 比较标准说明：cross_check 需要第三方（TensorFlow XPU）参考并要求可用的 XPU/GPU endpoint。
-    # 目标验证环境为 Ascend NPU、无 CPU 之外的 XPU provider，cross_check 只能得到 GOLDEN_FAILURE，
-    # 无法建立任何数值结论。因此声明 TTK 官方标准 mix_tolerance（仅需本交付 CPU golden）完成浮点数值
-    # 比较；third_party 继续交付并在具备可用 XPU provider 时可切回 cross_check。
+    # 比较标准：浮点输出按标准走三方 cross_check（level=L1，需 TensorFlow XPU 三方参考），
+    # 整型输出 binary_equal。无可用 XPU/GPU endpoint 的环境执行 cross_check 只能得到
+    # GOLDEN_FAILURE，属环境限制而非数值结论；third_party 已交付，
+    # 具备可用 XPU provider 时即可完成三方比对。
     tolerance = {
-        "float16": {"standard": "mix_tolerance"},
-        "float32": {"standard": "mix_tolerance"},
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L1"},
         "uint8": {"standard": "binary_equal"},
         "int32": {"standard": "binary_equal"},
     }
