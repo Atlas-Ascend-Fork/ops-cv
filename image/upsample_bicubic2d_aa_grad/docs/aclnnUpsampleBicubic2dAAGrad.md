@@ -282,6 +282,11 @@ aclnnStatus aclnnUpsampleBicubic2dAAGrad(
     <tr>
       <td>scalesH或scalesW的值为负数。</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>gradOutput、out均非空时，outputSize的H、W与gradOutput的H、W不一致，或out的N、C、H、W与inputSize的各元素不一致。</td>
+    </tr>
   </tbody></table>
 
   <!-- npu="A3,910b" id11 -->
@@ -352,6 +357,8 @@ aclnnStatus aclnnUpsampleBicubic2dAAGrad(
 - 参数`gradOutput`、`out`的shape约束：
   - 每个维度的取值小于等于2^20
   - 参数`out`的N轴和C轴与`gradOutput`保持一致
+  - 参数`outputSize`的H、W与`gradOutput`的H、W保持一致
+  - 参数`out`的N、C、H、W与`inputSize`的各元素保持一致
   - 内存占用需要满足如下条件：
 
     $$
