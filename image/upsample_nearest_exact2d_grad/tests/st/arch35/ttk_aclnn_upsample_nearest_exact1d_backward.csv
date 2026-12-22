@@ -1,0 +1,4 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,attributes,output_tensor_indexes,input_data_ranges
+une1d_grad_atk012_f32_nd,aclnnUpsampleNearestExact1dBackward,"((14,1,7),(14,1,7))","('float32',)","('NCL',)","{'outputSize': [7], 'inputSize': [14, 1, 7], 'scales': 0.0}","(1,)","((-100, 100),)"
+une1d_grad_atk001_f16_nd,aclnnUpsampleNearestExact1dBackward,"((1,8,7),(1,8,1))","('float16',)","('NCL',)","{'outputSize': [7], 'inputSize': [1, 8, 1], 'scales': 0.0}","(1,)","((-100, 100),)"
+une1d_grad_atk023_bf16_inf,aclnnUpsampleNearestExact1dBackward,"((9,1,68),(9,1,17))","('bfloat16',)","('NCL',)","{'outputSize': [68], 'inputSize': [9, 1, 17], 'scales': 0.0}","(1,)","((float('inf'), float('inf')),)"

@@ -1,0 +1,2 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,attributes,input_data_ranges
+une2d_grad_e2e_atk054_f16_inf,torch.ops.aten._upsample_nearest_exact2d_backward,"((18,1,19,21),)","('float16',)","{'output_size': [19, 21], 'input_size': [18, 1, 19, 10], 'scales_h': 1.0, 'scales_w': 2.1701}","((float('inf'), float('inf')),)"
