@@ -109,12 +109,13 @@ y维度（y1、y2）同理，裁剪上界为H-1。裁剪上界取最后有效像
 
 ## 约束说明
 
+- Ascend950 及以上平台的分核逻辑不要求存储格式标签为 ND。张量仍须满足下述形状和布局要求。
+
 - rois与deltas的shape必须完全一致(N, 4)，无广播。
 - rois与deltas的dtype必须一致。
 - means与stds长度必须为4，stds各元素不能为0。
 - max_shape长度必须为2。
 - wh_ratio_clip必须大于0；反标准化后的dw、dh在进入指数运算前会被裁剪到[-|ln(wh_ratio_clip)|, +|ln(wh_ratio_clip)|]（与CANN内置TBE基线clamp_denorm_detal一致），默认值0.016对应裁剪阈值约4.1352。
-- 输入仅支持ND数据格式。
 
 ## 调用说明
 

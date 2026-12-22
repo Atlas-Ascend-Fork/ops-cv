@@ -81,7 +81,9 @@ PointsInPolygons是一个点-四边形从属关系判定算子：给定N个二�
 
 ## 约束说明
 
-- 输入输出仅支持FLOAT（float32），格式均为ND。
+- Ascend950 及以上平台的分核逻辑不要求存储格式标签为 ND。张量仍须满足下述形状和布局要求。
+
+- 输入输出仅支持FLOAT（float32）。
 - points与polygons均须为二维Tensor，实际输入各维度必须非负。
 - output.shape=(N,M)，其中N=points.shape[0]、M=polygons.shape[1]。动态声明含-1时推导为(-1,-1)，实际shape由tiling校验。
 - N与M均非0时，points.shape[1]必须为2、polygons.shape[0]必须为8；N=0或M=0时返回空输出，并豁免这两个固定轴检查。

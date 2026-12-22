@@ -111,12 +111,13 @@ The y dimension (y1, y2) follows the same rule, and the clipping upper bound is 
 
 ## Constraints
 
+- On Ascend950 and later platforms, tiling does not require an ND storage format tag. The shape and layout requirements below still apply.
+
 - The shapes of rois and deltas must be exactly (N, 4), without broadcasting.
 - The dtypes of rois and deltas must be the same.
 - The lengths of means and stds must be 4, and no element of stds can be 0.
 - The length of max_shape must be 2.
 - wh_ratio_clip must be greater than 0. The de-standardized dw and dh are clamped to [-|ln(wh_ratio_clip)|, +|ln(wh_ratio_clip)|] before the exponential computation (consistent with the CANN built-in TBE baseline clamp_denorm_detal); the default value 0.016 corresponds to a clamp threshold of about 4.1352.
-- Only the ND data format is supported for the input.
 
 ## Invocation Description
 
