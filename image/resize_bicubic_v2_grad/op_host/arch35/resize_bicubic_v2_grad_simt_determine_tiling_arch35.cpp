@@ -21,7 +21,6 @@ constexpr uint64_t TILING_KEY_SIMT_DETERMINE = 20000;
 constexpr uint64_t TILING_KEY_SIMT_DETERMINE_IDX64 = 20001;
 constexpr uint64_t TILING_KEY_SIMT_DETERMINE_SPLITK = 20002;
 constexpr uint64_t TILING_KEY_SIMT_DETERMINE_SPLITK_IDX64 = 20003;
-constexpr uint64_t TILING_PRIORITY_SIMT_DETERMINE = 2000;
 
 // Must match the kernel-side SIMT_DETERMINE_THREAD_NUM_INT32/INT64.
 constexpr int64_t SIMT_DETERMINE_THREAD_NUM_INT32 = 512;
@@ -157,7 +156,4 @@ ge::graphStatus ResizeBicubicV2GradSimtDetermineTiling::PostTiling()
 
     return ge::GRAPH_SUCCESS;
 }
-
-REGISTER_OPS_TILING_TEMPLATE(ResizeBicubicV2Grad, ResizeBicubicV2GradSimtDetermineTiling,
-                             TILING_PRIORITY_SIMT_DETERMINE);
 } // namespace optiling

@@ -19,7 +19,6 @@ namespace optiling {
 
 constexpr uint64_t TILING_KEY_SIMT = 10000;
 constexpr uint64_t TILING_KEY_SIMT_IDX64 = 10001;
-constexpr uint64_t TILING_PRIORITY_SIMT = 3000;
 
 bool ResizeBicubicV2GradSimtTiling::IsCapable() { return true; }
 
@@ -107,6 +106,4 @@ ge::graphStatus ResizeBicubicV2GradSimtTiling::PostTiling()
 
     return ge::GRAPH_SUCCESS;
 }
-
-REGISTER_OPS_TILING_TEMPLATE(ResizeBicubicV2Grad, ResizeBicubicV2GradSimtTiling, TILING_PRIORITY_SIMT);
 } // namespace optiling

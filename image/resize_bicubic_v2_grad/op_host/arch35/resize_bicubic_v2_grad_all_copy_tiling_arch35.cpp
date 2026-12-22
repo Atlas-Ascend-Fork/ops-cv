@@ -19,7 +19,6 @@ namespace optiling {
 
 constexpr int64_t DB_BUFFER_NUM = 2;
 constexpr uint64_t TILING_KEY_ALL_COPY = 30000;
-constexpr uint64_t TILING_PRIORITY_ALL_COPY = 1000;
 
 bool ResizeBicubicV2GradAllCopyTiling::IsCapable()
 {
@@ -84,6 +83,4 @@ ge::graphStatus ResizeBicubicV2GradAllCopyTiling::PostTiling()
     context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
     return ge::GRAPH_SUCCESS;
 }
-
-REGISTER_OPS_TILING_TEMPLATE(ResizeBicubicV2Grad, ResizeBicubicV2GradAllCopyTiling, TILING_PRIORITY_ALL_COPY);
 } // namespace optiling

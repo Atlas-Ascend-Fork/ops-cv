@@ -27,6 +27,9 @@ constexpr size_t NUM_4 = 4;
 constexpr size_t ATTR_INPUT_SIZE_IDX = 2;
 constexpr size_t INPUT_SIZE_DIM_NUM = 4;
 constexpr int64_t RSV_BLOCK_NUM = 8;
+constexpr uint64_t TILING_PRIORITY_ALL_COPY = 1000;
+constexpr uint64_t TILING_PRIORITY_SIMT_DETERMINE = 2000;
+constexpr uint64_t TILING_PRIORITY_SIMT = 3000;
 
 // input_size为4维时表示输出shape信息，此时忽略original_image（不对original_image做shape一致性校验，
 // aclnn场景original_image传入shape为0的tensor），并校验input_size取值满足N大于等于0且C、H、W均大于0
@@ -521,4 +524,12 @@ ge::graphStatus TilingPrepare4ResizeBicubicV2Grad(gert::TilingParseContext* cont
 IMPL_OP_OPTILING(ResizeBicubicV2Grad)
     .Tiling(Tiling4ResizeBicubicV2Grad)
     .TilingParse<ResizeBicubicV2GradCompileInfo>(TilingPrepare4ResizeBicubicV2Grad);
+
+// 本算子的 tiling 模板统一在入口 TU 注册。静态库按需链接（未使用 --whole-archive）时，仅入口 TU 必定被链入，
+// 模板 TU 只有被引用才会被链接；注册语句写在此处会引用到各模板类的虚表，从而使模板实现文件一并被链入。
+// 新增 tiling 模板时，注册语句同样需写在此处。
+REGISTER_OPS_TILING_TEMPLATE(ResizeBicubicV2Grad, ResizeBicubicV2GradAllCopyTiling, TILING_PRIORITY_ALL_COPY);
+REGISTER_OPS_TILING_TEMPLATE(ResizeBicubicV2Grad, ResizeBicubicV2GradSimtDetermineTiling,
+                             TILING_PRIORITY_SIMT_DETERMINE);
+REGISTER_OPS_TILING_TEMPLATE(ResizeBicubicV2Grad, ResizeBicubicV2GradSimtTiling, TILING_PRIORITY_SIMT);
 } // namespace optiling
