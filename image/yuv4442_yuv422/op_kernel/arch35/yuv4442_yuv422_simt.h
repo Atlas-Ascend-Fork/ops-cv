@@ -44,9 +44,9 @@ static constexpr uint32_t THREADS = (sizeof(IDX_T) == 4) ? 1024u : 512u;
 // branch avoids UintDiv for these items and handles last column directly
 // Input: (h, w, 4) float16, 4-channel layout [Y, U, V, pad]
 // Output: (h, w, 2) uint8
-// Chroma subsampling: direct selection (cosited), aligned with canndev vreduce pattern
-//   - Even column: [Y_even, U_even]
-//   - Odd column:  [Y_odd, V_odd]
+// Chroma phase follows the flattened pixel index, including across row boundaries.
+//   - Even pixel: [Y_even, U_even]
+//   - Odd pixel:  [Y_odd, V_odd]
 // totalPairsAll: total items (normal pairs + orphan items for odd w)
 // totalPairsNormal: boundary for UintDiv-based normal pair processing
 // w: actual image width (used for GM offset calculation, unlike wPairs*2)
@@ -74,35 +74,30 @@ __simt_vf__ __aicore__ __launch_bounds__(THREADS<INDEX_T>) inline void OpYuv4442
             INDEX_T outOffsetEven = (row * w + colEven) * 2;
             INDEX_T outOffsetOdd = (row * w + colOdd) * 2;
 
-            // 3. Read input: 4-channel layout [Y, U, V, pad]
-            //    Even pixel: read Y_even(ch0), U_even(ch1), skip V_even(ch2) and pad(ch3)
-            //    Odd pixel:  read Y_odd(ch0), skip U_odd(ch1), V_odd(ch2), skip pad(ch3)
-            float y0 = __half2float(input[inOffsetEven + 0]); // Y_even
-            float u0 = __half2float(input[inOffsetEven + 1]); // U_even
-            float y1 = __half2float(input[inOffsetOdd + 0]);  // Y_odd
-            float v1 = __half2float(input[inOffsetOdd + 2]);  // V_odd
+            // Odd-width rows alternate between U,V and V,U (910B vreduce).
+            INDEX_T phase = (row & w & 1);
+            float y0 = __half2float(input[inOffsetEven]);
+            float uv0 = __half2float(input[inOffsetEven + 1 + phase]);
+            float y1 = __half2float(input[inOffsetOdd]);
+            float uv1 = __half2float(input[inOffsetOdd + 2 - phase]);
 
-            // 4. Direct selection chroma subsampling (no averaging, aligned with canndev)
-            //    Even column: [Y_even, U_even]
-            //    Odd column:  [Y_odd, V_odd]
+            // Round
+            float y0R = rintf(y0);
+            float uv0R = rintf(uv0);
+            float y1R = rintf(y1);
+            float uv1R = rintf(uv1);
 
-            // 5. Round
-            float y0R = roundf(y0);
-            float u0R = roundf(u0);
-            float y1R = roundf(y1);
-            float v1R = roundf(v1);
-
-            // 6. Clip to [0, 255] using fminf/fmaxf (R001: branchless)
+            // Clip to [0, 255] using fminf/fmaxf (R001: branchless)
             y0R = fminf(fmaxf(y0R, 0.0f), 255.0f);
-            u0R = fminf(fmaxf(u0R, 0.0f), 255.0f);
+            uv0R = fminf(fmaxf(uv0R, 0.0f), 255.0f);
             y1R = fminf(fmaxf(y1R, 0.0f), 255.0f);
-            v1R = fminf(fmaxf(v1R, 0.0f), 255.0f);
+            uv1R = fminf(fmaxf(uv1R, 0.0f), 255.0f);
 
-            // 7. Write output (4 uint8 values)
+            // Write output (4 uint8 values)
             output[outOffsetEven + 0] = static_cast<OutputT>(y0R);
-            output[outOffsetEven + 1] = static_cast<OutputT>(u0R);
+            output[outOffsetEven + 1] = static_cast<OutputT>(uv0R);
             output[outOffsetOdd + 0] = static_cast<OutputT>(y1R);
-            output[outOffsetOdd + 1] = static_cast<OutputT>(v1R);
+            output[outOffsetOdd + 1] = static_cast<OutputT>(uv1R);
         } else {
             // === Orphan last-column processing (only reached when w is odd) ===
             // pairIdx >= totalPairsNormal: one extra item per row
@@ -112,18 +107,18 @@ __simt_vf__ __aicore__ __launch_bounds__(THREADS<INDEX_T>) inline void OpYuv4442
             INDEX_T inOffsetLast = (orphanRow * w + lastCol) * 4;
             INDEX_T outOffsetLast = (orphanRow * w + lastCol) * 2;
 
-            // Read Y(channel 0) + U(channel 1) from last column, no pair to average
+            // The last column is even, so its flattened parity equals the row parity.
             float yLast = __half2float(input[inOffsetLast + 0]);
-            float uLast = __half2float(input[inOffsetLast + 1]);
+            float uvLast = __half2float(input[inOffsetLast + 1 + (orphanRow & 1)]);
 
-            yLast = roundf(yLast);
-            uLast = roundf(uLast);
+            yLast = rintf(yLast);
+            uvLast = rintf(uvLast);
 
             yLast = fminf(fmaxf(yLast, 0.0f), 255.0f);
-            uLast = fminf(fmaxf(uLast, 0.0f), 255.0f);
+            uvLast = fminf(fmaxf(uvLast, 0.0f), 255.0f);
 
             output[outOffsetLast + 0] = static_cast<OutputT>(yLast);
-            output[outOffsetLast + 1] = static_cast<OutputT>(uLast);
+            output[outOffsetLast + 1] = static_cast<OutputT>(uvLast);
         }
     }
 }
