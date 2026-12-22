@@ -63,14 +63,12 @@ constexpr float IOU3D_MARGIN = 1e-2f;
 // fp32 32B(one data block) = 8 元素。RegBase(arch35) 向量 adv_api Sin/Cos 要求 src/dst 32B 对齐
 // （sin_3510_impl 用 Reg::StoreAlign<..,DIST_PACK_B32>），故所有参与向量计算的 UB 子段起址与长度按 8 对齐。
 constexpr uint32_t IOU3D_ALIGN_ELEM = 8; // fp32 一个 datablock 的元素数（32B / 4B）
-// Cos 精度修复只覆盖已确认存在默认角度归约缺口的窄角度域，并仅替换至少相差约 1 ULP 的结果。
-// 其他角度完整保留默认 Cos；Sin 路径始终不变。
-constexpr float IOU3D_COS_FIX_MIN_ABS_ANGLE = 2.8f;
-constexpr float IOU3D_COS_FIX_MAX_ABS_ANGLE = 3.0f;
-constexpr float IOU3D_COS_FIX_MIN_DELTA = 5.9e-8f;
 // 硬件极角排序（Sort32）常量。
 constexpr uint32_t IOU3D_SORT32_LEN = 32U; // Sort32 一趟固定处理 32 元素（最多 16 有效，其余 padding 沉底）
-// 高精度 Cos：使用角度归约算法；默认 Cos 和 Sin 仍先按原路径计算。
+// 高精度 Sin/Cos：使用角度归约算法（对标 CUDA sincos 的 Payne-Hanek 风格归约 + minimax 多项式），
+// 默认多项式路径的 ~1e-7 级近似误差会经 BEV 交集多边形面积放大到小值 IoU（|IoU|<6.1e-5）
+// 的 ~1e-9 级绝对误差，超出 small_value_atol(9.3e-10) 的误差计数超过竞品 2 倍阈值。
+constexpr AscendC::SinConfig IOU3D_HIGH_PRECISION_SIN_CONFIG{AscendC::SinAlgo::RADIAN_REDUCTION};
 constexpr AscendC::CosConfig IOU3D_HIGH_PRECISION_COS_CONFIG{AscendC::CosAlgo::RADIAN_REDUCTION};
 
 constexpr float IOU3D_NEG_INF_KEY = -1.0e30f;    // padding 槽键值（沉底到排序末尾）
@@ -576,43 +574,14 @@ __aicore__ inline void Iou3D::Process()
 
         // 2) 向量批算 sin/cos（32B 对齐子段 + 对齐计算长度 + 显式 sharedTmpBuffer）。
         //    src/dst 起址均 32B 对齐，规避 RegBase Sin/Cos 的对齐约束（AIV err 340）。
-        Sin(sin1Buf, theta1, sinTmp, alignedCnt);
-        Cos(cos1Buf, theta1, sinTmp, alignedCnt);
-        Sin(sin2Buf, theta2, sinTmp, alignedCnt);
-        Cos(cos2Buf, theta2, sinTmp, alignedCnt);
+        //    统一走 RADIAN_REDUCTION 高精度路径：默认多项式 Sin/Cos 的 ~1e-7 近似误差会经
+        //    BEV 交集多边形面积放大到小值 IoU 的 ~1e-9 级误差（超出 small_value_atol）。
+        Sin<float, false, IOU3D_HIGH_PRECISION_SIN_CONFIG>(sin1Buf, theta1, sinTmp, alignedCnt);
+        Cos<float, false, IOU3D_HIGH_PRECISION_COS_CONFIG>(cos1Buf, theta1, sinTmp, alignedCnt);
+        Sin<float, false, IOU3D_HIGH_PRECISION_SIN_CONFIG>(sin2Buf, theta2, sinTmp, alignedCnt);
+        Cos<float, false, IOU3D_HIGH_PRECISION_COS_CONFIG>(cos2Buf, theta2, sinTmp, alignedCnt);
         // Sin/Cos(向量写 UB) → GetValue(标量读 UB) 之间插同步，确保向量结果对标量可见。
         PipeBarrier<PIPE_ALL>();
-
-        // 仅修复 Cos：用 RADIAN_REDUCTION API 生成候选值到 outTile，
-        // Sin 缓冲始终保留 AscendC Sin 的默认结果。
-        Cos<float, false, IOU3D_HIGH_PRECISION_COS_CONFIG>(outTile, theta1, sinTmp, alignedCnt);
-        PipeBarrier<PIPE_ALL>();
-        for (uint32_t t = 0; t < curNum; ++t) {
-            float th1 = theta1.GetValue(t);
-            float absTh1 = ScalarAbs(th1);
-            if (absTh1 >= IOU3D_COS_FIX_MIN_ABS_ANGLE && absTh1 <= IOU3D_COS_FIX_MAX_ABS_ANGLE) {
-                float nativeCos1 = cos1Buf.GetValue(t);
-                float highPrecisionCos1 = outTile.GetValue(t);
-                if (ScalarAbs(highPrecisionCos1 - nativeCos1) > IOU3D_COS_FIX_MIN_DELTA) {
-                    cos1Buf.SetValue(t, highPrecisionCos1);
-                }
-            }
-        }
-        PipeBarrier<PIPE_ALL>();
-
-        Cos<float, false, IOU3D_HIGH_PRECISION_COS_CONFIG>(outTile, theta2, sinTmp, alignedCnt);
-        PipeBarrier<PIPE_ALL>();
-        for (uint32_t t = 0; t < curNum; ++t) {
-            float th2 = theta2.GetValue(t);
-            float absTh2 = ScalarAbs(th2);
-            if (absTh2 >= IOU3D_COS_FIX_MIN_ABS_ANGLE && absTh2 <= IOU3D_COS_FIX_MAX_ABS_ANGLE) {
-                float nativeCos2 = cos2Buf.GetValue(t);
-                float highPrecisionCos2 = outTile.GetValue(t);
-                if (ScalarAbs(highPrecisionCos2 - nativeCos2) > IOU3D_COS_FIX_MIN_DELTA) {
-                    cos2Buf.SetValue(t, highPrecisionCos2);
-                }
-            }
-        }
 
         // 3) 逐对标量几何计算 IoU
         for (uint32_t t = 0; t < curNum; ++t) {

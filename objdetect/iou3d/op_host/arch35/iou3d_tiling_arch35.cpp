@@ -13,7 +13,8 @@
  * \brief Iou3D Host 侧 Tiling（arch35 / DAV_3510）
  *
  * def 驱动 dtype：dtype 由 _def.cpp 的 DataType({ge::DT_FLOAT}) 声明，构建系统按 dtype
- * 展开 kernel 变体；无 TilingKey 参数，空 Tensor 短路在 kernel 内部运行时判断。
+ * 展开 kernel 变体；TilingKey 由 Host 按 shape 选择（0=RegBase，1=SIMT 大 shape），
+ * 空 Tensor 短路在 kernel 内部运行时判断。
  *   - 多核切分：总 (b,i,j) 对数 = B*N*K，按 coreNum 均分为不相交子集
  *   - UB 批处理：每核内按 tileLen 分批
  *   - shape 校验：channel==7、同 batch（D5 对标 mmcv 已移除 K<=2000 上限）
@@ -27,7 +28,9 @@
 #include "op_common/op_host/util/math_util.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "lib/math/cos_tiling.h"
+#include "lib/math/sin_tiling.h"
 #include "../../op_kernel/arch35/iou3d_tiling_data.h"
+#include "../../op_kernel/arch35/iou3d_tiling_key.h"
 
 #include <limits>
 
@@ -44,7 +47,8 @@ constexpr int64_t IOU3D_DOF = 7; // 7-DoF 通道
 // 单批处理的 (i,j) 对数（UB 批大小）。保守取 256（UB 预算 ~180KB < 248KB）。
 constexpr uint32_t IOU3D_TILE_LEN = 256U;
 
-// 对齐 kernel 侧配置：仅 Cos 使用高精度角度归约算法，Sin 路径保持不变。
+// 对齐 kernel 侧配置：Sin/Cos 统一使用高精度角度归约算法（RADIAN_REDUCTION）。
+constexpr AscendC::SinConfig IOU3D_HIGH_PRECISION_SIN_CONFIG{AscendC::SinAlgo::RADIAN_REDUCTION};
 constexpr AscendC::CosConfig IOU3D_HIGH_PRECISION_COS_CONFIG{AscendC::CosAlgo::RADIAN_REDUCTION};
 
 // 获取平台信息（coreNum, ubSize）。
@@ -181,6 +185,7 @@ static ge::graphStatus Iou3DTilingFunc(gert::TilingContext* context)
     // 注：batch==0 时 totalPairs==0 → pairsPerCore==0 → usedCoreNum==0，若不短路会 SetBlockDim(0) 非法。
     if (isEmpty != 0U) {
         context->SetBlockDim(1);
+        context->SetTilingKey(IOU3D_TILING_KEY_REG);
         return ge::GRAPH_SUCCESS;
     }
 
@@ -193,6 +198,7 @@ static ge::graphStatus Iou3DTilingFunc(gert::TilingContext* context)
                 OP_LOGE(context, "Iou3D: B*N*K overflows int64, got B=%ld N=%ld K=%ld", batch, numN, numK),
                 return ge::GRAPH_FAILED);
     const int64_t totalPairs = batchNumN * numK;
+    const bool useSimt = totalPairs >= static_cast<int64_t>(IOU3D_SIMT_MIN_PAIRS);
     const int64_t pairsPerCore = CeilDiv(totalPairs, coreNum);
     OP_CHECK_IF(pairsPerCore > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()),
                 OP_LOGE(context, "Iou3D: pairsPerCore exceeds uint32 tiling range, got %ld", pairsPerCore),
@@ -209,26 +215,42 @@ static ge::graphStatus Iou3DTilingFunc(gert::TilingContext* context)
     tiling->tileLen = tileLen;
     tiling->tailLen = (tileLen == 0U) ? 0U : static_cast<uint32_t>(pairsPerCore % static_cast<int64_t>(tileLen));
 
-    // 使用与 kernel 相同的 RADIAN_REDUCTION 配置计算最大临时空间。
+    // 使用与 kernel 相同的 RADIAN_REDUCTION 配置计算最大临时空间（Sin/Cos 同构，取两者最大值）。
     // kernel 的向量长度按 32B 对齐，所以这里也使用对齐后的 tile shape。
     const uint32_t alignedTileLen = ((tileLen + 7U) / 8U) * 8U;
-    const ge::Shape cosTileShape({static_cast<int64_t>(alignedTileLen)});
+    const ge::Shape trigTileShape({static_cast<int64_t>(alignedTileLen)});
+    uint32_t sinMaxTmpSize = 0U;
+    uint32_t sinMinTmpSize = 0U;
     uint32_t cosMaxTmpSize = 0U;
     uint32_t cosMinTmpSize = 0U;
-    AscendC::GetCosMaxMinTmpSize(IOU3D_HIGH_PRECISION_COS_CONFIG, cosTileShape, sizeof(float), false, cosMaxTmpSize,
+    AscendC::GetSinMaxMinTmpSize(IOU3D_HIGH_PRECISION_SIN_CONFIG, trigTileShape, sizeof(float), false, sinMaxTmpSize,
+                                 sinMinTmpSize);
+    AscendC::GetCosMaxMinTmpSize(IOU3D_HIGH_PRECISION_COS_CONFIG, trigTileShape, sizeof(float), false, cosMaxTmpSize,
                                  cosMinTmpSize);
-    // 部分 CANN 版本 CosConfig 重载可能返回 0（stub 未实现），回退到无 config 重载。
+    // 部分 CANN 版本 config 重载可能返回 0（stub 未实现），回退到无 config 重载。
     // 无 config 重载返回 POLYNOMIAL_APPROXIMATION 的 max tmp，该值 >= RADIAN_REDUCTION 的 max tmp
     // （实测 8 elem: 768 vs 288；256 elem: 3072 vs 2080），作为上界安全。
-    if (cosMaxTmpSize == 0U) {
-        AscendC::GetCosMaxMinTmpSize(cosTileShape, sizeof(float), false, cosMaxTmpSize, cosMinTmpSize);
+    if (sinMaxTmpSize == 0U) {
+        AscendC::GetSinMaxMinTmpSize(trigTileShape, sizeof(float), false, sinMaxTmpSize, sinMinTmpSize);
     }
-    OP_CHECK_IF(cosMaxTmpSize == 0U || cosMaxTmpSize > ubSize,
-                OP_LOGE(context, "Iou3D: invalid high-precision Cos tmp size %u (UB=%lu)", cosMaxTmpSize, ubSize),
+    if (cosMaxTmpSize == 0U) {
+        AscendC::GetCosMaxMinTmpSize(trigTileShape, sizeof(float), false, cosMaxTmpSize, cosMinTmpSize);
+    }
+    const uint32_t trigMaxTmpSize = (sinMaxTmpSize > cosMaxTmpSize) ? sinMaxTmpSize : cosMaxTmpSize;
+    OP_CHECK_IF(trigMaxTmpSize == 0U || trigMaxTmpSize > ubSize,
+                OP_LOGE(context, "Iou3D: invalid high-precision Sin/Cos tmp size %u (UB=%lu)", trigMaxTmpSize, ubSize),
                 return ge::GRAPH_FAILED);
-    tiling->cosTmpSize = cosMaxTmpSize;
+    tiling->cosTmpSize = trigMaxTmpSize;
 
     context->SetBlockDim(static_cast<uint32_t>(usedCoreNum));
+    if (useSimt) {
+        OP_CHECK_IF(ubSize <= static_cast<uint64_t>(IOU3D_SIMT_STACK_BYTES),
+                    OP_LOGE(context, "Iou3D: ubSize=%lu too small for SIMT stack", ubSize), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(context->SetLocalMemorySize(static_cast<uint32_t>(
+                        ubSize - static_cast<uint64_t>(IOU3D_SIMT_STACK_BYTES))) != ge::GRAPH_SUCCESS,
+                    OP_LOGE(context, "Iou3D: SetLocalMemorySize failed for SIMT path"), return ge::GRAPH_FAILED);
+    }
+    context->SetTilingKey(useSimt ? IOU3D_TILING_KEY_SIMT : IOU3D_TILING_KEY_REG);
 
     return ge::GRAPH_SUCCESS;
 }
