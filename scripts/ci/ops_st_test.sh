@@ -795,6 +795,7 @@ parse_args() {
     fi
 
     if [[ -n "${test_type_list}" ]]; then
+        local unique_types=""
         IFS=',' read -r -a valid_types <<< "kernel,aclnn,e2e"
         IFS=',' read -r -a input_types <<< "${test_type_list}"
         for input_type in "${input_types[@]}"; do
@@ -809,7 +810,11 @@ parse_args() {
                 print_error "Unsupported test_type: ${input_type}. Supported: kernel, aclnn, e2e"
                 exit 1
             fi
+            if [[ ",${unique_types}," != *",${input_type},"* ]]; then
+                unique_types+="${unique_types:+,}${input_type}"
+            fi
         done
+        test_type_list="${unique_types}"
     fi
 
     local chip_info=$(asys info -r=status 2>/dev/null || echo "")
