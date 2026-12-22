@@ -21,3 +21,8 @@ foreach(SUB_DIR ${CURRENT_DIRS})
 endforeach()
 
 add_all_modules_sources(OPTYPE iou_v2 ACLNNTYPE aclnn_exclude)
+
+add_kernel_sources(
+    KERNEL_SRC iou_v2.cpp
+    COMPUTE_UNITS dav_9201 dav_9202
+)
