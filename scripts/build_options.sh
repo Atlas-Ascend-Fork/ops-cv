@@ -770,7 +770,13 @@ checkopts() {
         usage
         exit 0
         ;;
-      j) THREAD_NUM=$OPTARG ;;
+      j)
+        if [[ ! "$OPTARG" =~ ^[0-9]+$ || ! "$OPTARG" =~ [1-9] ]]; then
+          echo "[ERROR] -j requires a positive integer" >&2
+          exit 1
+        fi
+        THREAD_NUM=$OPTARG
+        ;;
       v) VERBOSE="--verbose" ;;
       O) BUILD_MODE="-O$OPTARG" ;;
       u) ENABLE_TEST=TRUE ;;
