@@ -2,6 +2,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -259,8 +262,8 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: When scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
   <!-- end id8 -->
 
 ## aclnnUpsampleNearest2dBackward
@@ -320,15 +323,21 @@ aclnnStatus aclnnUpsampleNearest2dBackward(
 
   These relations are advisory and are not used as rejection conditions during parameter validation: the interface does not return an error code when they are violated (the return code scenarios of the first-phase interface are fully listed in the Return Value section above); they only affect the internal execution branch selection.
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: When the relations are violated, the computation follows the actual values of scalesH and scalesW; if scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When the relations are violated, the computation follows the actual values of scalesH and scalesW; if scalesH or scalesW is non-finite (such as inf or nan) or exceeds the float representable range, the first-phase interface returns ACLNN_ERR_PARAM_INVALID (161002).
   <!-- end id9 -->
   <!-- npu="A3,910b,910,310p" id10 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: When the relations are violated, the computation still follows the actual values of outputSize and inputSize.
   <!-- end id10 -->
 
 - Deterministic computation:
-  - aclnnUpsampleNearest2dBackward defaults to a deterministic implementation.
+
+  <!-- npu="A3,910b,910,310p" id12 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: aclnnUpsampleNearest2dBackward defaults to a non-deterministic implementation. Determinism can be enabled through aclrtSetSysParamOpt.
+  <!-- end id12 -->
+  <!-- npu="950,960" id13 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnUpsampleNearest2dBackward defaults to a deterministic implementation.
+  <!-- end id13 -->
 
 ## Example
 
