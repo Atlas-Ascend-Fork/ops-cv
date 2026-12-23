@@ -26,6 +26,21 @@ bool IsUnknownRank(const gert::Shape* shape)
     return shape != nullptr && shape->GetDimNum() == 1 && shape->GetDim(0) == ge::UNKNOWN_DIM_NUM;
 }
 
+// 校验 rank-2 输入的 4 元组维：静态 shape 须至少一维为 4；动态 shape 下某维未知(-1)时
+// 无法在 InferShape 阶段静态判定，放行交由运行期 Tiling 用 concrete shape 校验。
+bool HasValidBoxDim(const gert::Shape* shape)
+{
+    const int64_t d0 = shape->GetDim(0);
+    const int64_t d1 = shape->GetDim(1);
+    if (d0 == 4 || d1 == 4) {
+        return true;
+    }
+    if (d0 == ge::UNKNOWN_DIM || d1 == ge::UNKNOWN_DIM) {
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 /**
@@ -55,10 +70,7 @@ ge::graphStatus InferShapeForDecodeBboxV2(gert::InferShapeContext* context)
     if (rank != 2 || anchorsShape->GetDimNum() != 2) {
         return GRAPH_FAILED;
     }
-    if (boxesShape->GetDim(0) != 4 && boxesShape->GetDim(1) != 4) {
-        return GRAPH_FAILED;
-    }
-    if (anchorsShape->GetDim(0) != 4 && anchorsShape->GetDim(1) != 4) {
+    if (!HasValidBoxDim(boxesShape) || !HasValidBoxDim(anchorsShape)) {
         return GRAPH_FAILED;
     }
 

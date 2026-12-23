@@ -104,6 +104,48 @@ TEST_F(DecodeBboxV2Infershape, dbv2_reversed_box)
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
 }
 
+TEST_F(DecodeBboxV2Infershape, dbv2_dynamic_last_dim)
+{
+    gert::InfershapeContextPara infershapeContextPara(
+        "DecodeBboxV2",
+        {
+            {{{7, -1}, {7, -1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{7, -1}, {7, -1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr(
+                "scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::InfershapeContextPara::OpAttr("decode_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.0f)),
+            gert::InfershapeContextPara::OpAttr("reversed_box", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {{7, -1}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(DecodeBboxV2Infershape, dbv2_dynamic_both_dims)
+{
+    gert::InfershapeContextPara infershapeContextPara(
+        "DecodeBboxV2",
+        {
+            {{{-1, -1}, {-1, -1}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+            {{{-1, -1}, {-1, -1}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr(
+                "scales", Ops::Cv::AnyValue::CreateFrom<std::vector<float>>({1.0f, 1.0f, 1.0f, 1.0f})),
+            gert::InfershapeContextPara::OpAttr("decode_clip", Ops::Cv::AnyValue::CreateFrom<float>(0.0f)),
+            gert::InfershapeContextPara::OpAttr("reversed_box", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+        });
+    std::vector<std::vector<int64_t>> expectOutputShape = {{-1, -1}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
 TEST_F(DecodeBboxV2Infershape, dbv2_invalid_rank1)
 {
     gert::InfershapeContextPara infershapeContextPara(
