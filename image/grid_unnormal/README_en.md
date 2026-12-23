@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Supported |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -49,7 +50,7 @@ $$
 
 Use GridUnnormal in Graph Engine (GE) graph mode. See the [operator prototype](op_graph/grid_unnormal_proto.h) for the graph interface. To build and run the graph, see the [example](examples/arch35/test_geir_grid_unnormal.cpp) and the [operator invocation guide](../../docs/en/invocation/quick_op_invocation.md).
 
-The example requires an Ascend 950 environment with access to device 0, a compatible driver, the CANN Toolkit, an operator package containing GridUnnormal, and `g++`. The following paths are relative to the CANN installation directory.
+The example requires an Ascend 950 or Ascend 960DT environment with access to device 0, a compatible driver, the CANN Toolkit, an operator package containing GridUnnormal, and `g++`. The following paths are relative to the CANN installation directory.
 
 | Dependency | Location |
 |---|---|

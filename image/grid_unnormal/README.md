@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -47,7 +48,7 @@ $$
 
 GridUnnormal通过图引擎（Graph Engine，GE）图模式调用。图接口见[算子原型](op_graph/grid_unnormal_proto.h)。构图和运行步骤可参考[调用样例](examples/arch35/test_geir_grid_unnormal.cpp)和《[算子快速调用指南](../../docs/zh/invocation/quick_op_invocation.md)》。
 
-运行样例需要可访问设备0的Ascend 950环境、匹配的驱动、CANN Toolkit、包含GridUnnormal的算子包和`g++`。样例使用CANN安装目录中的下列头文件目录和共享库。
+运行样例需要可访问设备0的Ascend 950、960DT环境、匹配的驱动、CANN Toolkit、包含GridUnnormal的算子包和`g++`。样例使用CANN安装目录中的下列头文件目录和共享库。
 
 | 依赖 | 安装目录下的位置 |
 |---|---|
