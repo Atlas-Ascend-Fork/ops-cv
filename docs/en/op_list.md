@@ -1118,5 +1118,15 @@ All operator categories and operators provided by the project are as follows:
     <td>AI Core</td>
     <td>Front-stage operator of YOLO v2/v3/v5 detection post-processing: applies activation, split and reordering to the detection-head output and produces coordinates, object confidence and class probabilities in one call. Implemented with CANNBot DSL and compiled only on ascend950.</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_v3_detection_output_v2/README.md">yolo_v3_detection_output_v2</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>AI Core</td>
+    <td>YOLO V3 detection post-processing with x as the only public input; grid indices are generated internally from feature-map rows/columns. Performs coordinate decoding, threshold filtering, per-class TopK and NMS, and compact per-plane box output packing. Implemented with CANNBot DSL.</td>
+  </tr>
 </tbody>
 </table>

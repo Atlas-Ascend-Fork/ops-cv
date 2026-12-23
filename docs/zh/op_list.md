@@ -1116,5 +1116,15 @@
     <td>AI Core</td>
     <td>YOLO v2/v3/v5检测后处理前置算子：对检测头输出执行激活、拆分与重排，一次性产出坐标、目标置信度与类别概率三路结果。基于CANNBot DSL实现，仅在ascend950上编译。</td>
   </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/yolo_v3_detection_output_v2/README.md">yolo_v3_detection_output_v2</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>AI Core</td>
+    <td>YOLO V3检测后处理：公开输入仅x，网格索引在算子内部按特征图行列生成，完成坐标解码、阈值过滤、逐类别TopK与NMS及检测框平面紧密输出。基于CANNBot DSL实现。</td>
+  </tr>
 </tbody>
 </table>
