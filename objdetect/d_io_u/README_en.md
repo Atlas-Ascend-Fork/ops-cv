@@ -4,7 +4,7 @@
 
 | Product | Supported |
 | :--- | :------: |
-| <term>Ascend 960DT products</term> | √ |
+| <term>Ascend 960DT products</term> | Yes |
 | <term>Ascend 950PR&950DT products</term> | Yes |
 | <term>Atlas A3 products</term> | Yes |
 | <term>Atlas A2 products</term> | Yes |
