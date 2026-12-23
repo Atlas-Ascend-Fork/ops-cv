@@ -12,9 +12,9 @@
 
 """UpsampleNearestExact3dGrad golden spec for TTK.
 
-Reference implementation mirrors the ATK golden: autograd of
-``torch.nn.functional.interpolate(..., mode="nearest-exact")``, yielding
-gradInput of shape input_size from gradOut of shape
+Reference implementation uses the ATen backward API
+``torch.ops.aten._upsample_nearest_exact3d_backward``, yielding gradInput of
+shape input_size from gradOut of shape
 (N, C, output_size[0], output_size[1], output_size[2]).
 
 Golden classes split __init__ (attribute parsing, validation and data
@@ -23,7 +23,6 @@ conversion) from __call__ (operator computation flow).
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 __spec__ = {
     "aclnnUpsampleNearestExact3dBackward": "AclnnUpsampleNearestExact3dBackwardSpec",
@@ -57,35 +56,53 @@ def _to_list(value):
     return [value]
 
 
-def _compute(grad_out, output_size, input_size):
+def _validate_scales(output_size, input_size, scales):
+    scale_vals = [float(v) for v in (scales or (0.0, 0.0, 0.0))]
+    for i in range(3):
+        attr_scale = scale_vals[i] if i < len(scale_vals) else 0.0
+        if attr_scale > 0.0:
+            ratio = float(output_size[i]) / float(input_size[2 + i])
+            if abs(attr_scale - ratio) > 1e-6:
+                raise ValueError(
+                    "explicit scale must match output_size/input_size ratio: "
+                    f"axis {i}, scale={attr_scale}, ratio={ratio}"
+                )
+
+
+def _prepare_grad(grad_out):
     grad = _to_torch(grad_out)
-    orig_dtype = grad.dtype
-    in_shape = [int(v) for v in _to_list(input_size)]
-    out_dhw = [int(v) for v in _to_list(output_size)]
-    x = torch.zeros(in_shape, dtype=torch.float32, requires_grad=True)
-    y = F.interpolate(x, size=out_dhw, mode="nearest-exact")
-    y.backward(grad.detach().to(device="cpu", dtype=torch.float32).contiguous())
-    return x.grad.to(orig_dtype)
+    return grad.detach().to(device="cpu").contiguous(), grad.dtype
 
 
 class _AclnnUpsampleNearestExact3dBackwardGolden:
     def __init__(
-        self, outputSize, inputSize, scalesD=0.0, scalesH=0.0, scalesW=0.0, **kwargs
+        self,
+        gradOut,
+        outputSize,
+        inputSize,
+        scalesD=0.0,
+        scalesH=0.0,
+        scalesW=0.0,
+        **kwargs,
     ):
-        del scalesD, scalesH, scalesW
+        self.grad_out, self.dtype = _prepare_grad(gradOut)
         self.out_dhw = [int(v) for v in _to_list(outputSize)]
         self.in_shape = [int(v) for v in _to_list(inputSize)]
+        self.scales = (float(scalesD), float(scalesH), float(scalesW))
+        _validate_scales(self.out_dhw, self.in_shape, self.scales)
 
-    def __call__(self, gradOut, **kwargs):
-        return [_compute(gradOut, self.out_dhw, self.in_shape)]
+    def __call__(self, **kwargs):
+        result = torch.ops.aten._upsample_nearest_exact3d_backward(
+            self.grad_out, self.out_dhw, self.in_shape, None, None, None
+        )
+        return [result.to(self.dtype)]
 
 
 class _KernelUpsampleNearestExact3dGradGolden:
     def __init__(
         self, grad_output, input_size, output_size=None, scales=None, **kwargs
     ):
-        del scales
-        self.grad_out = _to_torch(grad_output)
+        self.grad_out, self.dtype = _prepare_grad(grad_output)
         self.in_shape = [int(v) for v in _to_list(input_size)]
         out_dhw = (
             [int(v) for v in _to_list(output_size)] if output_size is not None else []
@@ -93,24 +110,97 @@ class _KernelUpsampleNearestExact3dGradGolden:
         if not out_dhw or all(v == 0 for v in out_dhw):
             out_dhw = list(self.grad_out.shape[2:])
         self.out_dhw = out_dhw
+        self.scales = (
+            [float(v) for v in scales] if scales is not None else [0.0, 0.0, 0.0]
+        )
+        _validate_scales(self.out_dhw, self.in_shape, self.scales)
 
     def __call__(self, **kwargs):
-        result = _compute(self.grad_out, self.out_dhw, self.in_shape)
-        return [_from_torch(result)]
+        result = torch.ops.aten._upsample_nearest_exact3d_backward(
+            self.grad_out, self.out_dhw, self.in_shape, None, None, None
+        )
+        return [_from_torch(result.to(self.dtype))]
+
+
+def _scatter_axis(grad, axis, in_len, scale):
+    out_len = int(grad.shape[axis])
+    idx = torch.arange(out_len, dtype=torch.float64, device=grad.device)
+    src = torch.floor((idx + 0.5) / float(scale)).long().clamp(0, int(in_len) - 1)
+    moved = grad.movedim(axis, -1).contiguous()
+    lead = tuple(int(v) for v in moved.shape[:-1])
+    flat = moved.reshape(-1, out_len)
+    acc = torch.zeros(
+        (flat.shape[0], int(in_len)), dtype=torch.float32, device=grad.device
+    )
+    acc.index_add_(-1, src, flat)
+    return acc.reshape(*lead, int(in_len)).movedim(-1, axis).contiguous()
+
+
+def _explicit_backward(grad_out, input_size, scales):
+    orig_dtype = grad_out.dtype
+    grad_f = grad_out.to(torch.float32)
+    in_shape = [int(v) for v in _to_list(input_size)]
+    spatial = [int(v) for v in grad_out.shape[2:]]
+    _validate_scales(spatial, in_shape, scales)
+    out = grad_f
+    for i, axis in enumerate((2, 3, 4)):
+        scale = float(spatial[i]) / float(in_shape[axis])
+        out = _scatter_axis(out, axis, in_shape[axis], scale)
+    return out.to(orig_dtype)
+
+
+class _AclnnUpsampleNearestExact3dBackwardThirdParty:
+    def __init__(
+        self,
+        outputSize,
+        inputSize,
+        scalesD=0.0,
+        scalesH=0.0,
+        scalesW=0.0,
+        device=None,
+        **kwargs,
+    ):
+        self.input_size = [int(v) for v in _to_list(inputSize)]
+        self.scales = (float(scalesD), float(scalesH), float(scalesW))
+        self.device = device or "cpu"
+
+    def __call__(self, gradOut, **kwargs):
+        grad = gradOut if torch.is_tensor(gradOut) else _to_torch(gradOut)
+        grad = grad.detach().to(self.device)
+        return [_explicit_backward(grad, self.input_size, self.scales)]
+
+
+class _KernelUpsampleNearestExact3dGradThirdParty:
+    def __init__(
+        self, input_size, output_size=None, scales=None, device=None, **kwargs
+    ):
+        del output_size
+        self.input_size = [int(v) for v in _to_list(input_size)]
+        self.scales = (
+            [float(v) for v in scales] if scales is not None else [0.0, 0.0, 0.0]
+        )
+        self.device = device or "cpu"
+
+    def __call__(self, grad_output, **kwargs):
+        grad = grad_output if torch.is_tensor(grad_output) else _to_torch(grad_output)
+        grad = grad.detach().to(self.device)
+        return [_explicit_backward(grad, self.input_size, self.scales)]
 
 
 _TOLERANCE = {
-    "float32": {"standard": "binary_equal"},
-    "float16": {"standard": "binary_equal"},
-    "bfloat16": {"standard": "binary_equal"},
+    "float32": {"standard": "cross_check", "level": "L0"},
+    "float16": {"standard": "cross_check", "level": "L0"},
+    "bfloat16": {"standard": "cross_check", "level": "L0"},
 }
 
 
 class AclnnUpsampleNearestExact3dBackwardSpec:
     golden = _AclnnUpsampleNearestExact3dBackwardGolden
+    third_party = {"torch": _AclnnUpsampleNearestExact3dBackwardThirdParty}
     tolerance = _TOLERANCE
 
 
 class KernelUpsampleNearestExact3dGradSpec:
     golden = _KernelUpsampleNearestExact3dGradGolden
+    third_party = {"torch": _KernelUpsampleNearestExact3dGradThirdParty}
     tolerance = _TOLERANCE
