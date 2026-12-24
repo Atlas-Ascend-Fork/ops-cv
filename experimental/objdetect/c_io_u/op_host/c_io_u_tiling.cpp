@@ -35,6 +35,7 @@ namespace optiling {
 // split inner-loop = N/(48*1024) which is <= 2 iters either way.  The Atan
 // setup amortization gain is < the UB-pressure cost.
 static constexpr uint32_t TILE_N = 512;
+static_assert(TILE_N > 0u, "TILE_N must be positive");
 
 struct CIoUAttrs {
     bool trans = false;
@@ -86,6 +87,8 @@ static ge::graphStatus GetTotalN(gert::TilingContext* context, uint32_t& totalN)
     return ge::GRAPH_SUCCESS;
 }
 
+static bool IsSupportedCIoUDtype(ge::DataType dtype) { return dtype == ge::DT_FLOAT || dtype == ge::DT_FLOAT16; }
+
 static ge::graphStatus ValidateInputDataTypes(gert::TilingContext* context)
 {
     const auto* bboxesDesc = context->GetInputDesc(0);
@@ -99,6 +102,44 @@ static ge::graphStatus ValidateInputDataTypes(gert::TilingContext* context)
                 OP_LOGE(context, "CIoU: bboxes and gtboxes must have the same dtype, got %d and %d",
                         static_cast<int32_t>(bboxesDtype), static_cast<int32_t>(gtboxesDtype)),
                 return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !IsSupportedCIoUDtype(bboxesDtype),
+        OP_LOGE(context, "CIoU: only float16 and float32 are supported, got %d", static_cast<int32_t>(bboxesDtype)),
+        return ge::GRAPH_FAILED);
+
+    for (size_t outIdx = 0; outIdx < 2U; ++outIdx) {
+        const auto* outDesc = context->GetOutputDesc(outIdx);
+        if (outDesc != nullptr && outDesc->GetDataType() != ge::DT_UNDEFINED) {
+            OP_CHECK_IF(outDesc->GetDataType() != bboxesDtype,
+                        OP_LOGE(context, "CIoU: output %zu dtype (%d) must match input dtype (%d)", outIdx,
+                                static_cast<int32_t>(outDesc->GetDataType()), static_cast<int32_t>(bboxesDtype)),
+                        return ge::GRAPH_FAILED);
+        }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus ValidateOutputShapes(gert::TilingContext* context, uint32_t totalN)
+{
+    for (size_t outIdx = 0; outIdx < 2U; ++outIdx) {
+        const gert::StorageShape* outStorage = context->GetOutputShape(outIdx);
+        if (outStorage == nullptr) {
+            continue;
+        }
+        const auto& outShape = outStorage->GetStorageShape();
+        if (outShape.GetDimNum() == 1U && outShape.GetDim(0) == ge::UNKNOWN_RANK[0]) {
+            continue;
+        }
+        OP_CHECK_IF(outShape.GetDimNum() != 2U,
+                    OP_LOGE(context, "CIoU: output %zu must be rank 2, got %zu", outIdx, outShape.GetDimNum()),
+                    return ge::GRAPH_FAILED);
+        const int64_t d0 = outShape.GetDim(0);
+        const int64_t d1 = outShape.GetDim(1);
+        OP_CHECK_IF((d0 != ge::UNKNOWN_DIM && d0 != 1) || (d1 != ge::UNKNOWN_DIM && d1 != static_cast<int64_t>(totalN)),
+                    OP_LOGE(context, "CIoU: output %zu shape [%ld, %ld] does not match [1, %u]", outIdx,
+                            static_cast<long>(d0), static_cast<long>(d1), totalN),
+                    return ge::GRAPH_FAILED);
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -199,6 +240,8 @@ static ge::graphStatus CIoUTilingFunc(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetTotalN(context, totalN) != ge::GRAPH_SUCCESS, OP_LOGE(context, "CIoU: GetTotalN failed"),
                 return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateOutputShapes(context, totalN) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "CIoU: ValidateOutputShapes failed"), return ge::GRAPH_FAILED);
 
     const CIoUAttrs ciouAttrs = ReadAttrs(context);
     int32_t modeId = 0;

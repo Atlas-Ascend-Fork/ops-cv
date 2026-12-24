@@ -72,7 +72,8 @@ private:
     int32_t trans, modeId, atanSubFlag;
     float eps;
 
-    uint32_t programId, myN, myStart, innerLoops;
+    uint32_t programId, myN, innerLoops;
+    uint64_t myStart;
 
 public:
     __aicore__ inline CIoU() {}
@@ -83,6 +84,9 @@ public:
         this->pipe = pipePtr;
         InitTilingFields(td);
         InitCoreRange();
+        if (myN == 0u || totalN == 0u) {
+            return;
+        }
         InitGlobalBuffers(bboxes, gtboxes, overlap, atanSub);
         uint32_t qBytes = ((tileN * sizeof(T) + 31u) / 32u) * 32u;
         uint32_t fBytes = CalcFloatBufferBytes();
@@ -95,10 +99,11 @@ public:
         if (myN == 0)
             return;
         for (uint32_t i = 0; i < innerLoops; i++) {
-            uint32_t tileOffset = i * tileN;
-            if (tileOffset >= myN)
+            uint64_t tileOffset = static_cast<uint64_t>(i) * static_cast<uint64_t>(tileN);
+            if (tileOffset >= static_cast<uint64_t>(myN))
                 break;
-            uint32_t cnt = (tileOffset + tileN <= myN) ? tileN : (myN - tileOffset);
+            uint64_t remain = static_cast<uint64_t>(myN) - tileOffset;
+            uint32_t cnt = (remain >= static_cast<uint64_t>(tileN)) ? tileN : static_cast<uint32_t>(remain);
             Compute(myStart + tileOffset, cnt);
             CopyOut(i, cnt);
         }
@@ -133,21 +138,30 @@ private:
     __aicore__ inline void InitCoreRange()
     {
         this->programId = AscendC::GetBlockIdx();
+        if (usedCoreNum == 0u || programId >= usedCoreNum || tileN == 0u) {
+            this->myN = 0u;
+            this->myStart = 0u;
+            this->innerLoops = 0u;
+            return;
+        }
         uint32_t extra = (programId < pivot) ? alignElem : 0u;
         this->myN = basePerCore + extra;
-        this->myStart = programId * basePerCore + ((programId < pivot) ? programId : pivot) * alignElem;
-        if (programId == usedCoreNum - 1) {
+        this->myStart = static_cast<uint64_t>(programId) * static_cast<uint64_t>(basePerCore) +
+                        static_cast<uint64_t>((programId < pivot) ? programId : pivot) *
+                            static_cast<uint64_t>(alignElem);
+        if (programId == usedCoreNum - 1u) {
             this->myN += tailN;
         }
-        this->innerLoops = (myN == 0) ? 0u : (myN + tileN - 1) / tileN;
+        this->innerLoops = (myN == 0u) ? 0u : ((myN - 1u) / tileN + 1u);
     }
 
     __aicore__ inline void InitGlobalBuffers(GM_ADDR bboxes, GM_ADDR gtboxes, GM_ADDR overlap, GM_ADDR atanSub)
     {
-        bboxesGm.SetGlobalBuffer((__gm__ T*)bboxes, totalN * 4);
-        gtboxesGm.SetGlobalBuffer((__gm__ T*)gtboxes, totalN * 4);
-        overlapGm.SetGlobalBuffer((__gm__ T*)overlap, totalN);
-        atanSubGm.SetGlobalBuffer((__gm__ T*)atanSub, totalN);
+        const uint64_t totalN64 = static_cast<uint64_t>(totalN);
+        bboxesGm.SetGlobalBuffer((__gm__ T*)bboxes, totalN64 * 4ULL);
+        gtboxesGm.SetGlobalBuffer((__gm__ T*)gtboxes, totalN64 * 4ULL);
+        overlapGm.SetGlobalBuffer((__gm__ T*)overlap, totalN64);
+        atanSubGm.SetGlobalBuffer((__gm__ T*)atanSub, totalN64);
     }
 
     __aicore__ inline uint32_t CalcFloatBufferBytes() const
@@ -200,7 +214,7 @@ private:
 
     template <int BUF_NUM>
     __aicore__ inline void CopyInOne(AscendC::TQue<AscendC::TPosition::VECIN, BUF_NUM>& q, AscendC::GlobalTensor<T>& gm,
-                                     uint32_t gmOffset, uint32_t cnt)
+                                     uint64_t gmOffset, uint32_t cnt)
     {
         AscendC::LocalTensor<T> local = q.template AllocTensor<T>();
         uint32_t blockLen = cnt * sizeof(T);
@@ -237,16 +251,17 @@ private:
         outQ.EnQue(outLocal);
     }
 
-    __aicore__ inline void CopyInPair(uint32_t tileStart, uint32_t coord, AscendC::LocalTensor<float>& dstA,
+    __aicore__ inline void CopyInPair(uint64_t tileStart, uint32_t coord, AscendC::LocalTensor<float>& dstA,
                                       AscendC::LocalTensor<float>& dstB, uint32_t cnt)
     {
-        CopyInOne(inAQueue, bboxesGm, coord * totalN + tileStart, cnt);
-        CopyInOne(inBQueue, gtboxesGm, coord * totalN + tileStart, cnt);
+        uint64_t gmOffset = static_cast<uint64_t>(coord) * static_cast<uint64_t>(totalN) + tileStart;
+        CopyInOne(inAQueue, bboxesGm, gmOffset, cnt);
+        CopyInOne(inBQueue, gtboxesGm, gmOffset, cnt);
         DequeueCast(inAQueue, dstA, cnt);
         DequeueCast(inBQueue, dstB, cnt);
     }
 
-    __aicore__ inline void CopyInAndCast(ComputeLocal& t, uint32_t tileStart, uint32_t cnt)
+    __aicore__ inline void CopyInAndCast(ComputeLocal& t, uint64_t tileStart, uint32_t cnt)
     {
         CopyInPair(tileStart, 0u, t.a0, t.b0, cnt);
         CopyInPair(tileStart, 1u, t.a1, t.b1, cnt);
@@ -254,7 +269,7 @@ private:
         CopyInPair(tileStart, 3u, t.a3, t.b3, cnt);
     }
 
-    __aicore__ inline void Compute(uint32_t tileStart, uint32_t cnt)
+    __aicore__ inline void Compute(uint64_t tileStart, uint32_t cnt)
     {
         ComputeLocal tensors = GetComputeLocal();
         CopyInAndCast(tensors, tileStart, cnt);
@@ -469,7 +484,7 @@ private:
     {
         AscendC::LocalTensor<T> ov = outOverlapQueue.template DeQue<T>();
         AscendC::LocalTensor<T> at = outAtanSubQueue.template DeQue<T>();
-        uint32_t tileStart = myStart + i * tileN;
+        uint64_t tileStart = myStart + static_cast<uint64_t>(i) * static_cast<uint64_t>(tileN);
         AscendC::DataCopyPad(overlapGm[tileStart], ov, {1, static_cast<uint16_t>(cnt * sizeof(T)), 0, 0});
         AscendC::DataCopyPad(atanSubGm[tileStart], at, {1, static_cast<uint16_t>(cnt * sizeof(T)), 0, 0});
         outOverlapQueue.FreeTensor(ov);
