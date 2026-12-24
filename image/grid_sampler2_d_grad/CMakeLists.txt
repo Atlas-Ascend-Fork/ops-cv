@@ -8,6 +8,15 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+set(ASCEND_OP_NAME "" CACHE STRING "Ascend op names to compile")
+set(OP_TYPE "grid_sampler2_d_grad")
+
+skip_aicpu_kernel("${OP_TYPE}" "${ASCEND_OP_NAME}")
+
+if(SKIP_FLAG)
+  return()
+endif()
+
 file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
 if(NOT ENABLE_TEST AND NOT BENCHMARK)
     list(REMOVE_ITEM CURRENT_DIRS tests)

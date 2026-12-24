@@ -173,7 +173,7 @@
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>GridSampler中2D场景的反向传播，完成张量input与张量grid的梯度计算。</td>
   </tr>
   <tr>

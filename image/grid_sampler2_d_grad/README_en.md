@@ -327,4 +327,5 @@ None
 | Invocation Method | Sample Code | Description |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API | [test_aclnn_grid_sampler2_d_backward](examples/test_aclnn_grid_sampler2_d_backward.cpp) | Calls the GridSampler2DGrad operator through the [aclnnGridSampler2DBackward](docs/aclnnGridSampler2DBackward_en.md) API. |
-| Graph mode | [test_geir_grid_sampler2_d_grad](examples/test_geir_grid_sampler2_d_grad.cpp) | Calls the GridSampler2DGrad operator by constructing a graph in the [operator IR](op_graph/grid_sampler2_d_grad_proto.h) mode. |
+| Graph mode (AI Core) | [test_geir_grid_sampler2_d_grad](examples/test_geir_grid_sampler2_d_grad.cpp) | Calls the GridSampler2DGrad operator by constructing a graph in the [operator IR](op_graph/grid_sampler2_d_grad_proto.h) mode. |
+| Graph mode (AI CPU) | [test_geir_grid_sampler2_d_grad_aicpu](examples/test_geir_grid_sampler2_d_grad_aicpu.cpp) | Calls the AI CPU path of the GridSampler2DGrad operator by constructing a graph in the [operator IR](op_graph/grid_sampler2_d_grad_proto.h) mode, verifying the backward gradient computation with DOUBLE inputs. |

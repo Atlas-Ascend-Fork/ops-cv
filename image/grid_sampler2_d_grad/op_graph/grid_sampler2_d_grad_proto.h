@@ -57,6 +57,8 @@ feature value.
 * @par Third-party framework compatibility
 * Compatible with pytorch GridSampler2DGrad operator.
 */
+#ifndef OPS_PROTO_DEF_GRIDSAMPLER2DGRAD
+#define OPS_PROTO_DEF_GRIDSAMPLER2DGRAD
 REG_OP(GridSampler2DGrad)
     .INPUT(grad, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_BF16}))
     .INPUT(x, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_BF16}))
@@ -67,6 +69,7 @@ REG_OP(GridSampler2DGrad)
     .ATTR(padding_mode, String, "zeros")
     .ATTR(align_corners, Bool, false)
     .OP_END_FACTORY_REG(GridSampler2DGrad)
+#endif
 
 } // namespace ge
 

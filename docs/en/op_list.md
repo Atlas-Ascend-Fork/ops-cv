@@ -170,12 +170,12 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
-    <td><a href="../../image/grid_sampler2_d_grad/README.md">grid_sampler2_d_grad</a></td>
+    <td><a href="../../image/grid_sampler2_d_grad/README_en.md">grid_sampler2_d_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Backward propagation of the 2D use case in GridSampler. Completes the gradient computation of the input tensor and the grid tensor.</td>
   </tr>
   <tr>
