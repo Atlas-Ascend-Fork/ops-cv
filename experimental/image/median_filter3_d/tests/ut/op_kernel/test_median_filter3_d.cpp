@@ -101,3 +101,33 @@ TEST(MedianFilter3DKernel, Uint8ReflectEven) { RunGoldenCase<uint8_t>(1, 2, 5, 2
 TEST(MedianFilter3DKernel, FloatConstantOdd) { RunGoldenCase<float>(2, 3, 5, 3, 3, 3, 1); }
 TEST(MedianFilter3DKernel, HalfReflectLargerWindow) { RunGoldenCase<half>(1, 2, 3, 3, 3, 5, 0); }
 TEST(MedianFilter3DKernel, FloatInteriorTailMulticore) { RunGoldenCase<float>(1, 1, 35, 1, 1, 3, 0, 2); }
+TEST(MedianFilter3DKernel, MultiTileSingleCoreReflectAndConstant)
+{
+    RunGoldenCase<float>(1, 2, 70, 3, 3, 3, 0, 1);
+    RunGoldenCase<uint8_t>(1, 2, 70, 2, 2, 3, 1, 1);
+}
+TEST(MedianFilter3DKernel, ZeroCoresAndInvalidTilingNoOpGuard)
+{
+    constexpr size_t bytes = 64;
+    using GmBuffer = std::unique_ptr<uint8_t[], decltype(&AscendC::GmFree)>;
+    GmBuffer gx(static_cast<uint8_t*>(AscendC::GmAlloc(bytes)), AscendC::GmFree);
+    GmBuffer gy(static_cast<uint8_t*>(AscendC::GmAlloc(bytes)), AscendC::GmFree);
+    GmBuffer gt(static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(MedianFilter3DTilingData))), AscendC::GmFree);
+    ASSERT_NE(gx.get(), nullptr);
+    ASSERT_NE(gy.get(), nullptr);
+    ASSERT_NE(gt.get(), nullptr);
+    std::memset(gy.get(), 0xA5, bytes);
+    MedianFilter3DTilingData invalid{};
+    invalid.rows = 1;
+    invalid.tasks = 1;
+    invalid.d = 1;
+    invalid.h = 1;
+    invalid.w = 8;
+    invalid.cores = 0; // previously caused infinite loop when reached
+    std::memcpy(gt.get(), &invalid, sizeof(invalid));
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(MedianUt<float>, 1, gx.get(), gy.get(), gt.get());
+    for (size_t i = 0; i < bytes; ++i) {
+        EXPECT_EQ(gy[i], 0xA5) << "byte=" << i;
+    }
+}

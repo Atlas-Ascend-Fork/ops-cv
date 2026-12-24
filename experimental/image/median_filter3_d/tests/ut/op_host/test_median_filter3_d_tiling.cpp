@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include "register/op_impl_registry.h"
 #include "median_filter3_d_test_helpers.h"
 TEST(MedianFilter3DTiling, Types)
 {
@@ -45,4 +46,20 @@ TEST(MedianFilter3DTiling, CvalRange)
     TileCase({1, 2, 3}, ge::DT_FLOAT, true, {2, 2, 2}, "CONSTANT", 300);
     TileCase({1, 2, 3}, ge::DT_FLOAT16, true, {2, 2, 2}, "CONSTANT", 300);
     TileCase({1, 2, 3}, ge::DT_FLOAT, true, {2, 2, 2}, "CONSTANT", std::numeric_limits<float>::infinity());
+}
+TEST(MedianFilter3DTiling, RejectsNullContextAndInsufficientUb)
+{
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("MedianFilter3D");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
+
+    gert::StorageShape s({{2, 3, 5}, {2, 3, 5}});
+    gert::TilingContextPara::TensorDescription desc(s, ge::DT_FLOAT, ge::FORMAT_ND);
+    uint64_t compileInfo = 0;
+    gert::TilingContextPara smallUb("MedianFilter3D", {desc}, {desc}, Attrs<gert::TilingContextPara>(), &compileInfo,
+                                    "Ascend910B", 40, 4096, 4096);
+    ExecuteTestCase(smallUb, ge::GRAPH_FAILED);
 }
