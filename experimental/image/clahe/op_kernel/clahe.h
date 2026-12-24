@@ -40,6 +40,13 @@ public:
     {
         d_ = data;
         pipe_ = pipe;
+        valid_ = false;
+        if (d_ == nullptr || pipe_ == nullptr || d_->coreNum == 0U || d_->batch == 0U || d_->height == 0U ||
+            d_->width == 0U || d_->tilesX == 0U || d_->tilesY == 0U || d_->tileWidth == 0U || d_->tileHeight == 0U ||
+            d_->bins == 0U || d_->lutElements == 0ULL || d_->regionCount == 0ULL) {
+            return;
+        }
+        valid_ = true;
         x_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(x));
         y_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(y));
         lut_.SetGlobalBuffer(reinterpret_cast<__gm__ uint16_t*>(workspace));
@@ -49,12 +56,16 @@ public:
 
     __aicore__ inline void Process()
     {
+        if (!valid_) {
+            return;
+        }
         const uint64_t tileCount = static_cast<uint64_t>(d_->batch) * d_->tilesX * d_->tilesY;
         for (uint64_t tile = GetBlockIdx(); tile < tileCount; tile += d_->coreNum) {
             BuildLut(tile);
         }
-        // 所有参与核都到达屏障，LUT 完整写回后才允许其他核读取。
+        // 所有参与核都到达屏障，LUT 经 MTE3 完整写回 GM 后再由 MTE2 读取。
         SyncAll();
+        Fence<HardEvent::MTE3_MTE2>();
         for (uint64_t region = GetBlockIdx(); region < d_->regionCount; region += d_->coreNum) {
             InterpolateRegion(region);
         }
@@ -69,9 +80,10 @@ private:
     template <HardEvent E>
     __aicore__ inline void Fence()
     {
-        const auto event = static_cast<event_t>(pipe_->FetchEventID(E));
+        const TEventID event = pipe_->AllocEventID<E>();
         SetFlag<E>(event);
         WaitFlag<E>(event);
+        pipe_->ReleaseEventID<E>(event);
     }
     __aicore__ inline int32_t FloorIndex(float value)
     {
@@ -309,8 +321,12 @@ private:
         const uint32_t residual = clipped % d_->bins;
         const uint32_t step = residual == 0 ? 1 : Large(d_->bins / residual, 1U);
         uint32_t sum = 0;
+        if (d_->wideHistogram != 0) {
+            Fence<HardEvent::MTE3_MTE2>();
+        }
         for (uint32_t first = 0; first < d_->bins; first += segment) {
             if (d_->wideHistogram != 0) {
+                Fence<HardEvent::S_MTE2>();
                 DataCopy(histogram, histGm_[scratchBase + first], segment);
                 Fence<HardEvent::MTE2_S>();
             }
@@ -451,6 +467,8 @@ private:
         // 对齐 aarch64 OpenCV 的乘加收缩顺序，保留半整数附近的舍入结果。
         FusedMulAdd(f0, temp, f1, count);
         FusedMulAdd(f2, temp, f3, count);
+        // WAR 同步：FusedMulAdd 读 temp → 下一行 Muls 覆写 temp。
+        PipeBarrier<PIPE_V>();
         Muls(temp, ya, -1.0f, count);
         PipeBarrier<PIPE_V>();
         Adds(temp, temp, 1.0f, count);
@@ -509,6 +527,7 @@ private:
     GlobalTensor<T> y_;
     GlobalTensor<uint16_t> lut_;
     GlobalTensor<int32_t> histGm_;
+    bool valid_ = false;
 };
 } // namespace NsClahe
 #endif

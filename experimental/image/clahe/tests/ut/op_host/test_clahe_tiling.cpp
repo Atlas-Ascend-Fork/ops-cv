@@ -11,6 +11,7 @@
 #include <limits>
 #include <vector>
 #include "tiling_context_faker.h"
+#include "register/op_impl_registry.h"
 #include "tiling_case_executor.h"
 #include "../../../op_kernel/clahe_tiling_data.h"
 
@@ -103,4 +104,14 @@ TEST(ClaheTiling, PositiveAndNonpositiveClipLimits)
         TilingInfo result;
         EXPECT_TRUE(ExecuteTiling(para, result));
     }
+}
+
+TEST(ClaheTiling, RejectNullContexts)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Clahe");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling_parse(nullptr), ge::GRAPH_FAILED);
 }

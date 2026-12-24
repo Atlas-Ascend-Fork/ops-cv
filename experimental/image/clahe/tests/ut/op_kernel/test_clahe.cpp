@@ -52,7 +52,8 @@ __global__ __aicore__ void ClaheKernelUt(GM_ADDR x, GM_ADDR y, GM_ADDR workspace
 }
 
 template <typename T, size_t N>
-void RunGolden(const std::array<T, N>& input, const std::array<T, N>& golden, const TileConfig& config)
+void RunGolden(const std::array<T, N>& input, const std::array<T, N>& golden, const TileConfig& config,
+               uint32_t coreNum = 1)
 {
     ASSERT_EQ(N, static_cast<size_t>(config.height) * config.width);
     ClaheTilingData data{};
@@ -66,7 +67,7 @@ void RunGolden(const std::array<T, N>& input, const std::array<T, N>& golden, co
     data.tileHeight = config.tileHeight;
     data.bins = sizeof(T) == 1 ? 256 : 65536;
     data.clipCount = config.clipCount;
-    data.coreNum = 1;
+    data.coreNum = coreNum;
     data.lutElements = static_cast<uint64_t>(data.tilesX) * data.tilesY * data.bins;
     data.regionCount = static_cast<uint64_t>(data.tilesX + 1) * (data.tilesY + 1);
     data.lutScale = static_cast<float>(data.bins - 1) / static_cast<float>(data.tileWidth * data.tileHeight);
@@ -124,5 +125,36 @@ TEST(ClaheKernel, Uint16UnclippedNearestEven)
 {
     // Pixel (0,2): LUT values 32768 and 21845 interpolate to 27306.5, which rounds to even 27306.
     RunGolden(ClaheGolden::UINT16_HALF_INPUT, ClaheGolden::UINT16_HALF_OUTPUT, {3, 4, 2, 1, 2, 3, 0});
+}
+
+TEST(ClaheKernel, Uint8MultiCoreLutVisibility)
+{
+    // 2 cores split 6 tiles for LUT construction and cross-read all 12 interpolation regions after SyncAll.
+    RunGolden(ClaheGolden::UINT8_REFLECT_INPUT, ClaheGolden::UINT8_REFLECT_OUTPUT, {7, 9, 3, 2, 4, 4, 1}, 2);
+}
+
+TEST(ClaheKernel, ZeroCoreNumNoOpGuard)
+{
+    ClaheTilingData data{};
+    GmBuffer x(static_cast<uint8_t*>(AscendC::GmAlloc(64)));
+    GmBuffer y(static_cast<uint8_t*>(AscendC::GmAlloc(64)));
+    GmBuffer workspace(static_cast<uint8_t*>(AscendC::GmAlloc(64)));
+    GmBuffer tiling(static_cast<uint8_t*>(AscendC::GmAlloc(sizeof(data))));
+    ASSERT_NE(x, nullptr);
+    ASSERT_NE(y, nullptr);
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(tiling, nullptr);
+    std::memset(x.get(), 0, 64);
+    std::memset(y.get(), GUARD_VALUE, 64);
+    std::memset(workspace.get(), 0, 64);
+    std::memcpy(tiling.get(), &data, sizeof(data));
+
+    ICPU_SET_TILING_KEY(0);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(ClaheKernelUt<uint8_t>, 1, x.get(), y.get(), workspace.get(), tiling.get());
+
+    for (size_t i = 0; i < 64; ++i) {
+        EXPECT_EQ(y.get()[i], GUARD_VALUE) << "byte=" << i;
+    }
 }
 } // namespace
