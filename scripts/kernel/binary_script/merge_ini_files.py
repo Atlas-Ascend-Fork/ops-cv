@@ -36,7 +36,7 @@ def merge_ini_files(ini_files, output_file):
         try:
             temp_config = configparser.RawConfigParser()
             temp_config.optionxform = str
-            temp_config.read(ini_file, encoding="utf-8")
+            temp_config.read(ini_file, encoding="utf-8-sig")
 
             for section in temp_config.sections():
                 if not merged_config.has_section(section):
