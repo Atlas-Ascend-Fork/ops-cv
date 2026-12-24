@@ -91,6 +91,9 @@ def get_file_change_info_from_ci(changed_file_info_from_ci, ops_path):
             rf"({'|'.join(ops_path)})/.*/op_kernel_aicpu/.*\.(cc|cpp|h)$"
         )
         p["graph"] = re.compile(rf"({'|'.join(ops_path)})/.*/op_graph/.*\.(cc|cpp|h)$")
+        p["framework_test"] = re.compile(
+            rf"(?:common|(?:{'|'.join(ops_path)})/[^/]+)/tests/ut/framework/test_[^/]+_onnx_plugin\.cpp$"
+        )
         p["host_test"] = re.compile(
             rf"({'|'.join(ops_path)})/.*/tests/ut/op_host/.*\.(cc|cpp|txt)$"
         )
@@ -130,7 +133,11 @@ def get_file_change_info_from_ci(changed_file_info_from_ci, ops_path):
                 continue
             if patterns["api"].match(line) or patterns["api_test"].match(line):
                 op_api_changed_files.append(line)
-            elif patterns["host"].match(line) or patterns["host_test"].match(line):
+            elif (
+                patterns["host"].match(line)
+                or patterns["host_test"].match(line)
+                or patterns["framework_test"].match(line)
+            ):
                 op_host_changed_files.append(line)
             elif patterns["kernel"].match(line) or patterns["kernel_test"].match(line):
                 op_kernel_changed_files.append(line)

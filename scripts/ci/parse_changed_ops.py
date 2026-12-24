@@ -25,7 +25,7 @@ NEW_OPS_PATH = [
 # 而是从文件名提取算子名（test_<op>_onnx_plugin.cpp / <op>_onnx_plugin.cpp -> <op>）。
 # 变更这些文件时应触发对应 framework UT 编译。
 FRAMEWORK_PLUGIN_DIR = "common/src/framework"
-FRAMEWORK_UT_DIR = "common/tests/ut/framework"
+_FRAMEWORK_TEST_RE = re.compile(r"tests/ut/framework/test_([^/]+)_onnx_plugin\.cpp")
 _ONNX_PLUGIN_NAME_RE = re.compile(r"^(?:test_)?(.+)_onnx_plugin$")
 
 
@@ -46,14 +46,12 @@ def _extract_framework_onnx_plugin_op(file_path):
     """识别 common/src/framework 与 common/tests/ut/framework 下的 ONNX 插件文件，
     返回算子名；非该类路径或文件不存在时返回空串。"""
     clean_path = file_path.lstrip("/")
-    if not (
-        clean_path.startswith(FRAMEWORK_PLUGIN_DIR + "/")
-        or clean_path.startswith(FRAMEWORK_UT_DIR + "/")
-    ):
+    if not clean_path.startswith("common/") or not os.path.exists(clean_path):
         return ""
-    if not os.path.exists(clean_path):
-        return ""
-    return _extract_onnx_plugin_op_name(file_path)
+    if clean_path.startswith(FRAMEWORK_PLUGIN_DIR + "/"):
+        return _extract_onnx_plugin_op_name(clean_path)
+    match = _FRAMEWORK_TEST_RE.fullmatch(clean_path[len("common/") :])
+    return match.group(1) if match else ""
 
 
 def extract_operator_name(file_path, is_experimental):
@@ -85,7 +83,11 @@ def extract_operator_name(file_path, is_experimental):
             ):
                 return default_name
     if domain in NEW_OPS_PATH:
-        return operator_name
+        # cmake/ut.cmake filters framework tests by plugin name, even when
+        # the containing operator directory uses a different name.
+        start = 3 if is_experimental == "TRUE" else 2
+        match = _FRAMEWORK_TEST_RE.fullmatch("/".join(path_parts[start:]))
+        return match.group(1) if match else operator_name
     return default_name
 
 
