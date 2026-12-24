@@ -393,6 +393,10 @@ check_help_combinations() {
 }
 
 check_param() {
+  if [[ -n "$KERNEL_TEMPLATE_INPUT" && ( -z "$COMPILED_OPS" || "$COMPILED_OPS" == *,* || "$COMPILED_OPS" == *";"* ) ]]; then
+    echo "[ERROR] --kernel_template_input requires a single operator selected with --ops="
+    exit 1
+  fi
   if [[ "${BUILD_TYPE}" != "Release" && "${BUILD_TYPE}" != "Debug" ]]; then
     echo "[ERROR] --build-type only supports Release and Debug"
     exit 1
@@ -447,12 +451,6 @@ check_param() {
       fi
     fi
 
-    if [ -n "$KERNEL_TEMPLATE_INPUT" ]; then
-      if [[ -z "${COMPILED_OPS}" || "$COMPILED_OPS" == *","* ]]; then
-        echo "[ERROR] --kernel_template_input must be used with --ops= and can only specify a single operator"
-        exit 1
-      fi
-    fi
   fi
 
   if [[ "$PACKAGE_TYPE_SET" == "TRUE" && "$ENABLE_PACKAGE" != "TRUE" ]]; then
