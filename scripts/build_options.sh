@@ -919,7 +919,7 @@ checkopts() {
 
   check_param
   set_create_libs
-  parse_changed_files
+  parse_changed_files || return 1
   set_ut_mode
 }
 
@@ -935,10 +935,10 @@ parse_changed_files() {
   echo "changed files is $CHANGED_FILES"
   echo "$dotted_line"
   echo "changed lines:"
-  cat "$CHANGED_FILES"
+  cat "$CHANGED_FILES" || return 1
   echo "$dotted_line"
 
-  COMPILED_OPS=$(python3 scripts/ci/parse_changed_ops.py "$CHANGED_FILES" "$ENABLE_EXPERIMENTAL")
+  COMPILED_OPS=$(cd "$BASE_PATH" && python3 scripts/ci/parse_changed_ops.py "$CHANGED_FILES" "$ENABLE_EXPERIMENTAL") || return 1
   echo "related ops $COMPILED_OPS"
 
   if [[ -z $COMPILED_OPS ]]; then
@@ -954,7 +954,8 @@ parse_changed_files() {
     return
   fi
 
-  local script_ret=$(python3 scripts/ci/parse_changed_files.py "$CHANGED_FILES" "$ENABLE_EXPERIMENTAL")
+  local script_ret
+  script_ret=$(cd "$BASE_PATH" && python3 scripts/ci/parse_changed_files.py "$CHANGED_FILES" "$ENABLE_EXPERIMENTAL") || return 1
   IFS='&&' read -r related_ut soc_info <<<"$script_ret"
   echo "related ut $related_ut"
   echo "related soc_info $soc_info"
