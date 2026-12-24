@@ -116,6 +116,10 @@ check_option_validity() {
         return 1
       fi
 
+      if [[ "$char" == "f" ]]; then
+        # getopts consumes the entire rest of the token as the change-list path.
+        return 0
+      fi
       if [[ "$needs_arg_opts" =~ "$char" ]]; then
         while [ $i -lt ${#opt_chars} ] && [[ "${opt_chars:$i:1}" =~ [0-9a-zA-Z] ]]; do
           i=$((i + 1))
