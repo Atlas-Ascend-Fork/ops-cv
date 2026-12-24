@@ -451,7 +451,7 @@ if __name__ == "__main__":
     for arg in args:
         if arg.endswith("ini"):
             ini_file_path_list.append(arg)
-            OUTPUT_FILE_PATH = arg.replace(".ini", ".json")
+            OUTPUT_FILE_PATH = os.path.splitext(arg)[0] + ".json"
         if arg.endswith("json"):
             OUTPUT_FILE_PATH = arg
 

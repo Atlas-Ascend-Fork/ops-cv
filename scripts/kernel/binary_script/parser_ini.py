@@ -14,7 +14,6 @@ import json
 import os
 import stat
 import sys
-from operator import truediv
 
 required_op_input_info_keys = ["paramType", "name"]
 required_op_output_info_keys = ["paramType", "name"]
@@ -74,14 +73,14 @@ def parse_ini_to_obj(ini_file, tbe_ops_info):
                 tbe_ops_info[op_name] = op
             else:
                 key1 = line[: line.index("=")].strip()
-                key2 = line[line.index("=") + 1:].strip()
+                key2 = line[line.index("=") + 1 :].strip()
                 key1_0, key1_1 = key1.split(".")
-                if not key1_0 in op:
+                if key1_0 not in op:
                     op[key1_0] = {}
                 if key1_1 in op[key1_0]:
                     raise RuntimeError(
                         "Op:" + op_name + " " + key1_0 + " " + key1_1 + " is repeated!"
-                )
+                    )
                 op[key1_0][key1_1] = key2
 
 
@@ -162,20 +161,28 @@ def validate_optional_info(op_key, op_info_key, op_info):
     """校验 AICPU 的可选字段"""
     is_valid = True
     if "subTypeOfInferShape" in op_info and not check_infershape_subtype(op_info):
-        print(f"op: {op_key} {op_info_key} infershape_subtype not valid"
-              f" valid key: {aicpu_infershape_subtype_valid_value}")
+        print(
+            f"op: {op_key} {op_info_key} infershape_subtype not valid"
+            f" valid key: {aicpu_infershape_subtype_valid_value}"
+        )
         is_valid = False
     if "opsFlag" in op_info and not check_ops_flag(op_info):
-        print(f"op: {op_key} {op_info_key} opsFlag not valid"
-              f" valid key: {aicpu_ops_flag_valid_value}")
+        print(
+            f"op: {op_key} {op_info_key} opsFlag not valid"
+            f" valid key: {aicpu_ops_flag_valid_value}"
+        )
         is_valid = False
     if "workspaceSize" in op_info and not check_workspace_size(op_info):
-        print(f"op: {op_key} {op_info_key} workspaceSize not valid"
-              f" valid range: [{AICPU_WORKSPACE_SIZE_MIN}, {AICPU_WORKSPACE_SIZE_MAX}]")
+        print(
+            f"op: {op_key} {op_info_key} workspaceSize not valid"
+            f" valid range: [{AICPU_WORKSPACE_SIZE_MIN}, {AICPU_WORKSPACE_SIZE_MAX}]"
+        )
         is_valid = False
     if "kernelSo" in op_info and not check_opkernel_so(op_info):
-        print(f"op: {op_key} {op_info_key} kernelSo not valid"
-              f" valid key: {aicpu_kernel_so_valid_value}")
+        print(
+            f"op: {op_key} {op_info_key} kernelSo not valid"
+            f" valid key: {aicpu_kernel_so_valid_value}"
+        )
         is_valid = False
     return is_valid
 
@@ -191,7 +198,9 @@ def check_op_info(tbe_ops):
     is_valid = True
     for op_key in tbe_ops:
         op = tbe_ops[op_key]
-        op_engine = op.get("opInfo", {}).get("engine", "") if isinstance(op, dict) else ""
+        op_engine = (
+            op.get("opInfo", {}).get("engine", "") if isinstance(op, dict) else ""
+        )
 
         for op_info_key in op:
             op_info_flag = False
@@ -207,10 +216,18 @@ def check_op_info(tbe_ops):
 
             op_info = op[op_info_key]
             if io_prefix != "" and not validate_io_info(
-                op_key, op_info_key, op_info, op_engine, io_required_keys_map.get(io_prefix)
+                op_key,
+                op_info_key,
+                op_info,
+                op_engine,
+                io_required_keys_map.get(io_prefix),
             ):
                 is_valid = False
-            if is_cpu_engine(op_engine) and op_info_flag and not validate_optional_info(op_key, op_info_key, op_info):
+            if (
+                is_cpu_engine(op_engine)
+                and op_info_flag
+                and not validate_optional_info(op_key, op_info_key, op_info)
+            ):
                 is_valid = False
 
     print("==============check valid for ops info end================\n\n")
@@ -229,8 +246,11 @@ def write_json_file(tbe_ops_info, json_file_path):
     json_file_real_path = os.path.realpath(json_file_path)
     with open(json_file_real_path, "w") as f:
         # Only the owner and group have rights
-        os.chmod(json_file_real_path, stat.S_IWGRP + stat.S_IWUSR + stat.S_IRGRP + stat.S_IRUSR)
-        json.dump(tbe_ops_info, f, sort_keys=True, indent=4, separators=(',', ':'))
+        os.chmod(
+            json_file_real_path,
+            stat.S_IWGRP + stat.S_IWUSR + stat.S_IRGRP + stat.S_IRUSR,
+        )
+        json.dump(tbe_ops_info, f, sort_keys=True, indent=4, separators=(",", ":"))
     print("Compile op info cfg successfully.")
 
 
@@ -251,7 +271,7 @@ def parse_ini_to_json(ini_file_paths, outfile_path):
     return True
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     args = sys.argv
 
     output_file_path = "tbe_ops_info.json"
@@ -260,7 +280,7 @@ if __name__ == '__main__':
     for arg in args:
         if arg.endswith("ini"):
             ini_file_path_list.append(arg)
-            output_file_path = arg.replace(".ini", ".json")
+            output_file_path = os.path.splitext(arg)[0] + ".json"
         if arg.endswith("json"):
             output_file_path = arg
 
@@ -270,5 +290,3 @@ if __name__ == '__main__':
     if not parse_ini_to_json(ini_file_path_list, output_file_path):
         sys.exit(1)
     sys.exit(0)
-
-
