@@ -105,6 +105,10 @@ private:
     void DoTilingUb2UbCutNH();
     void DoTilingGatherNchw();
     void ComputeGatherCutH(int64_t oneBlockNum);
+    bool IsGatherUpscale() const;
+    int64_t CalcOriHId(int64_t dstId) const;
+    int64_t CalcGatherAllHwUbTotal(bool upscale) const;
+    int64_t CalcGatherCutHUbTotal(bool upscale) const;
 
 private:
     uint64_t schId_ = 0;
@@ -144,6 +148,9 @@ private:
     int64_t splitFactorTailDesH_ = 0;
     int64_t splitCountDesH_ = 0;
     int64_t splitBlockFullCount_ = 0;
+    int64_t gatherUpscale_ = 0;
+    int64_t gatherDeep_ = 0;
+    int64_t gatherDma_ = 0;
     // Copy mode parameters
     int64_t lenCAlign_ = 0;
     int64_t condition_ = 0;
@@ -436,13 +443,90 @@ void ResizeNearestNeighborV2AscendCTilingImpl::ComputeGatherCutH(int64_t oneBloc
     ubSize_ = hFactor * dstWidxUb;
 }
 
+int64_t ResizeNearestNeighborV2AscendCTilingImpl::CalcOriHId(int64_t dstId) const
+{
+    int64_t srcId = 0;
+    if (alignCorners_) {
+        srcId = static_cast<int64_t>(
+            static_cast<int32_t>(((static_cast<float>(dstId) + bias_) * scaleH_) + HALF_PIXEL));
+    } else {
+        srcId = static_cast<int64_t>(static_cast<int32_t>((static_cast<float>(dstId) + bias_) * scaleH_));
+    }
+    if (srcId > lenSrcH_ - 1) {
+        srcId = lenSrcH_ - 1;
+    }
+    return srcId;
+}
+
+bool ResizeNearestNeighborV2AscendCTilingImpl::IsGatherUpscale() const
+{
+    if (alignCorners_ != 0 || lenSrcH_ <= 0 || lenDesH_ % lenSrcH_ != 0) {
+        return false;
+    }
+    int64_t kh = lenDesH_ / lenSrcH_;
+    for (int64_t hi = 0; hi < lenSrcH_; ++hi) {
+        if (CalcOriHId(hi * kh) != hi || CalcOriHId(hi * kh + kh - 1) != hi) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int64_t ResizeNearestNeighborV2AscendCTilingImpl::CalcGatherAllHwUbTotal(bool upscale) const
+{
+    int64_t idxSize = (dtypeSize_ == NUM_4) ? NUM_4 : NUM_2;
+    int64_t srcWAlignBytes = lenSrcWAlign_ * dtypeSize_;
+    int64_t dstWAlignBytes = lenDesWAlign_ * dtypeSize_;
+    int64_t hiStart = CalcOriHId(0);
+    int64_t hiSize = CalcOriHId(lenDesH_ - 1) - hiStart + 1;
+    int64_t inBytes = Ops::Base::CeilAlign(hiSize * srcWAlignBytes, ubBlockSize_);
+    int64_t outBytes = Ops::Base::CeilAlign(lenDesH_ * dstWAlignBytes, ubBlockSize_);
+    int64_t idxBytes = Ops::Base::CeilAlign(lenDesWAlign_ * idxSize, ubBlockSize_);
+    if (!upscale) {
+        int64_t idsUb = Ops::Base::CeilAlign(lenDesH_ * dstWAlignBytes, ubBlockSize_);
+        idxBytes += idsUb + Ops::Base::CeilAlign(lenDesHAlign_ * idxSize, ubBlockSize_);
+    }
+    return 3 * inBytes + 2 * outBytes + idxBytes;
+}
+
+int64_t ResizeNearestNeighborV2AscendCTilingImpl::CalcGatherCutHUbTotal(bool upscale) const
+{
+    int64_t idxSize = (dtypeSize_ == NUM_4) ? NUM_4 : NUM_2;
+    int64_t oneBlockNum = ubBlockSize_ / dtypeSize_;
+    int64_t srcWAlignBytes = lenSrcWAlign_ * dtypeSize_;
+    int64_t dstWAlignBytes = lenDesWAlign_ * dtypeSize_;
+    int64_t maxHiSize = 0;
+    for (int64_t h = 0; h < splitCountDesH_; ++h) {
+        int64_t hoStart = h * splitFactorDesH_;
+        int64_t hLen = (h == splitCountDesH_ - 1) ? nLoopTailLast_ : splitFactorDesH_;
+        int64_t hoEnd = hoStart + hLen - 1;
+        int64_t hiStart = CalcOriHId(hoStart);
+        int64_t hiSize = CalcOriHId(hoEnd) - hiStart + 1;
+        if (hiSize > maxHiSize) {
+            maxHiSize = hiSize;
+        }
+    }
+    int64_t inBytes = Ops::Base::CeilAlign(maxHiSize * srcWAlignBytes, ubBlockSize_);
+    int64_t outBytes = Ops::Base::CeilAlign(splitFactorDesH_ * dstWAlignBytes, ubBlockSize_);
+    int64_t idxBytes = Ops::Base::CeilAlign(lenDesWAlign_ * idxSize, ubBlockSize_);
+    if (!upscale) {
+        int64_t idsUb = Ops::Base::CeilAlign(splitFactorDesH_ * dstWAlignBytes, ubBlockSize_);
+        int64_t ubFactorAlign = Ops::Base::CeilDiv(splitFactorDesH_, oneBlockNum) * oneBlockNum;
+        int64_t hAlignBytes = Ops::Base::CeilAlign(ubFactorAlign * idxSize, ubBlockSize_);
+        idxBytes += idsUb + 2 * hAlignBytes;
+    }
+    return 4 * inBytes + 2 * outBytes + idxBytes;
+}
+
 void ResizeNearestNeighborV2AscendCTilingImpl::DoTilingGatherNchw()
 {
+    int64_t ubTotal = ubSize_;
     int64_t oneBlockNum = ubBlockSize_ / dtypeSize_;
     int64_t ncNum = lenN_ * lenC_;
     splitBlockFactor_ = Ops::Base::CeilDiv(ncNum, coreNum_);
     realCoreNum_ = Ops::Base::CeilDiv(ncNum, splitBlockFactor_);
     splitBlockFactorTail_ = ncNum - (realCoreNum_ - 1) * splitBlockFactor_;
+    splitBlockTailFactor_ = splitBlockFactorTail_;
     // 先按照hw可以全部放下计算
     int64_t dstHwIdxUb = lenDesH_ * lenDesWAlign_ * dtypeSize_;
     int64_t dstHIdxUb = lenDesHAlign_ * dtypeSize_;
@@ -469,6 +553,37 @@ void ResizeNearestNeighborV2AscendCTilingImpl::DoTilingGatherNchw()
     } else {
         // 需要切输出的h
         ComputeGatherCutH(oneBlockNum);
+    }
+    gatherUpscale_ = IsGatherUpscale() ? 1 : 0;
+    int64_t optUbTotal = (schId_ == SCHEDULE_ID_GATHER_ALL_HW) ? CalcGatherAllHwUbTotal(gatherUpscale_ != 0) :
+                                                                 CalcGatherCutHUbTotal(gatherUpscale_ != 0);
+    gatherDeep_ = (optUbTotal <= ubTotal) ? 1 : 0;
+
+    gatherDma_ = 0;
+    if (gatherUpscale_ == 0 && lenDesW_ == lenSrcW_ && dtypeSize_ > 0 &&
+        static_cast<uint64_t>(xShape_.GetShapeSize()) <=
+            static_cast<uint64_t>(INT32_MAX) / static_cast<uint64_t>(dtypeSize_)) {
+        int64_t rowOutBytes = lenDesWAlign_ * dtypeSize_;
+        if (rowOutBytes > 0) {
+            int64_t maxRows = ubTotal / (2 * rowOutBytes + static_cast<int64_t>(sizeof(int32_t)));
+            if (maxRows > 65535) {
+                maxRows = 65535;
+            }
+            if (maxRows > lenDesH_) {
+                maxRows = lenDesH_;
+            }
+            while (maxRows >= 1 &&
+                   (2 * maxRows * rowOutBytes + Ops::Base::CeilAlign(maxRows * static_cast<int64_t>(sizeof(int32_t)),
+                                                                     static_cast<int64_t>(32))) > ubTotal) {
+                --maxRows;
+            }
+            if (maxRows >= 1) {
+                gatherDma_ = 1;
+                splitFactorDesH_ = maxRows;
+                splitCountDesH_ = Ops::Base::CeilDiv(lenDesH_, maxRows);
+                nLoopTailLast_ = lenDesH_ - (splitCountDesH_ - 1) * maxRows;
+            }
+        }
     }
 }
 
@@ -692,7 +807,6 @@ ge::graphStatus ResizeNearestNeighborV2AscendCTilingImpl::MatchTilingStrategyAnd
         }
         format_ = ge::FORMAT_NHWC;
         alignCorners_ = static_cast<int64_t>(0);
-        halfPixelCenters_ = static_cast<int64_t>(0);
         // schId 0/1/2 场景：输入或输出的 shape 乘积任一超过 int32 上限时用 int64 计算，否则用 int32 计算。
         idxUseInt32_ = (xShape_.GetShapeSize() <= INT32_MAX && yShape_.GetShapeSize() <= INT32_MAX) ?
                            static_cast<uint64_t>(1) :
@@ -936,6 +1050,9 @@ void ResizeNearestNeighborV2AscendCTilingImpl::FillTilingData()
     tilingData_.set_splitCountDesW(splitCountDesW_);
     tilingData_.set_scaleW(scaleW_);
     tilingData_.set_scaleH(scaleH_);
+    tilingData_.set_gatherUpscale(gatherUpscale_);
+    tilingData_.set_gatherDeep(gatherDeep_);
+    tilingData_.set_gatherDma(gatherDma_);
 
     tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
     context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
@@ -951,7 +1068,7 @@ void ResizeNearestNeighborV2AscendCTilingImpl::PrintTilingData()
             "nLoopTimesLast is %ld, nLoopTailLast: %ld, wcLoop: %ld, wcLoopTimesBefore: %ld, "
             "wcLoopTailBefore: %ld, wcLoopTimesLast: %ld, wcLoopTailLast: %ld, "
             "splitFactorDesH %ld, splitFactorTailDesW %ld, splitFactorDesW %ld, "
-            "splitCountDesH: %ld, scaleW: %f, scaleH: %f",
+            "splitCountDesH: %ld, scaleW: %f, scaleH: %f, gatherUpscale: %ld, gatherDeep: %ld, gatherDma: %ld",
             tilingData_.get_realCoreNum(), tilingData_.get_ubSize(), tilingData_.get_alignCorners(),
             tilingData_.get_halfPixelCenters(), tilingData_.get_lenN(), tilingData_.get_lenC(),
             tilingData_.get_lenSrcH(), tilingData_.get_lenSrcW(), tilingData_.get_lenDesH(), tilingData_.get_lenDesW(),
@@ -962,7 +1079,8 @@ void ResizeNearestNeighborV2AscendCTilingImpl::PrintTilingData()
             tilingData_.get_wcLoop(), tilingData_.get_wcLoopTimesBefore(), tilingData_.get_wcLoopTailBefore(),
             tilingData_.get_wcLoopTimesLast(), tilingData_.get_wcLoopTailLast(), tilingData_.get_splitFactorDesH(),
             tilingData_.get_splitFactorTailDesW(), tilingData_.get_splitFactorDesW(), tilingData_.get_splitCountDesH(),
-            tilingData_.get_scaleW(), tilingData_.get_scaleH());
+            tilingData_.get_scaleW(), tilingData_.get_scaleH(), tilingData_.get_gatherUpscale(),
+            tilingData_.get_gatherDeep(), tilingData_.get_gatherDma());
 }
 
 ge::graphStatus ResizeNearestNeighborV2AscendCTilingImpl::CheckDimsValid()

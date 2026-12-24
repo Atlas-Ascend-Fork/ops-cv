@@ -58,6 +58,9 @@ TILING_DATA_FIELD_DEF(int64_t, splitFactorTailDesW);
 TILING_DATA_FIELD_DEF(int64_t, splitCountDesW);
 TILING_DATA_FIELD_DEF(float, scaleW);
 TILING_DATA_FIELD_DEF(float, scaleH);
+TILING_DATA_FIELD_DEF(int64_t, gatherUpscale);
+TILING_DATA_FIELD_DEF(int64_t, gatherDeep);
+TILING_DATA_FIELD_DEF(int64_t, gatherDma);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(ResizeNearestNeighborV2, ResizeNearestNeighborV2TilingData)

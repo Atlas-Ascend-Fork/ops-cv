@@ -20,7 +20,11 @@
 #include "./arch35/resize_nearest_neighbor_v2_data_copy_jh.h"
 #include "./arch35/resize_nearest_neighbor_v2_data_copy_small_c.h"
 #include "./arch35/resize_nearest_neighbor_v2_data_copy_nhwc.h"
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+#include "./arch51/resize_nearest_neighbor_v2_nchw_gather_arch51.h"
+#else
 #include "./arch35/resize_nearest_neighbor_v2_nchw_gather.h"
+#endif
 #include "./arch35/resize_nearest_neighbor_v2_tiling_key.h"
 
 using namespace AscendC;
