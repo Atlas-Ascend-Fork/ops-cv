@@ -193,6 +193,11 @@ aclnnStatus aclnnCIoU(
     </tr></thead>
   <tbody>
     <tr>
+      <td>ACLNN_ERR_RUNTIME_ERROR</td>
+      <td>361001</td>
+      <td>当前产品不支持。</td>
+    </tr>
+    <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
       <td>bBoxes、gtBoxes、overlap或atanSub是空指针。</td>

@@ -193,6 +193,11 @@ aclnnStatus aclnnCIoU(
     </tr></thead>
   <tbody>
     <tr>
+      <td>ACLNN_ERR_RUNTIME_ERROR</td>
+      <td>361001</td>
+      <td>The current product is not supported.</td>
+    </tr>
+    <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
       <td>bBoxes, gtBoxes, overlap, or atanSub is a null pointer.</td>
