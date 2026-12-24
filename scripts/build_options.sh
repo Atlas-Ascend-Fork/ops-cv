@@ -780,7 +780,13 @@ checkopts() {
         THREAD_NUM=$OPTARG
         ;;
       v) VERBOSE="--verbose" ;;
-      O) BUILD_MODE="-O$OPTARG" ;;
+      O)
+        if [[ ! "$OPTARG" =~ ^[0-3]$ ]]; then
+          echo "[ERROR] Expected -O0, -O1, -O2 or -O3"
+          exit 1
+        fi
+        BUILD_MODE="-O$OPTARG"
+        ;;
       u) ENABLE_TEST=TRUE ;;
       f)
         CHANGED_FILES=$OPTARG
