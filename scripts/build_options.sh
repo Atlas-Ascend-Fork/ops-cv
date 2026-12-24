@@ -798,6 +798,13 @@ checkopts() {
           ;;
         ops=*)
           COMPILED_OPS=${OPTARG#*=}
+          # Package CI passes --ops= when no operator filter is needed.
+          if [[ -z "${COMPILED_OPS}" ]]; then
+            echo "[WARNING] Empty --ops= selects a custom build without an operator filter" >&2
+          elif [[ ",${COMPILED_OPS}," =~ ,[[:space:]]*, ]]; then
+            echo "[ERROR] --ops requires a comma-separated list of non-empty operator names"
+            exit 1
+          fi
           ENABLE_CUSTOM=TRUE
           ;;
         genop=*)
