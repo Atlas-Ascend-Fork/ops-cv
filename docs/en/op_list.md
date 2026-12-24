@@ -185,7 +185,7 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Backward propagation of the 3D use case in GridSampler. Completes the gradient computation of the input tensor and the grid tensor.</td>
   </tr>
   <tr>
