@@ -335,7 +335,7 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>&cross;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Computes the backward gradient of the Resize forward operator, accumulating back to the original resolution according to linear or cubic interpolation weights.</td>
   </tr>
   <tr>

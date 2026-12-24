@@ -343,7 +343,7 @@
     <td>&check;</td>
     <td>&cross;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>计算Resize正向算子的反向梯度，按linear或cubic插值权重累加回原始分辨率。</td>
   </tr>
   <tr>

@@ -310,9 +310,49 @@ int CreateOppInGraph(RunMode mode, DataType inDtype, const ShapeCombo& combo, st
     add1.update_input_desc_original_size(placeholder2_desc);
     inputs.push_back(placeholder2);
 
+    // GE 图准备阶段要求输入必须连线（IsInputsValid 校验未连线输入直接失败），
+    // 且 AICPU 引擎 CheckSupported 读取连线输入的 dtype。roi/scales 以 FLOAT 常量
+    // 显式连线：两引擎的 roi/scales dtype 支持面均包含 FLOAT；scales 全 0 时
+    // kernel 走 out/in 比例路径，与不连 scales 行为一致。
+    auto roi_const = op::Const("roi_const");
+    TensorDesc roi_desc = TensorDesc(ge::Shape({1}), FORMAT_ND, DT_FLOAT);
+    roi_desc.SetPlacement(ge::kPlacementHost);
+    roi_desc.SetFormat(FORMAT_ND);
+    Tensor tensor_roi;
+    ret = GenOnesDataFloat32({1}, tensor_roi, roi_desc, 0.0f);
+    if (ret != SUCCESS) {
+        printf("%s - ERROR - [XIR]: Generate roi const data failed\n", GetTime().c_str());
+        return FAILED;
+    }
+    roi_const.SetAttr("value", tensor_roi);
+    roi_const.update_output_desc_y(roi_desc);
+    graph.AddOp(roi_const);
+    add1.set_input_roi(roi_const);
+    add1.update_input_desc_roi(roi_desc);
+    inputs.push_back(roi_const);
+
+    auto scales_const = op::Const("scales_const");
+    TensorDesc scales_desc = TensorDesc(ge::Shape({4}), FORMAT_ND, DT_FLOAT);
+    scales_desc.SetPlacement(ge::kPlacementHost);
+    scales_desc.SetFormat(FORMAT_ND);
+    Tensor tensor_scales;
+    ret = GenOnesDataFloat32({4}, tensor_scales, scales_desc, 0.0f);
+    if (ret != SUCCESS) {
+        printf("%s - ERROR - [XIR]: Generate scales const data failed\n", GetTime().c_str());
+        return FAILED;
+    }
+    scales_const.SetAttr("value", tensor_scales);
+    scales_const.update_output_desc_y(scales_desc);
+    graph.AddOp(scales_const);
+    add1.set_input_scales(scales_const);
+    add1.update_input_desc_scales(scales_desc);
+    inputs.push_back(scales_const);
+
     ADD_OUTPUT_MODE(1, y, inDtype, combo.y_shape, mode);
 
-    add1.SetAttr("coordinate_transformation_mode", "half_pixel");
+    // align_corners 是 AICORE（"half_pixel"/"align_corners"）与 AICPU
+    // （"pytorch_half_pixel"/"align_corners"）共同接受的取值，图例统一使用。
+    add1.SetAttr("coordinate_transformation_mode", "align_corners");
     add1.set_attr_cubic_coeff_a(-0.75f);     // Float，强类型接口
     add1.set_attr_exclude_outside(0);        // Int，强类型接口
     add1.set_attr_extrapolation_value(0.0f); // Float，强类型接口
@@ -322,6 +362,37 @@ int CreateOppInGraph(RunMode mode, DataType inDtype, const ShapeCombo& combo, st
 
     outputs.push_back(add1);
     return SUCCESS;
+}
+
+// IEEE 754 half（FP16 位模式）转 float，用于输出值打印。
+static float HalfBitsToFloat(uint16_t h)
+{
+    uint32_t sign = static_cast<uint32_t>(h & 0x8000U) << 16;
+    uint32_t exp = (h >> 10) & 0x1FU;
+    uint32_t frac = h & 0x3FFU;
+    uint32_t bits;
+    if (exp == 0) {
+        if (frac == 0) {
+            bits = sign;
+        } else {
+            // 次正规数：规格化。frac 最高位于 bit k，规格化需移位 s=10-k 次，e=s-1=9-k，
+            // 真值为 1.mant·2^(k-24)，对应 float 指数域 E=k+103=112-e（原 127-e 偏大 15，即放大 2^15 倍）。
+            int e = -1;
+            uint32_t f = frac;
+            do {
+                f <<= 1;
+                e++;
+            } while ((f & 0x400U) == 0);
+            bits = sign | ((112 - e) << 23) | ((f & 0x3FFU) << 13);
+        }
+    } else if (exp == 0x1F) {
+        bits = sign | (0xFFU << 23) | (frac << 13);
+    } else {
+        bits = sign | ((exp - 15 + 127) << 23) | (frac << 13);
+    }
+    float out;
+    memcpy(&out, &bits, sizeof(out));
+    return out;
 }
 
 CaseResult RunOneCase(ge::Session* session, uint32_t graph_id, RunMode mode, DataType dtype, const ShapeCombo& combo,
@@ -373,6 +444,26 @@ CaseResult RunOneCase(ge::Session* session, uint32_t graph_id, RunMode mode, Dat
         int64_t shape_size = output[i].GetTensorDesc().GetShape().GetShapeSize();
         printf("  [%s] output[%zu] dtype=%d shape_size=%lld\n", case_name.c_str(), i,
                output[i].GetTensorDesc().GetDataType(), (long long)shape_size);
+        // 打印实际输出关键元素，便于失败回看（校验路径不受影响）
+        void* out_data = output[i].GetData();
+        DataType out_dtype = output[i].GetTensorDesc().GetDataType();
+        const size_t print_cnt = std::min(static_cast<size_t>(shape_size), static_cast<size_t>(8));
+        if (out_data != nullptr && (out_dtype == ge::DT_FLOAT || out_dtype == ge::DT_DOUBLE)) {
+            for (size_t k = 0; k < print_cnt; ++k) {
+                if (out_dtype == ge::DT_FLOAT) {
+                    printf("  [%s] output[%zu][%zu] = %f\n", case_name.c_str(), i, k,
+                           reinterpret_cast<const float*>(out_data)[k]);
+                } else {
+                    printf("  [%s] output[%zu][%zu] = %lf\n", case_name.c_str(), i, k,
+                           reinterpret_cast<const double*>(out_data)[k]);
+                }
+            }
+        } else if (out_data != nullptr && out_dtype == ge::DT_FLOAT16) {
+            for (size_t k = 0; k < print_cnt; ++k) {
+                printf("  [%s] output[%zu][%zu] = %f\n", case_name.c_str(), i, k,
+                       HalfBitsToFloat(reinterpret_cast<const uint16_t*>(out_data)[k]));
+            }
+        }
     }
 
     return r;
