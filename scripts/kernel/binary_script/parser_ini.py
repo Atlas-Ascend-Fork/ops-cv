@@ -44,8 +44,10 @@ def parse_ini_files(ini_files):
     tbe_ops_info = {}
     for ini_file in ini_files:
         if not os.path.exists(ini_file):
-            print("ini file {} not exists!".format(ini_file))
-            continue
+            # Fail closed: callers (cmake/symbol.cmake) only abort on a
+            # nonzero exit, so skipping a missing ini would silently ship
+            # an empty op-info json as a successful product.
+            raise FileNotFoundError("ini file {} not exists!".format(ini_file))
         parse_ini_to_obj(ini_file, tbe_ops_info)
     return tbe_ops_info
 
@@ -69,6 +71,8 @@ def parse_ini_to_obj(ini_file, tbe_ops_info):
                 continue
             if line.startswith("["):
                 op_name = line[1:-1]
+                if op_name in tbe_ops_info:
+                    raise RuntimeError("Op:" + op_name + " is repeated!")
                 op = {}
                 tbe_ops_info[op_name] = op
             else:
@@ -264,6 +268,9 @@ def parse_ini_to_json(ini_file_paths, outfile_path):
     ----------------
     """
     tbe_ops_info = parse_ini_files(ini_file_paths)
+    if not tbe_ops_info:
+        print("Compile op info cfg failed: no op info parsed from ini files.")
+        return False
     if not check_op_info(tbe_ops_info):
         print("Compile op info cfg failed.")
         return False
@@ -287,6 +294,11 @@ if __name__ == "__main__":
     if len(ini_file_path_list) == 0:
         ini_file_path_list.append("tbe_ops_info.ini")
 
-    if not parse_ini_to_json(ini_file_path_list, output_file_path):
+    try:
+        success = parse_ini_to_json(ini_file_path_list, output_file_path)
+    except (FileNotFoundError, RuntimeError) as err:
+        print("Compile op info cfg failed: {}".format(err))
+        sys.exit(1)
+    if not success:
         sys.exit(1)
     sys.exit(0)
