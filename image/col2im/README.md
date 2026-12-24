@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -103,7 +104,7 @@
 
 - 数据格式要求与产品相关：
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：`gradOutput` 与 `out` 要求为 **5HD** 格式（即 `NC1HWC0`，shape 为 `[N, C1, H, W, C0]`，其中 `C1 = ceil(C / C0)`），不支持 ND。
-  - <term>Ascend 950PR&950DT系列产品</term>：`gradOutput` 与 `out` 使用 **ND** 格式即可，无需转换为 5HD。
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：`gradOutput` 与 `out` 使用 **ND** 格式即可，无需转换为 5HD。
 - `out` 的数据类型和数据格式需与 `gradOutput` 保持一致。
 
 ## 调用说明

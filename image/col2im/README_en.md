@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product | Supported |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -105,7 +106,7 @@ English | [简体中文](./README.md)
 
 - The data format depends on the product:
   - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: `gradOutput` and `out` must be in **5HD** format (that is, `NC1HWC0`, with shape `[N, C1, H, W, C0]`, where `C1 = ceil(C / C0)`). ND is not supported.
-  - <term>Ascend 950PR&950DT products</term>: `gradOutput` and `out` can be in **ND** format; conversion to 5HD is not required.
+  - <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>: `gradOutput` and `out` can be in **ND** format; conversion to 5HD is not required.
 - The data type and data format of `out` must be the same as those of `gradOutput`.
 
 ## Invocation Description
