@@ -248,3 +248,129 @@ TEST_F(RoiAlignRotatedGradInfershape, roi_align_rotated_grad_infershape_output_s
     std::vector<std::vector<int64_t>> expectOutputShape = {};
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
 }
+
+namespace {
+gert::InfershapeContextPara MakeValidInferPara()
+{
+    return gert::InfershapeContextPara(
+        "RoiAlignRotatedGrad",
+        {
+            {{{10, 2, 2, 6}, {10, 2, 2, 6}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{6, 10}, {6, 10}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            gert::InfershapeContextPara::OpAttr("y_grad_shape",
+                                                Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::InfershapeContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+            gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
+            gert::InfershapeContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(1)),
+            gert::InfershapeContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+            gert::InfershapeContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
+        });
+}
+
+void SetInferAttr(gert::InfershapeContextPara& para, const std::string& name, const Ops::Cv::AnyValue& value)
+{
+    for (auto& attr : para.attrs_) {
+        if (attr.attrName_ == name) {
+            attr.attr_ = value;
+            return;
+        }
+    }
+}
+
+void RunInferFail(gert::InfershapeContextPara para)
+{
+    std::vector<std::vector<int64_t>> expectOutputShape = {};
+    ExecuteTestCase(para, ge::GRAPH_FAILED, expectOutputShape);
+}
+} // namespace
+
+TEST_F(RoiAlignRotatedGradInfershape, InferShapeRejectsInvalidPooledAndSamplingAttrs)
+{
+    auto para = MakeValidInferPara();
+    SetInferAttr(para, "pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(0));
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    SetInferAttr(para, "pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(-1));
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    SetInferAttr(para, "sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(-1));
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    SetInferAttr(para, "sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(2147483648LL));
+    RunInferFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradInfershape, InferShapeRejectsInvalidYGradShapeAttr)
+{
+    auto para = MakeValidInferPara();
+    SetInferAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8}));
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    SetInferAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6, 1}));
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    SetInferAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, -1, 8, 6}));
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    SetInferAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 2147483648LL}));
+    RunInferFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradInfershape, InferShapeRejectsInvalidInputShapes)
+{
+    auto para = MakeValidInferPara();
+    para.inputTensorDesc_[0].shape_ = {{10, 2, 6}, {10, 2, 6}};
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    para.inputTensorDesc_[1].shape_ = {{6, 10, 1}, {6, 10, 1}};
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    para.inputTensorDesc_[1].shape_ = {{6, 9}, {6, 9}};
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    para.inputTensorDesc_[0].shape_ = {{2147483648LL, 2, 2, 6}, {2147483648LL, 2, 2, 6}};
+    para.inputTensorDesc_[1].shape_ = {{6, 2147483648LL}, {6, 2147483648LL}};
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    para.inputTensorDesc_[0].shape_ = {{10, 2, 2, 5}, {10, 2, 2, 5}};
+    RunInferFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradInfershape, InferShapeRejectsMissingAttrs)
+{
+    auto para = MakeValidInferPara();
+    para.attrs_.erase(para.attrs_.begin() + 2, para.attrs_.end());
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    para.attrs_.erase(para.attrs_.begin() + 4, para.attrs_.end());
+    RunInferFail(para);
+
+    para = MakeValidInferPara();
+    para.attrs_.clear();
+    RunInferFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradInfershape, InferShapeRejectsMissingOutputShapeOnNormalPath)
+{
+    auto para = MakeValidInferPara();
+    para.inputInstanceNum_ = {1, 1};
+    para.outputInstanceNum_ = {0};
+    RunInferFail(para);
+}

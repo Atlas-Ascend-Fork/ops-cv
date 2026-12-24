@@ -28,6 +28,19 @@
 using namespace std;
 using namespace ge;
 
+namespace {
+constexpr uint64_t DEFAULT_CORE_NUM = 64;
+constexpr uint64_t DEFAULT_UB_SIZE = 262144;
+constexpr uint64_t DEFAULT_TILING_DATA_SIZE = 4096;
+constexpr uint64_t SMALL_UB_SIZE = 4096;
+constexpr uint64_t SMALL_TILING_DATA_SIZE = 8;
+constexpr int64_t INT32_OVERFLOW_BOUND = 2147483648LL;
+constexpr int64_t DEFAULT_BATCH_SIZE = 5;
+constexpr int64_t DEFAULT_HEIGHT = 8;
+constexpr int64_t DEFAULT_WIDTH = 8;
+constexpr int64_t DEFAULT_CHANNEL_NUM = 6;
+} // namespace
+
 class RoiAlignRotatedGradTiling : public testing::Test {
 protected:
     static void SetUpTestCase() { std::cout << "RoiAlignRotatedGradTiling SetUp" << std::endl; }
@@ -63,12 +76,16 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_0)
             {{{6, 10}, {6, 10}}, ge::DT_FLOAT, ge::FORMAT_ND},             // input rois [6, N]
         },
         {
-            {{{5, 8, 8, 6}, {5, 8, 8, 6}}, ge::DT_FLOAT, ge::FORMAT_ND}, // output y_grad [B, H, W, C]
+            {{{DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM},
+              {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM}},
+             ge::DT_FLOAT,
+             ge::FORMAT_ND}, // output y_grad [B, H, W, C]
         },
         {
             // attrs（顺序与 def.cpp 声明一致）
-            gert::TilingContextPara::OpAttr("y_grad_shape",
-                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::TilingContextPara::OpAttr(
+                "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>(
+                                    {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM})),
             gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
@@ -76,10 +93,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_0)
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
         },
-        &compileInfo, "Ascend950",
-        64,     // number of cores obtained in the tiling phase
-        262144, // the ubsize obtained in the tiling phase
-        4096);  // specifies the maximum size of the tiling data in the tiling phase
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     uint64_t expectTilingKey = 0;
     string expectTilingData = "64 5 8 8 6 10 2 2 1 1 320 5326766080 1 5120 8589934600 4294967296 16 0 1920 0 512 2048 "
                               "2560 2560 2560 657920 "
@@ -120,10 +134,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_1)
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
         },
-        &compileInfo, "Ascend950",
-        64,     // number of cores obtained in the tiling phase
-        262144, // the ubsize obtained in the tiling phase
-        4096);  // specifies the maximum size of the tiling data in the tiling phase
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     uint64_t expectTilingKey = 0;
     string expectTilingData = "64 2 4 4 4 3 1 1 0 1 32 1065353216 0 64 4294967298 4294967296 16 0 128 0 512 1024 1536 "
                               "1536 1536 9728 10240 10752 ";
@@ -147,11 +158,15 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_2)
             {{{6, 0}, {6, 0}}, ge::DT_FLOAT, ge::FORMAT_ND},             // input rois（空 N）
         },
         {
-            {{{5, 8, 8, 6}, {5, 8, 8, 6}}, ge::DT_FLOAT, ge::FORMAT_ND}, // output y_grad
+            {{{DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM},
+              {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM}},
+             ge::DT_FLOAT,
+             ge::FORMAT_ND}, // output y_grad
         },
         {
-            gert::TilingContextPara::OpAttr("y_grad_shape",
-                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::TilingContextPara::OpAttr(
+                "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>(
+                                    {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM})),
             gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
@@ -159,7 +174,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_2)
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
         },
-        &compileInfo, "Ascend950", 64, 262144, 4096);
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     uint64_t expectTilingKey = 0;
     string expectTilingData = "64 5 8 8 6 0 2 2 1 1 320 5326766080 1 640 8589934593 4294967296 16 0 1920 0 0 0 0 0 0 "
                               "81920 84480 84992 ";
@@ -196,7 +211,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_3_buckets)
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
         },
-        &compileInfo, "Ascend950", 64, 262144, 4096);
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     uint64_t expectTilingKey = 0;
     string expectTilingData = "64 2 8 8 4 100 2 2 1 1 128 5351931904 0 16384 8589934656 4294967297 8589934608 0 512 0 "
                               "3584 "
@@ -236,7 +251,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_4_active_units)
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
         },
-        &compileInfo, "Ascend950", 64, 262144, 4096);
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     uint64_t expectTilingKey = 0;
     string expectTilingData = "64 1 128 64 32 3 2 2 1 1 8192 5351931904 0 32768 8589934594 34359738368 16 1 262144 0 "
                               "512 1024 "
@@ -257,11 +272,15 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_invalid_shape)
             {{{6, 10}, {6, 10}}, ge::DT_FLOAT, ge::FORMAT_ND},
         },
         {
-            {{{5, 8, 8, 6}, {5, 8, 8, 6}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM},
+              {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM}},
+             ge::DT_FLOAT,
+             ge::FORMAT_ND},
         },
         {
-            gert::TilingContextPara::OpAttr("y_grad_shape",
-                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::TilingContextPara::OpAttr(
+                "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>(
+                                    {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM})),
             gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
@@ -269,7 +288,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_invalid_shape)
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
         },
-        &compileInfo, "Ascend950", 64, 262144, 4096);
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     uint64_t expectTilingKey = 0;
     string expectTilingData = "";
     std::vector<size_t> expectWorkspaces = {};
@@ -289,11 +308,15 @@ static gert::TilingContextPara MakeTilingPara(uint64_t coreNum, uint64_t ubSize,
             {{{6, 10}, {6, 10}}, ge::DT_FLOAT, ge::FORMAT_ND},             // input rois [6, N]
         },
         {
-            {{{5, 8, 8, 6}, {5, 8, 8, 6}}, ge::DT_FLOAT, ge::FORMAT_ND}, // output y_grad [B, H, W, C]
+            {{{DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM},
+              {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM}},
+             ge::DT_FLOAT,
+             ge::FORMAT_ND}, // output y_grad [B, H, W, C]
         },
         {
-            gert::TilingContextPara::OpAttr("y_grad_shape",
-                                            Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6})),
+            gert::TilingContextPara::OpAttr(
+                "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>(
+                                    {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_CHANNEL_NUM})),
             gert::TilingContextPara::OpAttr("pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
             gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.0625f)),
@@ -307,26 +330,26 @@ static gert::TilingContextPara MakeTilingPara(uint64_t coreNum, uint64_t ubSize,
 // 用例5：平台信息 AIV 核数为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_core_num_zero_fails)
 {
-    ExecuteTestCase(MakeTilingPara(0, 262144, 4096), ge::GRAPH_FAILED);
+    ExecuteTestCase(MakeTilingPara(0, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE), ge::GRAPH_FAILED);
 }
 
 // 用例6：平台信息 UB 大小为 0——host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_size_zero_fails)
 {
-    ExecuteTestCase(MakeTilingPara(64, 0, 4096), ge::GRAPH_FAILED);
+    ExecuteTestCase(MakeTilingPara(DEFAULT_CORE_NUM, 0, DEFAULT_TILING_DATA_SIZE), ge::GRAPH_FAILED);
 }
 
 // 用例7：tiling data 容量小于 RoiAlignRotatedGradTilingData——GetTilingData 返回空，
 // host 侧内部失败，期望 GRAPH_FAILED 并以内部错误码 EZ9999 上报
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_tiling_data_too_small_fails)
 {
-    ExecuteTestCase(MakeTilingPara(64, 262144, 8), ge::GRAPH_FAILED);
+    ExecuteTestCase(MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, SMALL_TILING_DATA_SIZE), ge::GRAPH_FAILED);
 }
 
 // 用例8：UB 大小不超过 DCache 预留（32KB）——host 侧内部失败，期望 GRAPH_FAILED 并上报内部错误码 EZ9999
 TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_ub_too_small_for_dcache_fails)
 {
-    ExecuteTestCase(MakeTilingPara(64, 4096, 4096), ge::GRAPH_FAILED);
+    ExecuteTestCase(MakeTilingPara(DEFAULT_CORE_NUM, SMALL_UB_SIZE, DEFAULT_TILING_DATA_SIZE), ge::GRAPH_FAILED);
 }
 
 // 用例9：输出单位总数（B×H×W×ceil(C/32)）超过 int32 上界——kernel 侧活跃单位表以 int32 存储单位编号，
@@ -354,7 +377,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_units_overflow_f
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
         },
-        &compileInfo, "Ascend950", 64, 262144, 4096);
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
 
@@ -382,7 +405,7 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_empty_output)
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
         },
-        &compileInfo, "Ascend950", 64, 262144, 4096);
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     uint64_t expectTilingKey = 0;
     string expectTilingData = "1 5 8 8 0 10 2 2 1 0 0 5326766080 1 0 4294967297 4294967296 16 0 0 0 512 2048 2560 2560 "
                               "2560 2560 2560 3072 ";
@@ -415,11 +438,136 @@ TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_units_product_ov
             gert::TilingContextPara::OpAttr("aligned", Ops::Cv::AnyValue::CreateFrom<bool>(true)),
             gert::TilingContextPara::OpAttr("clockwise", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
         },
-        &compileInfo, "Ascend950", 64, 262144, 4096);
+        &compileInfo, "Ascend950", DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
 
 TEST_F(RoiAlignRotatedGradTiling, UbSizeEqualToDcacheReservationFails)
 {
-    ExecuteTestCase(MakeTilingPara(64, 32 * 1024, 4096), ge::GRAPH_FAILED);
+    ExecuteTestCase(MakeTilingPara(DEFAULT_CORE_NUM, 32 * 1024, DEFAULT_TILING_DATA_SIZE), ge::GRAPH_FAILED);
+}
+
+namespace {
+void SetTilingAttr(gert::TilingContextPara& para, const std::string& name, const Ops::Cv::AnyValue& value)
+{
+    for (auto& attr : para.attrs_) {
+        if (attr.attrName_ == name) {
+            attr.attr_ = value;
+            return;
+        }
+    }
+}
+
+void RunTilingFail(gert::TilingContextPara para) { ExecuteTestCase(para, ge::GRAPH_FAILED); }
+} // namespace
+
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_rejects_invalid_dtype)
+{
+    auto para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[0].dtype_ = ge::DT_FLOAT16;
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[1].dtype_ = ge::DT_FLOAT16;
+    RunTilingFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_rejects_invalid_attrs)
+{
+    auto para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8}));
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 6, 1}));
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, -1, 8, 6}));
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "y_grad_shape",
+                  Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>(
+                      {DEFAULT_BATCH_SIZE, DEFAULT_HEIGHT, DEFAULT_WIDTH, INT32_OVERFLOW_BOUND}));
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "pooled_h", Ops::Cv::AnyValue::CreateFrom<int64_t>(0));
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "pooled_w", Ops::Cv::AnyValue::CreateFrom<int64_t>(0));
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(-1));
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    SetTilingAttr(para, "sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(INT32_OVERFLOW_BOUND));
+    RunTilingFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_rejects_missing_attrs)
+{
+    auto para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.attrs_.erase(para.attrs_.begin() + 1, para.attrs_.end());
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.attrs_.erase(para.attrs_.begin() + 2, para.attrs_.end());
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.attrs_.erase(para.attrs_.begin() + 4, para.attrs_.end());
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.attrs_.clear();
+    RunTilingFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_rejects_invalid_input_shapes)
+{
+    auto para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[0].shape_ = {{10, 2, 6}, {10, 2, 6}};
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[1].shape_ = {{6, 10, 1}, {6, 10, 1}};
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[1].shape_ = {{5, 10}, {5, 10}};
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[1].shape_ = {{6, 9}, {6, 9}};
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[0].shape_ = {{INT32_OVERFLOW_BOUND, 2, 2, 6}, {INT32_OVERFLOW_BOUND, 2, 2, 6}};
+    para.inputTensorDesc_[1].shape_ = {{6, INT32_OVERFLOW_BOUND}, {6, INT32_OVERFLOW_BOUND}};
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[0].shape_ = {{10, 2, 2, 5}, {10, 2, 2, 5}};
+    RunTilingFail(para);
+
+    para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[0].shape_ = {{10, 2, 2, 1025}, {10, 2, 2, 1025}};
+    SetTilingAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 1025}));
+    RunTilingFail(para);
+}
+
+TEST_F(RoiAlignRotatedGradTiling, roi_align_rotated_grad_tiling_empty_output_sets_one_core)
+{
+    auto para = MakeTilingPara(DEFAULT_CORE_NUM, DEFAULT_UB_SIZE, DEFAULT_TILING_DATA_SIZE);
+    para.inputTensorDesc_[0].shape_ = {{10, 2, 2, 0}, {10, 2, 2, 0}};
+    para.outputTensorDesc_[0].shape_ = {{5, 8, 8, 0}, {5, 8, 8, 0}};
+    SetTilingAttr(para, "y_grad_shape", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({5, 8, 8, 0}));
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(para, info));
+    EXPECT_EQ(info.blockNum, 1U);
 }

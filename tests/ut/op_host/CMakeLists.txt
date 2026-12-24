@@ -84,6 +84,7 @@ if(UT_TEST_ALL OR OP_HOST_UT)
   target_compile_definitions(${OP_HOST_UT_EXE} PRIVATE LOG_CPP)
   target_compile_options(${OP_HOST_UT_EXE} PUBLIC -fPIE -fno-access-control)
   add_dependencies(${OP_HOST_UT_EXE} ${OPHOST_NAME}_ut)
+  target_link_libraries(${OP_HOST_UT_EXE} PRIVATE ${OPHOST_NAME}_ut)
   target_include_directories(${OP_HOST_UT_EXE} PRIVATE
       ${ASCEND_DIR}/pkg_inc
       )
@@ -100,6 +101,7 @@ if(UT_TEST_ALL OR OP_HOST_UT)
       -Wl,--no-as-needed
           metadef
           unified_dlog
+          tiling_api
       -Wl,--as-needed
       register
       opp_registry
