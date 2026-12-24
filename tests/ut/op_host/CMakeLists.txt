@@ -23,6 +23,32 @@ if(UT_TEST_ALL OR OP_HOST_UT)
   ## add op framework ut cases static lib: libcv_op_framework_ut_cases.a
   add_framework_ut_modules(${OP_FRAMEWORK_MODULE_NAME})
 
+  ## Expose the grid_sample tiling objects to direct white-box tests (DAV_5162 routing)
+  ## without changing the production shared-library layout used by registry-based tests.
+  set(GRID_SAMPLE_UT_TILING_OBJ "")
+  set(GRID_SAMPLE_UT_SUPPORT_OBJ "")
+  list(FIND ASCEND_OP_NAME grid_sample _grid_sample_op_index)
+  if("${ASCEND_OP_NAME}" STREQUAL "" OR NOT _grid_sample_op_index EQUAL -1)
+    add_library(cv_grid_sample_ut_tiling_obj OBJECT
+        ${PROJECT_SOURCE_DIR}/image/grid_sample/op_host/grid_sample_tiling.cpp
+        ${PROJECT_SOURCE_DIR}/image/grid_sample/op_host/grid_sample_tiling_arch35.cpp
+    )
+    target_include_directories(cv_grid_sample_ut_tiling_obj PRIVATE ${OP_TILING_INCLUDE})
+    target_compile_definitions(cv_grid_sample_ut_tiling_obj PRIVATE
+        OPS_UTILS_LOG_SUB_MOD_NAME="OP_TILING"
+        OP_SUBMOD_NAME="OPS_CV"
+        LOG_CPP
+        google=ascend_private
+    )
+    target_compile_options(cv_grid_sample_ut_tiling_obj PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
+    target_link_libraries(cv_grid_sample_ut_tiling_obj PRIVATE $<BUILD_INTERFACE:intf_llt_pub_asan_cxx17>)
+    set(GRID_SAMPLE_UT_TILING_OBJ "$<TARGET_OBJECTS:cv_grid_sample_ut_tiling_obj>")
+    set(GRID_SAMPLE_UT_SUPPORT_OBJ
+        "$<$<TARGET_EXISTS:${COMMON_NAME}_obj>:$<TARGET_OBJECTS:${COMMON_NAME}_obj>>"
+        "$<$<TARGET_EXISTS:opbase_util_objs>:$<TARGET_OBJECTS:opbase_util_objs>>"
+    )
+  endif()
+
   ## add ophost source so: libophost_cv_ut.so
   add_library(${OPHOST_NAME}_ut SHARED
       $<$<TARGET_EXISTS:${OPHOST_NAME}_infer_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_infer_obj>>
@@ -52,6 +78,8 @@ if(UT_TEST_ALL OR OP_HOST_UT)
   ## add ophost ut exe:  cv_op_host_ut
   add_executable(${OP_HOST_UT_EXE}
       test_op_host_main.cpp
+      ${GRID_SAMPLE_UT_TILING_OBJ}
+      ${GRID_SAMPLE_UT_SUPPORT_OBJ}
   )
   target_compile_definitions(${OP_HOST_UT_EXE} PRIVATE LOG_CPP)
   target_compile_options(${OP_HOST_UT_EXE} PUBLIC -fPIE -fno-access-control)
@@ -81,6 +109,9 @@ if(UT_TEST_ALL OR OP_HOST_UT)
       graph_base
       ${CMAKE_DL_LIBS}
   )
+  if(NOT "${GRID_SAMPLE_UT_TILING_OBJ}" STREQUAL "")
+    target_link_libraries(${OP_HOST_UT_EXE} PRIVATE tiling_api)
+  endif()
 
   ## exec ophost ut exe
   if(ENABLE_UT_EXEC)

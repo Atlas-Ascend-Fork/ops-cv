@@ -27,7 +27,13 @@ static constexpr uint32_t USE_UINT64_TYPE = 100;
 
 static const std::set<ge::DataType> supportDtype = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
 
-bool GridSampleArch35Tiling::IsCapable() { return true; }
+bool GridSampleArch35Tiling::IsCapable()
+{
+    if (isDav5162) {
+        return false;
+    }
+    return true;
+}
 
 ge::graphStatus GridSampleArch35Tiling::DoOpTiling()
 {

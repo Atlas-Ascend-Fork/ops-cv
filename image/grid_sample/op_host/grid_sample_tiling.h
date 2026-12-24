@@ -94,6 +94,12 @@ const static int64_t TEMPLATE_C32 = 2;
 const static int64_t DOUBLE = 2;
 constexpr uint8_t SCHEDULE_MODE = 1;
 constexpr uint8_t BLOCK_NUM = 8;
+constexpr int64_t DAV_5162_TILING_KEY_BASE = 50000;
+constexpr int64_t DAV_5162_TILING_KEY_DIM_3D = 1000;
+constexpr int64_t DAV_5162_TILING_KEY_INTERP_STEP = 100;
+constexpr int64_t DAV_5162_TILING_KEY_CHANNEL_LAST = 10;
+// UB reserved by the DAV_5162 platform, kept for the host-side budget check.
+constexpr int64_t DAV_5162_UB_RESERVE_BYTES = 8192;
 
 class GridSampleTiling : public Ops::Cv::OpTiling::TilingBaseClass {
 public:
@@ -139,6 +145,8 @@ protected:
     int64_t hwFactor{512};
     int64_t dimension{0};
     bool regBase{false};
+    bool isDav5162{false};
+    int64_t ubSizePlatform{0};
     int64_t outputSize;
 
 private:

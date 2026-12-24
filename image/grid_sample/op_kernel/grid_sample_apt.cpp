@@ -13,6 +13,9 @@
  * \brief
  */
 
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+#include "./arch51/grid_sample_simd.h"
+#else
 #include "arch35/grid_sampler_2d_bilinear_smit.h"
 #include "arch35/grid_sampler_3d_bilinear_smit.h"
 #include "grid_sampler_2d.h"
@@ -24,6 +27,7 @@
 #include "grid_sampler_3d.h"
 #include "grid_sampler_3d_nearest.h"
 #include "grid_sampler_3d_portrait.h"
+#endif
 
 using namespace GridSample;
 
@@ -40,6 +44,18 @@ extern "C" __global__ __aicore__ void grid_sample(GM_ADDR x, GM_ADDR grid, GM_AD
     TPipe pipe;
 
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+    TILING_KEY_IS(50000);
+    TILING_KEY_IS(50010);
+    TILING_KEY_IS(50100);
+    TILING_KEY_IS(50110);
+    TILING_KEY_IS(50200);
+    TILING_KEY_IS(50210);
+    TILING_KEY_IS(51000);
+    TILING_KEY_IS(51010);
+    TILING_KEY_IS(51100);
+    TILING_KEY_IS(51110);
+#else
     TILING_KEY_IS(1000);
     TILING_KEY_IS(1100);
     TILING_KEY_IS(2000);
@@ -92,6 +108,70 @@ extern "C" __global__ __aicore__ void grid_sample(GM_ADDR x, GM_ADDR grid, GM_AD
     TILING_KEY_IS(1011331);
     TILING_KEY_IS(1011320);
     TILING_KEY_IS(1011310);
+#endif
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+#if TILING_KEY_VAR == 50000
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_BILINEAR, false> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 50010
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_BILINEAR, false> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 50100
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_NEAREST, false> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 50110
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_NEAREST, false> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 50200
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_BICUBIC, false> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 50210
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_BICUBIC, false> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 51000
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_BILINEAR, true> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 51010
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_BILINEAR, true> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 51100
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_NEAREST, true> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#elif TILING_KEY_VAR == 51110
+    GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
+    const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
+    GridSample::GridSampleSimd<DTYPE_X, GridSample::SIMD_INTERP_NEAREST, true> op;
+    op.Init(x, grid, y, userWorkspace, tilingData, &pipe);
+    op.Process();
+#endif
+#else
 #if TILING_KEY_VAR == 1000
     GET_TILING_DATA_WITH_STRUCT(GridSampleTilingData, tiling_data_in, tiling);
     const GridSampleTilingData* __restrict tilingData = &tiling_data_in;
@@ -303,5 +383,6 @@ extern "C" __global__ __aicore__ void grid_sample(GM_ADDR x, GM_ADDR grid, GM_AD
     GridSample::GridSampler3DPortrait<half> op;
     op.Init(x, grid, y, userWorkspace, tilingData, pipe);
     op.Process();
+#endif
 #endif
 }

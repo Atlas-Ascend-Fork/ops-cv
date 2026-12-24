@@ -14,14 +14,54 @@
  */
 #include "grid_sample_tiling.h"
 #include "op_api/error_report_util.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using Ops::Cv::OpTiling::GET_TILINGKEY;
 
 namespace optiling {
 constexpr uint64_t TILING_OFFSET = 1000000000000UL;
 
+static bool IsDav5162(gert::TilingContext* context)
+{
+    auto* platformInfoPtr = context->GetPlatformInfo();
+    if (platformInfoPtr == nullptr) {
+        return false;
+    }
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    return ascendcPlatform.GetCurNpuArch() == Ops::Base::DAV_5162;
+}
+
+static ge::graphStatus CheckDav5162IndexRange(gert::TilingContext* context, int64_t xElems, int64_t gridElems,
+                                              int64_t yElems)
+{
+    int64_t maxElems = xElems;
+    if (gridElems > maxElems) {
+        maxElems = gridElems;
+    }
+    if (yElems > maxElems) {
+        maxElems = yElems;
+    }
+    const std::string sizeMsg = "x=" + std::to_string(xElems) + ", grid=" + std::to_string(gridElems) +
+                                ", y=" + std::to_string(yElems);
+    OP_CHECK_IF(maxElems - 1 > static_cast<int64_t>(std::numeric_limits<int32_t>::max()),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "x, grid and y", sizeMsg.c_str(),
+                    "the largest element index of x, grid and y must not exceed INT32_MAX on Ascend5162A"),
+                return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
 uint64_t GridSampleTiling::GetTilingKey() const
 {
+    if (isDav5162) {
+        const int64_t dimKey = (dimension == 1) ? DAV_5162_TILING_KEY_DIM_3D : 0;
+        const uint64_t tilingKey = static_cast<uint64_t>(DAV_5162_TILING_KEY_BASE + dimKey +
+                                                         interpolationMode * DAV_5162_TILING_KEY_INTERP_STEP +
+                                                         channelLast * DAV_5162_TILING_KEY_CHANNEL_LAST);
+        OP_LOGD(context_->GetNodeName(), "DAV_5162 SIMD tilingKey:%zu, ubSize:%ld.", tilingKey, ubSizePlatform);
+        return tilingKey;
+    }
+
     GridSampleDtypeKey dtypeKey = GridSampleDtypeKey::FLOAT32;
     if (xDtype == ge::DT_FLOAT16) {
         dtypeKey = GridSampleDtypeKey::FLOAT16;
@@ -123,6 +163,7 @@ ge::graphStatus GridSampleTiling::GetShapeAttrsInfo()
     auto ascendc_platform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     platform_ascendc::SocVersion gridSampleSocVersion = ascendc_platform.GetSocVersion();
     bool is310P = gridSampleSocVersion == platform_ascendc::SocVersion::ASCEND310P;
+    isDav5162 = IsDav5162(context_);
 
     OP_CHECK_IF((is310P && dimension == 0 && xDtype != ge::DT_FLOAT && xDtype != ge::DT_FLOAT16),
                 error_report::ReportInvalidArgument(context_->GetNodeName(), "datatype",
@@ -247,7 +288,7 @@ ge::graphStatus GridSampleTiling::GetShapeAttrsInfo()
         outH = gridShape.GetDim(1);
         outW = gridShape.GetDim(DIM_2);
 
-        if ((channelLast == 1) && (strcmp(pInterpolationMode, "bilinear") == 0) &&
+        if (!isDav5162 && (channelLast == 1) && (strcmp(pInterpolationMode, "bilinear") == 0) &&
             (inC * inH * inW <= X_MAX_HWC_FACTOR)) {
             tempType = FULL_LOAD_TYPE;
             hwFactor = TILING_HW_FACTOR;
@@ -345,12 +386,19 @@ ge::graphStatus GridSampleTiling::GetPlatformInfo()
         return ge::GRAPH_FAILED);
     coreNumVar = compileInfo->coreNum;
     regBase = compileInfo->regBase;
+    if (isDav5162) {
+        coreNumVar = 1;
+        ubSizePlatform = static_cast<int64_t>(compileInfo->ubSizePlatForm);
+    }
     return ge::GRAPH_SUCCESS;
 }
 
 bool GridSampleTiling::IsCapable()
 {
     if (regBase && interpolationMode == INTERPOLATION_MODE_BILINEAR && channelLast == 0) {
+        if (isDav5162) {
+            return true;
+        }
         OP_LOGD(context_->GetNodeName(), "GridSampleTiling template is not capabled, enter next template.");
         return false;
     }
@@ -399,6 +447,28 @@ ge::graphStatus GridSampleTiling::DoOpTiling()
     // output format is [N, C, H, W]
     int64_t outputD = outD == 0 ? 1 : outD;
     int64_t outputHW = outH * outW * outputD;
+    if (isDav5162) {
+        const int64_t xElems = inN * inC * inH * inW * ((dimension == 0) ? 1 : inD);
+        const int64_t gridElems = inN * outputHW *
+                                  ((dimension == 0) ? static_cast<int64_t>(DIM_2) : static_cast<int64_t>(DIM_3));
+        const int64_t yElems = inN * inC * outputHW;
+        OP_CHECK_IF(CheckDav5162IndexRange(context_, xElems, gridElems, yElems) != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                           "CheckDav5162IndexRange failed; propagate the first error reported by the "
+                                           "failing stage"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(ubSizePlatform <= DAV_5162_UB_RESERVE_BYTES,
+                    error_report::ReportTilingStageError(
+                        context_->GetNodeName(),
+                        std::string("the UB size reported by the platform is ") + std::to_string(ubSizePlatform) +
+                            " bytes, which leaves no UB for the DAV_5162 SIMD kernel after the reserve of " +
+                            std::to_string(DAV_5162_UB_RESERVE_BYTES) + " bytes"),
+                    return ge::GRAPH_FAILED);
+        tilingData.set_needCoreNum(1);
+        OP_LOGD(context_->GetNodeName(), "DAV_5162 tiling: needCoreNum=1, ubSize=%ld, budget=%ld.", ubSizePlatform,
+                ubSizePlatform - DAV_5162_UB_RESERVE_BYTES);
+        return ge::GRAPH_SUCCESS;
+    }
     if (inN < coreNumVar && outputHW <= hwFactor) {
         tilingData.set_needCoreNum(inN);
     } else {
@@ -410,7 +480,11 @@ ge::graphStatus GridSampleTiling::DoOpTiling()
 
 ge::graphStatus GridSampleTiling::PostTiling()
 {
-    context_->SetBlockDim(tilingData.get_needCoreNum());
+    if (isDav5162) {
+        context_->SetBlockDim(1U);
+    } else {
+        context_->SetBlockDim(tilingData.get_needCoreNum());
+    }
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     workspaces[0] = workspaceSize_;
 
