@@ -624,14 +624,18 @@ process_genop() {
 
 checkopts_run_example() {
   ENABLE_RUN_EXAMPLE=TRUE
+  if [[ $OPTIND -gt $# || "${!OPTIND}" == -* ]]; then
+    echo "[ERROR] --run_example requires an operator name"
+    exit 1
+  fi
   EXAMPLE_NAME="${!OPTIND}"
   ((OPTIND++))
-  if [[ $OPTIND -le $# ]] && [[ "${!OPTIND}" != --* ]]; then
+  if [[ $OPTIND -le $# ]] && [[ "${!OPTIND}" != -* ]]; then
     EXAMPLE_MODE="${!OPTIND}"
     ((OPTIND++))
   fi
 
-  if [[ $OPTIND -le $# ]] && [[ "${!OPTIND}" != --* ]]; then
+  if [[ $OPTIND -le $# ]] && [[ "${!OPTIND}" != -* ]]; then
     PKG_MODE="${!OPTIND}"
     ((OPTIND++))
     if [[ $OPTIND -le $# ]] && [[ "${!OPTIND}" == --vendor_name* ]]; then
