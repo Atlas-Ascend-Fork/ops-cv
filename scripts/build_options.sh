@@ -473,7 +473,7 @@ check_param() {
     fi
   fi
 
-  if $(echo ${USE_CMD} | grep -wq "static") && [[ "$ENABLE_PACKAGE" != "TRUE" ]]; then
+  if [[ "$ENABLE_STATIC" == "TRUE" && "$ENABLE_PACKAGE" != "TRUE" ]]; then
     echo "[ERROR] --static can only be used with --pkg"
     exit 1
   fi
@@ -483,12 +483,12 @@ check_param() {
     exit 1
   fi
 
-  if $(echo ${USE_CMD} | grep -wq "opkernel") && $(echo ${USE_CMD} | grep -wq "jit"); then
+  if [[ "$OP_KERNEL" == "TRUE" && "$ENABLE_JIT" == "TRUE" ]]; then
     echo "[ERROR] --opkernel cannot be used with --jit"
     exit 1
   fi
 
-  if $(echo ${USE_CMD} | grep -wq "opkernel_aicpu") && $(echo ${USE_CMD} | grep -wq "jit"); then
+  if [[ "$OP_KERNEL_AICPU" == "TRUE" && "$ENABLE_JIT" == "TRUE" ]]; then
     echo "[ERROR] --opkernel_aicpu cannot be used with --jit"
     exit 1
   fi
@@ -660,7 +660,6 @@ checkopts() {
   SHOW_HELP=""
   EXAMPLE_NAME=""
   EXAMPLE_MODE=""
-  USE_CMD="$*"
   BISHENG_FLAGS=""
   KERNEL_TEMPLATE_INPUT=""
 
