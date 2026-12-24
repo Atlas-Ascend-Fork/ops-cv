@@ -47,5 +47,11 @@ def gen_ops_compile_ini(output_dir, simplified_keys, impl_modes, auto_syncs, opt
             stale.unlink()
 
 
-if __name__ == "__main__" and len(sys.argv) >= 6:
-    gen_ops_compile_ini(*sys.argv[1:6])
+if __name__ == "__main__":
+    if len(sys.argv) != 6:
+        print(
+            "usage: gen_ops_compile_ini.py output_dir simplified_keys impl_modes auto_syncs options",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    gen_ops_compile_ini(*sys.argv[1:])
