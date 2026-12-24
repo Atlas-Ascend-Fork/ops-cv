@@ -21,7 +21,7 @@ endforeach()
 add_all_modules_sources(
         OPTYPE roi_extractor
         ACLNNTYPE aclnn_exclude
-        COMPUTE_UNIT dav_3510
-        TILING_DIR arch35
+        COMPUTE_UNIT dav_3510 dav_9201 dav_9202
+        TILING_DIR arch35 arch35 arch35
         DISABLE_IN_OPP TRUE
 )
