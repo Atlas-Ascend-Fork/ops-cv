@@ -37,31 +37,20 @@ $$
 
 ## 参数说明
 
-- 输入
-
-| 参数  | 说明 |
-| ----- | ---- |
-| features | 多级特征图TensorList（DYNAMIC_INPUT，1~4层），逻辑NCHW `[N, C, H_l, W_l]`（ND format），各层dtype/C一致、H/W逐层不同 |
-| rois | RoI框，ND `(N, 5) = [batch_idx, x0, y0, x1, y1]`（batch_idx越界clamp）或 `(N, 4)`（batch_idx恒0，legacy兼容），坐标为原图坐标系浮点值 |
-| index | 融合配套OPTIONAL_INPUT（int32），kernel忽略不参与计算 |
-
-- 输出
-
-| 参数 | 说明 |
-| ---- | ---- |
-| y | 池化特征，NCHW `[N, C, pooled_height, pooled_width]`（ND format），dtype与features一致 |
-
-- 属性
-
-| 参数 | 类型 | 默认值 | 说明 |
-| ---- | ---- | ------ | ---- |
-| finest_scale | Int | 56 | 最细层级基准尺寸（层级区间按 $2^k \cdot finest\_scale$ 划分） |
-| roi_scale_factor | Float | 0 | IR保留属性，不参与计算 |
-| spatial_scale | ListFloat | {1/4, 1/8, 1/16, 1/32} | 各层坐标映射比例，长度须等于层数L |
-| pooled_height / pooled_width | Int | 7 | 输出池化高/宽 |
-| sample_num | Int | 0 | 每bin采样点数；0为自适应 $\lceil bin \rceil$。实际网格受三重截断约束，超限时不再是 $sn \times sn$ |
-| pool_mode | String | "avg" | 仅支持"avg" |
-| aligned | Bool | true | 半像素对齐（$-0.5$ 偏移），默认与legacy REG_OP一致 |
+| 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
+| :----- | :------------- | :--- | :------- | :------- |
+| features | 输入 | 多级特征图TensorList（DYNAMIC_INPUT，1~4层），逻辑NCHW `[N, C, H_l, W_l]`（ND format），各层dtype/C一致、H/W逐层不同 | FLOAT16、FLOAT | ND |
+| rois | 输入 | RoI框，ND `(N, 5) = [batch_idx, x0, y0, x1, y1]`（batch_idx越界clamp）或`(N, 4)`（batch_idx恒0，legacy兼容），坐标为原图坐标系浮点值 | FLOAT16、FLOAT | ND |
+| index | 可选输入 | 融合配套OPTIONAL_INPUT（int32），kernel忽略不参与计算 | INT32 | ND |
+| y | 输出 | 池化特征，NCHW `[N, C, pooled_height, pooled_width]`（ND format），dtype与features一致 | FLOAT16、FLOAT | ND |
+| finest_scale | 属性 | 最细层级基准尺寸（层级区间按$2^k \cdot finest\_scale$划分），默认值56 | INT | - |
+| roi_scale_factor | 属性 | IR保留属性，不参与计算，默认值0 | FLOAT | - |
+| spatial_scale | 属性 | 各层坐标映射比例，长度须等于层数L，默认值{1/4, 1/8, 1/16, 1/32} | LIST_FLOAT | - |
+| pooled_height | 属性 | 输出池化高，默认值7 | INT | - |
+| pooled_width | 属性 | 输出池化宽，默认值7 | INT | - |
+| sample_num | 属性 | 每bin采样点数；0为自适应$\lceil bin \rceil$。实际网格受三重截断约束，超限时不再是$sn \times sn$，默认值0 | INT | - |
+| pool_mode | 属性 | 池化模式，仅支持"avg"，默认值"avg" | STRING | - |
+| aligned | 属性 | 半像素对齐（$-0.5$偏移），默认与legacy REG_OP一致，默认值true | BOOL | - |
 
 ## 约束说明
 

@@ -109,7 +109,7 @@
       gradInput(x_i,y_j,z_k) += gradOut(x,y,z) * lambda(x_i,y_j,z_k)* lambdb(x_i,y_j,z_k)* lambdc(x_i,y_j,z_k)
       $$
 
-## Prototype
+## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). The "aclnnUpsampleTrilinear3dBackwardGetWorkspaceSize" API must be called first to obtain the workspace size required for computation and the executor that includes the operator computation process. Then the "aclnnUpsampleTrilinear3dBackward" API is called to execute the computation.
 
@@ -412,7 +412,7 @@ aclnnStatus aclnnUpsampleTrilinear3dBackward(
 - Deterministic computation:
   - aclnnUpsampleTrilinear3dBackward defaults to a deterministic implementation.
 
-## Examples
+## Example
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

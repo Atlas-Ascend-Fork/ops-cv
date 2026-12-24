@@ -84,7 +84,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0pky">Must be the same as the data types of boxes and out.</td>
       <td class="tg-0pky">FLOAT, FLOAT16</td>
       <td class="tg-0pky">NCHW</td>
-      <td class="tg-0pky">4D, with shape (B, C, inputHeight, inputWidth)<br>It indicates that there are B images in a batch of the input tensor, and each image has C feature maps whose size is inputHeight x inputWidth.<br>**B**, **inputHeight**, and **inputWidth** cannot be 0D.</td>
+      <td class="tg-0pky">4D, with shape (B, C, inputHeight, inputWidth)<br>It indicates that there are B images in a batch of the input tensor, and each image has C feature maps whose size is inputHeight x inputWidth.<br>**B**, **C**, **inputHeight**, and **inputWidth** cannot be 0D.</td>
       <td class="tg-0pky">√</td>
     </tr>
     <tr>
@@ -267,7 +267,7 @@ aclnnStatus aclnnRoiAlignV2(
 - Deterministic computation:
   - aclnnRoiAlignV2 defaults to a deterministic implementation.
 - Empty tensor handling:
-  - If self or boxes is an empty tensor, out is filled with 0 and success is returned.
+  - If boxes is an empty tensor, out is filled with 0 and success is returned (B, C, inputHeight, and inputWidth of self cannot be 0).
 - pooledHeight and pooledWidth must be less than or equal to INT32_MAX (2147483647).
 - samplingRatio: must satisfy `0 <= value <= 46340` (floor(sqrt(INT32_MAX))).
 

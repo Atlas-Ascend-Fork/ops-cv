@@ -4,27 +4,22 @@
 
 The `RoiExtractor` operator extracts multi-level FPN (Feature Pyramid Network) RoI features. It assigns each RoI to a feature pyramid level based on its scale, then performs bilinear RoIAlign pooling on the corresponding feature map.
 
-## Interface
+## Parameter Description
 
-| Input/Output | Type | Shape | Description |
-|---|---|---|---|
-| features (dynamic, 1-4) | float16/float32, ND, 4D | `[N, C, H_l, W_l]` | Multi-level feature maps (N/C consistent across levels) |
-| rois | float16/float32, ND, 2D | `[K, 5]` or `[K, 4]` | RoIs: `[batch_idx, x0, y0, x1, y1]` (or `[x0, y0, x1, y1]` with batch=0) |
-| index (optional) | int32 | `[K]` | Fusion-reserved, ignored (legacy non-310P behavior) |
-| y | float16/float32, ND, 4D | `[K, C, pH, pW]` | Pooled RoI features |
-
-### Attributes
-
-| Name | Type | Default | Description |
-|---|---|---|---|
-| finest_scale | Int | 56 | Base scale for FPN level assignment |
-| roi_scale_factor | Float | 0 | IR-reserved, not used |
-| spatial_scale | ListFloat | {1/4, 1/8, 1/16, 1/32} | Spatial scale per level |
-| pooled_height | Int | 7 | Output height |
-| pooled_width | Int | 7 | Output width |
-| sample_num | Int | 0 | Sampling grid (0 = adaptive ceil); actual grid subject to triple truncation limits |
-| pool_mode | String | "avg" | Only "avg" supported |
-| aligned | Bool | true | Half-pixel alignment (-0.5 offset) |
+| Parameter Name | Input/Output/Attribute | Description | Data Type | Data Format |
+| :----- | :------------- | :--- | :------- | :------- |
+| features | Input | Multi-level feature map TensorList (DYNAMIC_INPUT, 1 to 4 levels), logical NCHW `[N, C, H_l, W_l]` (ND format); dtype and C are consistent across levels, and H/W differ by level. | FLOAT16, FLOAT | ND |
+| rois | Input | RoI boxes, ND `(N, 5) = [batch_idx, x0, y0, x1, y1]` (out-of-range batch_idx is clamped) or `(N, 4)` (batch_idx is always 0, legacy compatible), with coordinates in the original image coordinate system as floating-point values. | FLOAT16, FLOAT | ND |
+| index | Optional input | OPTIONAL_INPUT reserved for fusion (int32); ignored by the kernel and not used in computation. | INT32 | ND |
+| y | Output | Pooled features, NCHW `[N, C, pooled_height, pooled_width]` (ND format), with the same dtype as features. | FLOAT16, FLOAT | ND |
+| finest_scale | Attribute | Base scale of the finest level (level intervals are divided by $2^k \cdot finest\_scale$), default value 56. | INT | - |
+| roi_scale_factor | Attribute | IR-reserved attribute, not used in computation, default value 0. | FLOAT | - |
+| spatial_scale | Attribute | Coordinate mapping scale of each level; the length must equal the number of levels L; default value {1/4, 1/8, 1/16, 1/32}. | LIST_FLOAT | - |
+| pooled_height | Attribute | Output pooled height, default value 7. | INT | - |
+| pooled_width | Attribute | Output pooled width, default value 7. | INT | - |
+| sample_num | Attribute | Number of samples per bin; 0 means adaptive $\lceil bin \rceil$. The actual grid is subject to the triple truncation constraints, and when exceeded is no longer $sn \times sn$; default value 0. | INT | - |
+| pool_mode | Attribute | Pooling mode; only "avg" is supported; default value "avg". | STRING | - |
+| aligned | Attribute | Half-pixel alignment ($-0.5$ offset), consistent with the legacy REG_OP by default; default value true. | BOOL | - |
 
 ## Constraints
 

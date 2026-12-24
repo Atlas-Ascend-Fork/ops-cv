@@ -136,4 +136,4 @@ None
 | Invocation Method   | Sample Code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface  | [test_aclnn_upsample_nearest3d_backward](examples/test_aclnn_upsample_nearest3d_backward.cpp) | Call the UpsampleNearest3dGrad operator through the [aclnnUpsampleNearest3dBackward](docs/aclnnUpsampleNearest3dBackward_en.md) interface. |
-| Graph mode | - | Call the UpsampleNearest3dGrad operator by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_grad_proto.h) mode. |
+| Graph mode | [test_geir_upsample_nearest3d_grad](examples/test_geir_upsample_nearest3d_grad.cpp) | Call the UpsampleNearest3dGrad operator by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_grad_proto.h) mode. |

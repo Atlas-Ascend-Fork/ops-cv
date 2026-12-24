@@ -90,7 +90,7 @@
 
     where $a=-0.5$ in the anti-aliasing use case.
 
-## Prototype
+## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnUpsampleBicubic2dAAGradGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call the "aclnnUpsampleBicubic2dAAGrad" API to execute the computation.
 
@@ -377,7 +377,7 @@ aclnnStatus aclnnUpsampleBicubic2dAAGrad(
   - <term>Ascend 950PR&950DT products</term>: aclnnUpsampleBicubic2dAAGrad defaults to a non-deterministic implementation. You can enable deterministic computation through aclrtSetSysParamOpt.
   <!-- end id9 -->
 
-## Examples
+## Example
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, refer to [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

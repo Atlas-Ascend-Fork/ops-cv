@@ -81,7 +81,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">图像特征图输入。</td>
-      <td class="tg-0pky">必须与boxes、out数据类型一致。</td>
+      <td class="tg-0pky">必须与boxes、out数据类型一致。<br>不支持空Tensor（B、C、inputHeight、inputWidth均不支持0维）。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">NCHW</td>
       <td class="tg-0pky">4维，为（B, C, inputHeight, inputWidth）<br>表示输入张量一个Batch内有B张图像，每个图像有C个尺寸为inputHeight * inputWidth的特征图。<br>B、C、inputHeight、inputWidth不支持0维。</td>
@@ -91,7 +91,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0pky">boxes（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">感兴趣区域box坐标。</td>
-      <td class="tg-0pky">必须与self、out数据类型一致。</td>
+      <td class="tg-0pky">必须与self、out数据类型一致。<br>支持空Tensor（boxes为空时out填充为0）。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">2维，为（K, 5）<br>5代表box相关信息（image_id, x1, y1, x2, y2）<br>K需要与out第0维保持一致。<br>image_id取值范围[0, B)，向下取整到图像id，B为self第0维大小。坐标满足0 &lt;= x1 &lt;= x2 &lt;= inputWidth/spatialScale、0 &lt;= y1 &lt;= y2 &lt;= inputHeight/spatialScale。</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnRoiAlignV2(
       <td class="tg-0lax">out（aclTensor*）</td>
       <td class="tg-0lax">输出</td>
       <td class="tg-0lax">池化后的输出。</td>
-      <td class="tg-0lax">必须与self、boxes数据类型一致。</td>
+      <td class="tg-0lax">必须与self、boxes数据类型一致。<br>支持空Tensor（boxes为空时out填充为0）。</td>
       <td class="tg-0lax">FLOAT、FLOAT16</td>
       <td class="tg-0lax">NCHW</td>
       <td class="tg-0lax">4维，为（K, C, pooledHeight, pooledWidth）<br>表示输出张量一个Batch内有K个元素，每个元素有C个尺寸为pooledHeight * pooledWidth的特征图。</td>
@@ -266,7 +266,7 @@ aclnnStatus aclnnRoiAlignV2(
 - 确定性计算：
   - aclnnRoiAlignV2默认确定性实现。
 - 空Tensor处理：
-  - self或boxes为空Tensor时，将out填充为0并返回成功。
+  - boxes为空Tensor时，将out填充为0并返回成功（self的B、C、inputHeight、inputWidth不支持为0）。
 - self：B、C、inputHeight、inputWidth均不支持0维。
 - pooledHeight和pooledWidth需小于等于INT32_MAX（2147483647）。
 - samplingRatio：需满足 `0 <= 值 <= 46340`（即floor(sqrt(INT32_MAX))）。

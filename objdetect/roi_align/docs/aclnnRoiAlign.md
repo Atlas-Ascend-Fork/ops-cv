@@ -82,7 +82,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0pky">self(aclTensor*)</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">输入Tensor。</td>
-      <td class="tg-0pky">必须与rois/out数据类型一致。</td>
+      <td class="tg-0pky">必须与rois/out数据类型一致。<br>支持空Tensor（self或rois为空时out填充为0）。</td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">NCHW</td>
       <td class="tg-0pky">4维，为(N, C, H, W)</td>
@@ -92,7 +92,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0pky">rois(aclTensor*)</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">感兴趣区域。</td>
-      <td class="tg-0pky"><ul><li>必须与self/out数据类型一致。</li><li>坐标格式为(x1, y1, x2, y2)，且满足0 <= x1 <= x2 <= W/spatialScale、0 <= y1 <= y2 <= H/spatialScale，由调用方保证。</li></ul></td>
+      <td class="tg-0pky"><ul><li>必须与self/out数据类型一致。</li><li>坐标格式为(x1, y1, x2, y2)，且满足0 <= x1 <= x2 <= W/spatialScale、0 <= y1 <= y2 <= H/spatialScale，由调用方保证。</li><li>支持空Tensor（self或rois为空时out填充为0；rois为空时batchIndices需同时为空）。</li></ul></td>
       <td class="tg-0pky">FLOAT、FLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">2维，为(numRois, 4)</td>
@@ -102,7 +102,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">batchIndices(aclTensor*)</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">表示每Batch对应图像的索引。</td>
-      <td class="tg-0lax">元素需满足0 &lt;= v &lt; self.shape[0]，由调用方保证；算子不对索引取值做运行时校验。</td>
+      <td class="tg-0lax">元素需满足0 &lt;= v &lt; self.shape[0]，由调用方保证；算子不对索引取值做运行时校验。<br>支持空Tensor（需与rois同时为空，即rois第0维为0时batchIndices也须为空；rois非空时不能为空）。</td>
       <td class="tg-0lax">INT32</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1维，为(numRois,)</td>
@@ -162,7 +162,7 @@ aclnnStatus aclnnRoiAlign(
       <td class="tg-0lax">out(aclTensor*)</td>
       <td class="tg-0lax">输出</td>
       <td class="tg-0lax">输出Tensor。</td>
-      <td class="tg-0lax">必须与self/rois数据类型一致。</td>
+      <td class="tg-0lax">必须与self/rois数据类型一致。<br>支持空Tensor（self或rois为空时out填充为0）。</td>
       <td class="tg-0lax">FLOAT、FLOAT16</td>
       <td class="tg-0lax">NCHW</td>
       <td class="tg-0lax">4维，为(numRois, C, outputHeight, outputWidth)</td>
@@ -302,6 +302,7 @@ aclnnStatus aclnnRoiAlign(
   - aclnnRoiAlign默认确定性实现。
 - 空Tensor处理：
   - self或rois为空Tensor时，将out填充为0并返回成功。
+  - rois为空时，batchIndices也须为空（两者第0维需一致）。
 - batchIndices：每个元素需满足 `0 <= v < self.shape[0]`，由调用方保证合法；算子不对索引取值做运行时校验。
 - rois：坐标需满足 `0 <= x1 <= x2 <= W/spatialScale`、`0 <= y1 <= y2 <= H/spatialScale`，由调用方保证；坐标超出W/spatialScale、H/spatialScale上界时算子不报错，换算到特征图尺度后落在采样窗口`[-1, W]×[-1, H]`之外的采样点不参与插值（贡献为0）。
 - outputHeight/outputWidth：需满足 `1 <= 值 <= INT32_MAX`。
