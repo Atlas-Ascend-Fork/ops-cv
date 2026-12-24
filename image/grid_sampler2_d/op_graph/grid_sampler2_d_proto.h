@@ -27,9 +27,9 @@ namespace ge {
 
 *@par Inputs:
 *@li x: 4-D Tensor with shape `[batch, channels, height, width]`. Must be one
-*of the following types: float16, float.
+*of the following types: float16, float, double.
 *@li grid: flow field grid, 4-D Tensor with shape `[batch, height, width, 2]`
-*and has the same dtype as `x`. \n
+*and has same dtype as `x`. \n
 
 *@par Attributes:
 *@li interpolation_mode: An optional string specifying the interpolation
@@ -46,14 +46,17 @@ namespace ge {
 *@par Third-party framework compatibility
 *Compatible with pytorch GridSampler2D operator.
 */
+#ifndef OPS_PROTO_DEF_GRIDSAMPLER2D
+#define OPS_PROTO_DEF_GRIDSAMPLER2D
 REG_OP(GridSampler2D)
-    .INPUT(x, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .INPUT(grid, TensorType({DT_FLOAT16, DT_FLOAT}))
-    .OUTPUT(y, TensorType({DT_FLOAT16, DT_FLOAT}))
+    .INPUT(x, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE}))
+    .INPUT(grid, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE}))
+    .OUTPUT(y, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE}))
     .ATTR(interpolation_mode, String, "bilinear")
     .ATTR(padding_mode, String, "zeros")
     .ATTR(align_corners, Bool, false)
     .OP_END_FACTORY_REG(GridSampler2D)
+#endif
 
 } // namespace ge
 

@@ -70,21 +70,21 @@ English | [简体中文](./README.md)
       <td>x</td>
       <td>Input</td>
       <td>Input feature map. The shape is (N, C, H<sub>in</sub>, W<sub>in</sub>).</td>
-      <td>FLOAT16, FLOAT32</td>
+      <td>FLOAT16, FLOAT32, DOUBLE</td>
       <td>NCHW</td>
     </tr>
     <tr>
       <td>grid</td>
       <td>Input</td>
       <td>Sampling grid. The shape is (N, H<sub>out</sub>, W<sub>out</sub>, 2), and the data type must be the same as that of x.</td>
-      <td>FLOAT16, FLOAT32</td>
+      <td>FLOAT16, FLOAT32, DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Output</td>
       <td>Sampling result. The shape is (N, C, H<sub>out</sub>, W<sub>out</sub>), and the data type is the same as that of x.</td>
-      <td>FLOAT16, FLOAT32</td>
+      <td>FLOAT16, FLOAT32, DOUBLE</td>
       <td>NCHW</td>
     </tr>
     <tr>
@@ -113,7 +113,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Both `x` and `grid` are 4D tensors. Their data types are the same and support only `float16` or `float32`.
+- Both `x` and `grid` are 4D tensors. Their data types are the same and support FLOAT16, FLOAT32, and DOUBLE.
 - The last dimension of `grid` must be 2, and the batch dimensions of `x` and `grid` must be the same.
 - `H_in` and `W_in` of `x` must be greater than 0. Empty tensors are supported when `grid` produces an empty output.
 - Each dimension size of `x` and `grid` cannot exceed `INT32_MAX`.
@@ -127,17 +127,25 @@ English | [简体中文](./README.md)
 - The `grid` coordinates are normalized coordinates (usually in [-1, 1]). For non-finite coordinates (NaN/±Inf), the behavior is consistent with PyTorch `grid_sample` (`bilinear`/`bicubic` output NaN under `zeros`, and `nearest` maps to valid indexes). For degenerate reflection coordinates with extremely large magnitudes (about `|grid| ≳ 1e8`), this implementation does not guarantee bitwise consistency with PyTorch.
 - Inputs that exceed the capacity upper bounds (any dimension greater than `INT32_MAX`, `H_in * W_in` greater than `INT32_MAX`, `N * H_out * W_out` greater than `INT32_MAX`, or `N * C * H_in * W_in` beyond the range of a 64-bit signed integer) are rejected. On the kernel path, this rejection does not expose an independent error code.
 
-## float64 (DT_DOUBLE) Support Notes
+## DOUBLE (DT_DOUBLE) Support Notes
 
-- The custom kernel of this operator (ascend950/ascend350 AICore) supports only `float16`/`float32`. `DT_DOUBLE` inputs are explicitly rejected at the operator registration layer (error code `EZ0019` on the GE path), without silent downgrade.
-- f64 requests from the aclnn/torch path fall back via GE to the CANN built-in AICPU GridSampler2D, and the output is true f64 (bitwise identical to the CPU reference implementation (golden)). The combination of `bicubic` interpolation and f64 is explicitly rejected (error code `161002`).
+- The custom kernel of this operator (ascend950/ascend350 AICore) supports only FLOAT16 and FLOAT32. DOUBLE inputs are explicitly rejected at the operator registration layer (error code `EZ0019` on the GE path), without silent downgrade.
+- DOUBLE requests from the aclnn/torch path fall back via GE to the AICPU GridSampler2D (the AI CPU implementation of this repository, the input and output are true DOUBLE, bitwise identical to the CPU reference implementation (golden)). The combination of `bicubic` interpolation and DOUBLE is explicitly rejected (error code `161002`).
 - This fallback depends on the built-in operator capability of the CANN version in use and may change across versions. For precision-sensitive services, explicitly verify the output data type and precision level.
-- Test assets: the golden reference includes a `float64` tolerance profile (`binary_equal`, bitwise comparison), so the TTK f64 test case can detect f64→f32 downgrade defects.
+- Test assets: the golden reference includes a DOUBLE tolerance profile (`binary_equal`, bitwise comparison), so the TTK DOUBLE test case can detect DOUBLE→FLOAT32 downgrade defects.
 
 ## Invocation Description
 
+**Ascend 950PR&950DT products**
+
 | Invocation Method | Sample Code | Description |
 | ---- | ---- | ---- |
-| GE graph mode | [test_geir_grid_sampler2_d](examples/arch35/test_geir_grid_sampler2_d.cpp) | Calls the GridSampler2D operator by constructing a graph in the [operator IR](op_graph/grid_sampler2_d_proto.h) mode. For compilation and verification, refer to [Operator Invocation](../../docs/zh/invocation/quick_op_invocation.md). The sample is located in `examples/arch35`. For compilation and running, you must explicitly specify `--soc=ascend950` (for example, `bash build.sh --run_example grid_sampler2_d graph --soc=ascend950`). |
+| GE graph mode (AI Core) | [test_geir_grid_sampler2_d](examples/arch35/test_geir_grid_sampler2_d.cpp) | Calls the GridSampler2D operator by constructing a graph in the [operator IR](op_graph/grid_sampler2_d_proto.h) mode. For compilation and verification, refer to [Operator Invocation](../../docs/zh/invocation/quick_op_invocation.md). The sample is located in `examples/arch35`. For compilation and running, you must explicitly specify `--soc=ascend950` (for example, `bash build.sh --run_example grid_sampler2_d graph --soc=ascend950`). |
+
+**All products**
+
+| Invocation Method | Sample Code | Description |
+| ---- | ---- | ---- |
+| GE graph mode (AI CPU) | [test_geir_grid_sampler2_d_aicpu](examples/test_geir_grid_sampler2_d_aicpu.cpp) | Calls the AI CPU path of the GridSampler2D operator by constructing a graph in the [operator IR](op_graph/grid_sampler2_d_proto.h) mode, verifying the bilinear interpolation output of `grid` coordinate sampling. |
 
 - This operator is registered in GE graph mode. The custom package is built with `ACLNNTYPE aclnn_exclude` and does not contain the TensorFlow plugin. Therefore, the package does not generate `aclnnGridSampler2D` or TensorFlow APIs. The ACLNN/TF numerical paths use the framework built-in APIs with the same names, and the `cust` routing of the custom package sample does not apply.

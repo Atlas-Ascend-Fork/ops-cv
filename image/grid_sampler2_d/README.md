@@ -2,15 +2,15 @@
 
 ## 产品支持情况
 
-| 产品 | 是否支持 |
-| :--- | :---: |
-| <term>Ascend 960DT系列产品</term>       | √ |
-| <term>Ascend 950PR&950DT系列产品</term> | √ |
-| <term>Atlas A3系列产品</term> | √ |
-| <term>Atlas A2系列产品</term> | √ |
-| <term>Atlas 200I/500 A2推理产品</term> | × |
-| <term>Atlas推理系列产品</term> | × |
-| <term>Atlas训练系列产品</term> | × |
+| 产品                                                         | 是否支持 |
+| :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>       |    √     |
+| <term>Ascend 950PR&950DT系列产品</term> |    √     |
+| <term>Atlas A3系列产品</term> |    √     |
+| <term>Atlas A2系列产品</term> |    √     |
+| <term>Atlas 200I/500 A2推理产品</term>                      |    ×     |
+| <term>Atlas推理系列产品</term>                             |    ×     |
+| <term>Atlas训练系列产品</term>                              |    ×     |
 
 ## 功能说明
 
@@ -68,21 +68,21 @@
       <td>x</td>
       <td>输入</td>
       <td>输入特征图，shape为(N, C, H<sub>in</sub>, W<sub>in</sub>)。</td>
-      <td>FLOAT16、FLOAT32</td>
+      <td>FLOAT16、FLOAT32、DOUBLE</td>
       <td>NCHW</td>
     </tr>
     <tr>
       <td>grid</td>
       <td>输入</td>
       <td>采样网格，shape为(N, H<sub>out</sub>, W<sub>out</sub>, 2)，数据类型必须与x一致。</td>
-      <td>FLOAT16、FLOAT32</td>
+      <td>FLOAT16、FLOAT32、DOUBLE</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
       <td>采样结果，shape为(N, C, H<sub>out</sub>, W<sub>out</sub>)，数据类型与x一致。</td>
-      <td>FLOAT16、FLOAT32</td>
+      <td>FLOAT16、FLOAT32、DOUBLE</td>
       <td>NCHW</td>
     </tr>
     <tr>
@@ -111,7 +111,7 @@
 
 ## 约束说明
 
-- `x`与`grid`均为4维张量，数据类型一致且仅支持`float16`或`float32`。
+- `x`与`grid`均为4维张量，数据类型一致且支持FLOAT16、FLOAT32与DOUBLE。
 - `grid`的最后一维必须为2，且`x`与`grid`的batch维必须一致。
 - `x`的`H_in`和`W_in`必须大于0；`grid`产生空输出时支持空tensor。
 - `x`与`grid`的各维大小均不能超过`INT32_MAX`。
@@ -125,17 +125,25 @@
 - `grid`坐标为归一化坐标（通常落在[-1, 1]）；对非有限坐标（NaN/±Inf），行为与PyTorch `grid_sample`一致（`bilinear`/`bicubic`在`zeros`下输出NaN，`nearest`映射到合法索引）。对量级极大（约`|grid| ≳ 1e8`）的退化反射坐标，本实现不保证与PyTorch逐位一致。
 - 超过容量上界（任一维大于`INT32_MAX`、`H_in * W_in`大于`INT32_MAX`、`N * H_out * W_out`大于`INT32_MAX`，或`N * C * H_in * W_in`超出64位有符号整型范围）的输入被拒绝；Kernel通路该拒绝不暴露独立错误码。
 
-## float64（DT_DOUBLE）支持说明
+## DOUBLE（DT_DOUBLE）支持说明
 
-- 本算子自定义kernel（ascend950/ascend350 AICore）仅支持`float16`/`float32`；`DT_DOUBLE`输入在算子注册层被显式拒绝（GE报错码`EZ0019`），不做静默降级。
-- aclnn/torch链路的f64请求由GE回落至CANN内置AICPU GridSampler2D执行，输出为真f64（与CPU参考实现（golden）逐位一致）；`bicubic`插值与f64的组合被显式拒绝（报错码`161002`）。
+- 本算子自定义kernel（ascend950/ascend350 AICore）仅支持FLOAT16、FLOAT32；DOUBLE输入在算子注册层被显式拒绝（GE报错码`EZ0019`），不做静默降级。
+- aclnn/torch链路的DOUBLE请求由GE回落至AICPU GridSampler2D执行（本仓AI CPU实现，输入输出为真DOUBLE，与CPU参考实现（golden）逐位一致）；`bicubic`插值与DOUBLE的组合被显式拒绝（报错码`161002`）。
 - 该回落行为依赖CANN版本的内置算子能力，跨版本可能变化；精度敏感业务建议显式校验输出数据类型与精度等级。
-- 测试资产：golden已含`float64`容差档（`binary_equal`，逐位对拍），TTK f64用例可检测f64→f32降级类缺陷。
+- 测试资产：golden已含DOUBLE容差档（`binary_equal`，逐位对拍），TTK DOUBLE用例可检测DOUBLE→FLOAT32降级类缺陷。
 
 ## 调用说明
 
+**Ascend 950PR&950DT系列产品**
+
 | 调用方式 | 样例代码 | 说明 |
 | ---- | ---- | ---- |
-| GE图模式 | [test_geir_grid_sampler2_d](examples/arch35/test_geir_grid_sampler2_d.cpp) | 通过[算子IR](op_graph/grid_sampler2_d_proto.h)构图方式调用GridSampler2D算子，参见[算子调用](../../docs/zh/invocation/quick_op_invocation.md)完成编译和验证。样例位于`examples/arch35`，编译运行须显式指定`--soc=ascend950`（如`bash build.sh --run_example grid_sampler2_d graph --soc=ascend950`）。 |
+| GE图模式（AI Core） | [test_geir_grid_sampler2_d](examples/arch35/test_geir_grid_sampler2_d.cpp) | 通过[算子IR](op_graph/grid_sampler2_d_proto.h)构图方式调用GridSampler2D算子，参见[算子调用](../../docs/zh/invocation/quick_op_invocation.md)完成编译和验证。样例位于`examples/arch35`，编译运行须显式指定`--soc=ascend950`（如`bash build.sh --run_example grid_sampler2_d graph --soc=ascend950`）。 |
+
+**所有产品**
+
+| 调用方式 | 样例代码 | 说明 |
+| ---- | ---- | ---- |
+| GE图模式（AI CPU） | [test_geir_grid_sampler2_d_aicpu](examples/test_geir_grid_sampler2_d_aicpu.cpp) | 通过[算子IR](op_graph/grid_sampler2_d_proto.h)构图方式调用GridSampler2D算子的AI CPU路径，验证`grid`坐标采样的双线性插值输出。 |
 
 - 本算子以GE图模式注册；自定义包按`ACLNNTYPE aclnn_exclude`构建且不含TensorFlow插件，因此包内不生成`aclnnGridSampler2D`与TensorFlow接口。ACLNN/TF数值通路使用框架内置同名接口，自定义包示例的`cust`路由不适用。

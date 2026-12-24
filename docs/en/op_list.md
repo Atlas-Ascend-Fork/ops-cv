@@ -160,12 +160,12 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
-    <td><a href="../../image/grid_sampler2_d/README.md">grid_sampler2_d</a></td>
+    <td><a href="../../image/grid_sampler2_d/README_en.md">grid_sampler2_d</a></td>
     <td>&check;</td>
     <td>&check;</td>
     <td>&cross;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Performs bilinear, nearest-neighbor, or bicubic interpolation sampling on the input feature map according to the normalized coordinates provided by the two-dimensional sampling grid.</td>
   </tr>
   <tr>

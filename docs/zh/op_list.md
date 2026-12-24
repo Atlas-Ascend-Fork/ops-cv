@@ -163,7 +163,7 @@
     <td>&check;</td>
     <td>&cross;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>根据二维采样网格提供的归一化坐标，对输入特征图进行双线性、最近邻或双三次插值采样。</td>
   </tr>
   <tr>
