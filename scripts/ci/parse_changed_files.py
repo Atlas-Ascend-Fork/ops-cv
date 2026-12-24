@@ -110,7 +110,7 @@ def get_file_change_info_from_ci(changed_file_info_from_ci, ops_path):
         p["soc"] = re.compile(rf"({'|'.join(re.escape(key) for key in SOC_MAPPING)})")
         return p
 
-    with open(or_file_path) as or_f:
+    with open(or_file_path, encoding="utf-8-sig") as or_f:
         lines = or_f.readlines()
         op_api_changed_files = []
         op_host_changed_files = []

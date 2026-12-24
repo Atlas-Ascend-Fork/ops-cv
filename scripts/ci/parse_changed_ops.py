@@ -101,7 +101,7 @@ def get_operator_info_from_ci(changed_file_info_from_ci, is_experimental):
             "[ERROR] change file does not exist, can not get file change info in this pull request."
         )
         return None
-    with open(or_file_path) as or_f:
+    with open(or_file_path, encoding="utf-8-sig") as or_f:
         lines = or_f.readlines()
         changed_operators = set()
         operator_file_map = {}
