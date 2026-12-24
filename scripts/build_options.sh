@@ -948,7 +948,7 @@ parse_changed_files() {
 
   if [[ -z $COMPILED_OPS ]]; then
     if [[ "$ENABLE_EXPERIMENTAL" == "TRUE" ]]; then
-      COMPILED_OPS='nms_with_mask'
+      COMPILED_OPS='adaptive_threshold'
     else
       COMPILED_OPS='grid_sample'
     fi
