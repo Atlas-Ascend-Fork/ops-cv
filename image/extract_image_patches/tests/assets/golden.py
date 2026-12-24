@@ -17,14 +17,22 @@ def _dtype(x):
 
 
 def _format(kwargs, attrs):
-    formats = kwargs.get("input_ori_formats") or kwargs.get("input_formats")
+    # TF 通路（e2e）把输入格式放在 tensor_formats 里传入。
+    formats = (
+        kwargs.get("input_ori_formats")
+        or kwargs.get("input_formats")
+        or kwargs.get("tensor_formats")
+    )
     if formats:
-        value = str(formats[0]).upper()
-        if "NCHW" in value:
-            return "NCHW"
-        if "NHWC" in value:
-            return "NHWC"
-        raise ValueError(f"x format must be NHWC or NCHW, got {formats[0]}")
+        # 按顺序逐项匹配，命中第一个即返回：布局由第一项（输入张量）决定。
+        candidates = list(formats) if isinstance(formats, (list, tuple)) else [formats]
+        for candidate in candidates:
+            value = str(candidate).upper()
+            if "NCHW" in value:
+                return "NCHW"
+            if "NHWC" in value:
+                return "NHWC"
+        raise ValueError(f"x format must be NHWC or NCHW, got {formats}")
     nchw, nhwc = (
         all(values[1] == 1 for values in attrs),
         all(values[3] == 1 for values in attrs),
@@ -42,8 +50,11 @@ def _format(kwargs, attrs):
 def _attrs(name, values):
     if len(values) != 4:
         raise ValueError(f"{name} must contain 4 integers, got {values}")
+    # TF 通路（e2e）把属性列表转成浮点数传入，取值仍是整数。
     if any(
-        not isinstance(value, (int, np.integer)) or isinstance(value, (bool, np.bool_))
+        isinstance(value, (bool, np.bool_))
+        or not isinstance(value, (int, float, np.integer, np.floating))
+        or int(value) != value
         for value in values
     ):
         raise TypeError(f"{name} must contain integers, got {values}")
@@ -78,6 +89,54 @@ def _validate(x, ksizes, strides, rates, padding, kwargs):
     return fmt, [1, k_h, k_w, 1], [1, s_h, s_w, 1], [1, r_h, r_w, 1]
 
 
+def _output_dims(in_h, in_w, sizes, strides, rates, padding):
+    """输出的高和宽；负数截断为 0，与算子的形状推导一致。"""
+    _, k_h, k_w, _ = sizes
+    _, s_h, s_w, _ = strides
+    _, r_h, r_w, _ = rates
+    eff_h = (k_h - 1) * r_h + 1
+    eff_w = (k_w - 1) * r_w + 1
+    if padding == "SAME":
+        return -(-in_h // s_h), -(-in_w // s_w)
+    return max((in_h - eff_h + s_h) // s_h, 0), max((in_w - eff_w + s_w) // s_w, 0)
+
+
+def _np_dtype(x):
+    """输入对应的 numpy dtype。
+
+    bfloat16 不是 numpy 的内建类型，按名字解析要求 ml_dtypes 已被导入；解析
+    不到时直接取 ml_dtypes 里的类型。
+    """
+    try:
+        return np.dtype(_dtype(x))
+    except TypeError:
+        import ml_dtypes
+
+        return np.dtype(getattr(ml_dtypes, _dtype(x)))
+
+
+def _empty_shape(shape_nhwc, sizes, strides, rates, padding):
+    """TF 的 extract_image_patches 无法计算的形状的参考输出：空张量的形状。
+
+    输入的某一维为 0，或 VALID padding 下有效窗口大于输入，都会使输出的某一维
+    为 0。TF 对前者报尺寸为 0 的错误，对后者报 "Computed output size would be
+    negative"；算子的形状推导把负的输出尺寸截断为 0，输出是空张量，与数值
+    无关，直接按输出的形状构造即可。返回 None 表示不是这种形状。
+    """
+    in_n, in_h, in_w, in_c = (int(dim) for dim in shape_nhwc)
+    out_h, out_w = _output_dims(in_h, in_w, sizes, strides, rates, padding)
+    if (
+        in_n != 0
+        and in_h != 0
+        and in_w != 0
+        and in_c != 0
+        and out_h != 0
+        and out_w != 0
+    ):
+        return None
+    return (in_n, out_h, out_w, sizes[1] * sizes[2] * in_c)
+
+
 def _extract_image_patches_torch(x_nhwc, sizes, strides, rates, padding):
     """int8/uint8 的 Torch 参考实现。
 
@@ -90,20 +149,17 @@ def _extract_image_patches_torch(x_nhwc, sizes, strides, rates, padding):
     import torch
 
     x = torch.as_tensor(x_nhwc)
-    _, in_h, in_w, in_c = x.shape
+    _, in_h, in_w, in_c = (int(dim) for dim in x.shape)
     _, k_h, k_w, _ = sizes
     _, s_h, s_w, _ = strides
     _, r_h, r_w, _ = rates
     eff_h = (k_h - 1) * r_h + 1
     eff_w = (k_w - 1) * r_w + 1
+    out_h, out_w = _output_dims(in_h, in_w, sizes, strides, rates, padding)
     if padding == "SAME":
-        out_h = -(-in_h // s_h)
-        out_w = -(-in_w // s_w)
         pad_h_top = max((out_h - 1) * s_h + eff_h - in_h, 0) // 2
         pad_w_left = max((out_w - 1) * s_w + eff_w - in_w, 0) // 2
     else:
-        out_h = max((in_h - eff_h + s_h) // s_h, 0)
-        out_w = max((in_w - eff_w + s_w) // s_w, 0)
         pad_h_top = pad_w_left = 0
     i_idx = torch.arange(out_h).reshape(1, out_h, 1, 1, 1)
     j_idx = torch.arange(out_w).reshape(1, 1, out_w, 1, 1)
@@ -122,6 +178,12 @@ def _extract_image_patches_torch(x_nhwc, sizes, strides, rates, padding):
 
 
 def _extract_image_patches(x, sizes, strides, rates, padding, fmt):
+    n, d1, d2, d3 = (int(dim) for dim in x.shape)
+    shape_nhwc = (n, d1, d2, d3) if fmt == "NHWC" else (n, d2, d3, d1)
+    empty = _empty_shape(shape_nhwc, sizes, strides, rates, padding)
+    if empty is not None:
+        empty = np.zeros(empty, dtype=_np_dtype(x))
+        return empty if fmt == "NHWC" else empty.transpose(0, 3, 1, 2)
     if _dtype(x) in ("int8", "uint8"):
         if hasattr(x, "numpy"):
             x = x.numpy()
@@ -145,8 +207,29 @@ def _extract_image_patches(x, sizes, strides, rates, padding, fmt):
     return output if fmt == "NHWC" else tf.transpose(output, (0, 3, 1, 2))
 
 
+def _attr_args(args, kwargs):
+    """ksizes/strides/rates/padding of one call, positional or keyword.
+
+    kernel 与 GEIR 通路把属性按名字传入；TF 通路（e2e）按 api 的参数顺序传位置
+    参数：images、ksizes、strides、rates、padding、name。sizes 是 tf.image
+    版接口对 ksizes 的叫法，两者取其一。
+    """
+    names = ("ksizes", "strides", "rates", "padding")
+    values = {name: args[i] for i, name in enumerate(names) if i < len(args)}
+    for name in names:
+        if name in kwargs:
+            values[name] = kwargs.pop(name)
+    if "ksizes" not in values and "sizes" in kwargs:
+        values["ksizes"] = kwargs.pop("sizes")
+    missing = [name for name in names if name not in values]
+    if missing:
+        raise TypeError(f"missing {missing} for ExtractImagePatches")
+    return values["ksizes"], values["strides"], values["rates"], values["padding"]
+
+
 class ExtractImagePatchesSpec:
-    def golden(x, *, ksizes, strides, rates, padding, **kwargs):
+    def golden(x, *args, **kwargs):
+        ksizes, strides, rates, padding = _attr_args(args, kwargs)
         fmt, sizes, strides, rates = _validate(
             x, ksizes, strides, rates, padding, kwargs
         )
@@ -155,19 +238,30 @@ class ExtractImagePatchesSpec:
         return [output.numpy() if hasattr(output, "numpy") else np.asarray(output)]
 
     class TfThirdPartyImpl:
-        def __init__(self, *, ksizes, strides, rates, padding, **kwargs):
-            self.ksizes, self.strides, self.rates, self.padding = (
-                ksizes,
-                strides,
-                rates,
-                padding,
+        def __init__(self, *args, **kwargs):
+            self.ksizes, self.strides, self.rates, self.padding = _attr_args(
+                args, kwargs
             )
 
-        def __call__(self, x, **kwargs):
+        def __call__(self, x, *args, **kwargs):
+            # The attributes of the call, positional or keyword; a call without
+            # them uses the ones of the construction.
+            if args or any(
+                name in kwargs
+                for name in ("ksizes", "sizes", "strides", "rates", "padding")
+            ):
+                ksizes, strides, rates, padding = _attr_args(args, kwargs)
+            else:
+                ksizes, strides, rates, padding = (
+                    self.ksizes,
+                    self.strides,
+                    self.rates,
+                    self.padding,
+                )
             fmt, sizes, strides, rates = _validate(
-                x, self.ksizes, self.strides, self.rates, self.padding, kwargs
+                x, ksizes, strides, rates, padding, kwargs
             )
-            return [_extract_image_patches(x, sizes, strides, rates, self.padding, fmt)]
+            return [_extract_image_patches(x, sizes, strides, rates, padding, fmt)]
 
     third_party = {"tf": TfThirdPartyImpl}
     tolerance = {
@@ -179,4 +273,11 @@ class ExtractImagePatchesSpec:
     )
 
 
-__spec__ = {"extract_image_patches": "ExtractImagePatchesSpec"}
+# kernel 与 GEIR 通路按算子名查找，TF 通路（e2e）按用例的 api_name 查找；
+# 三者指向同一个 TestSpec。
+__spec__ = {
+    "extract_image_patches": "ExtractImagePatchesSpec",
+    "ExtractImagePatches": "ExtractImagePatchesSpec",
+    "tf.compat.v1.extract_image_patches": "ExtractImagePatchesSpec",
+    "tf.image.extract_patches": "ExtractImagePatchesSpec",
+}
