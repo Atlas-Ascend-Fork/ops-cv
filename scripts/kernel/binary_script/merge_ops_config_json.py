@@ -65,8 +65,9 @@ def merge_json_files(config_path):
             )
         if "op_list" in data:
             op_list = data["op_list"]
-            if op_list:
-                merged_data["op_list"].extend(op_list)
+            if not isinstance(op_list, list):
+                raise ValueError(f"{file}: op_list must be a list")
+            merged_data["op_list"].extend(op_list)
 
     write_json_file(result_file, merged_data)
 
