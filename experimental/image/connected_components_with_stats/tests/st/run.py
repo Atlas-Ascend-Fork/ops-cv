@@ -50,28 +50,37 @@ def golden(image, conn):
     return n, labels, stats, centroids
 
 
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
 def verify(image, actual, expected):
     n, labels, stats, centroids = actual
     nr, lr, sr, cr = expected
-    assert n == nr, ("count", n, nr)
-    assert np.all((labels >= 0) & (labels < n)), "out-of-range label"
-    assert np.array_equal(labels == 0, image == 0), "background"
+    require(n == nr, ("count", n, nr))
+    require(np.all((labels >= 0) & (labels < n)), "out-of-range label")
+    require(np.array_equal(labels == 0, image == 0), "background")
     ids, first = np.unique(labels, return_index=True)
-    assert np.array_equal(
-        ids, np.arange(n) if np.any(image == 0) else np.arange(1, n)
-    ), "non-contiguous labels"
+    require(
+        np.array_equal(ids, np.arange(n) if np.any(image == 0) else np.arange(1, n)),
+        "non-contiguous labels",
+    )
     mapping = np.zeros(n, np.int32)
     mapping[ids] = lr.ravel()[first]
-    assert len(np.unique(mapping)) == n, "not a bijection"
-    assert np.array_equal(mapping[labels], lr), "split/merged component"
-    assert np.array_equal(stats[:n], sr[mapping]), "integer stats"
+    require(len(np.unique(mapping)) == n, "not a bijection")
+    require(np.array_equal(mapping[labels], lr), "split/merged component")
+    require(np.array_equal(stats[:n], sr[mapping]), "integer stats")
     ref = cr[mapping]
-    assert np.array_equal(np.isnan(centroids[:n]), np.isnan(ref)), "NaNs"
+    require(np.array_equal(np.isnan(centroids[:n]), np.isnan(ref)), "NaNs")
     finite = np.isfinite(ref)
-    assert np.isfinite(centroids[:n][finite]).all(), "unexpected nonfinite"
+    require(np.isfinite(centroids[:n][finite]).all(), "unexpected nonfinite")
     error = np.abs(centroids[:n][finite].astype(np.float64) - ref[finite])
-    assert np.all(error <= 1e-4 + 1e-6 * np.abs(ref[finite])), ("centroid", error.max())
-    assert not np.any(stats[n:]) and not np.any(centroids[n:]), "nonzero capacity tail"
+    if not np.all(error <= 1e-4 + 1e-6 * np.abs(ref[finite])):
+        raise AssertionError(("centroid", error.max()))
+    require(
+        not np.any(stats[n:]) and not np.any(centroids[n:]), "nonzero capacity tail"
+    )
     return float(error.max(initial=0))
 
 
@@ -303,10 +312,11 @@ def main():
     p.add_argument("--connectivity", type=int, nargs="+", choices=[4, 8], default=[8])
     p.add_argument("--repeats", type=int, default=2)
     args = p.parse_args()
-    assert args.repeats > 0
+    require(args.repeats > 0, "repeats must be positive")
     visible = os.environ.get("ASCEND_RT_VISIBLE_DEVICES", "")
-    assert visible.isascii() and visible.isdecimal() and int(visible) <= 2147483647, (
-        "select one authorized physical device explicitly"
+    require(
+        visible.isascii() and visible.isdecimal() and int(visible) <= 2147483647,
+        "select one authorized physical device explicitly",
     )
     lib = ctypes.CDLL(str(Path(args.library).resolve()))
     ptr = ctypes.c_void_p
@@ -344,7 +354,8 @@ def main():
         ).hexdigest()
     initialized = False
     try:
-        assert lib.cc_init() == 0
+        init_rc = lib.cc_init()
+        require(init_rc == 0, f"cc_init failed: {init_rc}")
         initialized = True
         for conn in args.connectivity:
             for name, image in cases(args.suite):
@@ -388,7 +399,7 @@ def main():
                     entry["measurement_start_utc_ns"] = time.time_ns()
                     run_rc = invoke(args.repeats, event, wall)
                     entry["measurement_end_utc_ns"] = time.time_ns()
-                    assert run_rc == 0, "runtime failure"
+                    require(run_rc == 0, "runtime failure")
                     if "loaded_libraries" not in report:
                         paths = sorted(
                             {
@@ -417,8 +428,9 @@ def main():
                             Path(report["vendor"])
                             / "op_impl/ai_core/tbe/op_tiling/liboptiling.so"
                         ).resolve(strict=True)
-                        assert str(tiling_library) in report["loaded_libraries"], (
-                            "expected private tiling library not mapped"
+                        require(
+                            str(tiling_library) in report["loaded_libraries"],
+                            "expected private tiling library not mapped",
                         )
                         report["tiling_library"] = str(tiling_library)
                     error = verify(
@@ -430,11 +442,14 @@ def main():
                         1, np.empty(1, np.float32), np.empty(1, np.float64)
                     )
                     entry["determinism_end_utc_ns"] = time.time_ns()
-                    assert deterministic_rc == 0
-                    assert all(
-                        np.array_equal(a, b, equal_nan=True)
-                        for a, b in zip(saved, [count, labels, stats, centroids])
-                    ), "nondeterministic"
+                    require(deterministic_rc == 0, "determinism run failed")
+                    require(
+                        all(
+                            np.array_equal(a, b, equal_nan=True)
+                            for a, b in zip(saved, [count, labels, stats, centroids])
+                        ),
+                        "nondeterministic",
+                    )
                     entry.update(
                         status="PASS",
                         count=int(count[0]),
@@ -456,10 +471,15 @@ def main():
                     # every tiny kernel. Failures and finalization always flush.
                     if report["failed"] or report["executed"] % 64 == 0:
                         Path(args.output).write_text(json.dumps(report, indent=2))
-        assert report["executed"] > 0 and report["failed"] == 0
+        require(
+            report["executed"] > 0 and report["failed"] == 0,
+            "no cases executed or failed cases present",
+        )
         if args.suite in EXTRA_SUITES and not args.case_filter:
-            assert report["executed"] == load_extra().COUNTS[args.suite] * len(
-                args.connectivity
+            require(
+                report["executed"]
+                == load_extra().COUNTS[args.suite] * len(args.connectivity),
+                "unexpected number of cases",
             )
 
     finally:
