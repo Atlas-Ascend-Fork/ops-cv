@@ -961,7 +961,9 @@ parse_changed_files() {
   echo "related ut $related_ut"
   echo "related soc_info $soc_info"
 
-  COMPUTE_UNIT=$soc_info
+  if [[ -n "$soc_info" ]]; then
+    COMPUTE_UNIT=$soc_info
+  fi
 
   if [[ "$related_ut" == "set()" ]]; then
     ENABLE_TEST=FALSE
