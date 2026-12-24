@@ -323,7 +323,7 @@
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>ResizeBilinearV2的反向传播。</td>
   </tr>
   <tr>

@@ -325,7 +325,7 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Backward propagation of ResizeBilinearV2.</td>
   </tr>
   <tr>
