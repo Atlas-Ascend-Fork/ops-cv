@@ -156,17 +156,6 @@ inline Rgb<Eigen::half> ScalarAdjustSaturation(Rgb<Eigen::half> image, std::floa
                             static_cast<Eigen::half>(out.b)};
 }
 
-inline std::uint32_t ParallelForAdjustSaturation(const CpuKernelContext& ctx, std::int64_t total,
-                                                 std::int64_t perUnitSize,
-                                                 const std::function<void(std::int64_t, std::int64_t)>& work)
-{
-    if (total > kAdjustSaturationParallelNum) {
-        return aicpu::CpuKernelUtils::ParallelFor(ctx, total, perUnitSize, work);
-    }
-    work(0, total);
-    return KERNEL_STATUS_OK;
-}
-
 template <typename T>
 inline std::uint32_t ComputeAdjustSaturationKernel(const CpuKernelContext& ctx)
 {
@@ -178,12 +167,17 @@ inline std::uint32_t ComputeAdjustSaturationKernel(const CpuKernelContext& ctx)
     if (total == kAdjustSaturationEmptyImageCount) {
         return KERNEL_STATUS_OK;
     }
+    auto work = [&input, &output, &adjustFunc](std::int64_t begin, std::int64_t end) {
+        std::transform(input + begin, input + end, output + begin, adjustFunc);
+    };
+    if (total <= kAdjustSaturationParallelNum) {
+        work(0, total);
+        return KERNEL_STATUS_OK;
+    }
     auto cores{aicpu::CpuKernelUtils::GetCPUNum(ctx)};
     std::int64_t perUnitSize{
         total / std::min(std::max(kAdjustSaturationMinCoreCount, cores - kAdjustSaturationReservedCoreCount), total)};
-    return ParallelForAdjustSaturation(ctx, total, perUnitSize, [&](std::int64_t begin, std::int64_t end) {
-        std::transform(input + begin, input + end, output + begin, adjustFunc);
-    });
+    return aicpu::CpuKernelUtils::ParallelFor(ctx, total, perUnitSize, work);
 }
 
 template <typename T>
@@ -196,44 +190,24 @@ inline std::uint32_t ComputeAdjustSaturation(const CpuKernelContext& ctx)
     return result;
 }
 
-inline std::uint32_t ExtraCheckAdjustSaturation(const CpuKernelContext& ctx)
+__attribute__((always_inline)) inline std::uint32_t CheckScale(const Tensor* scale)
 {
-    auto inputShape = ctx.Input(0)->GetTensorShape();
-    auto inputDims = inputShape->GetDimSizes();
-    if (inputDims.size() < kAdjustSaturationMinRank || inputDims.back() != kAdjustSaturationRgbChannelCount) {
-        KERNEL_LOG_ERROR("The last dimension of input images and output y shape [%s] must be %lld.",
-                         VectorToString(inputDims).c_str(), kAdjustSaturationRgbChannelCount);
+    if (scale->GetDataType() != aicpu::DataType::DT_FLOAT) {
+        KERNEL_LOG_ERROR("The data type of the input [%s] needs to be [%s].", DTypeStr(scale->GetDataType()).c_str(),
+                         DTypeStr(aicpu::DataType::DT_FLOAT).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
-
-    if (ctx.Input(0)->GetDataType() != ctx.Output(0)->GetDataType()) {
-        KERNEL_LOG_ERROR("The data type of the input [%s] needs to be the same as the output [%s].",
-                         DTypeStr(ctx.Input(0)->GetDataType()).c_str(), DTypeStr(ctx.Output(0)->GetDataType()).c_str());
+    auto scaleShape = scale->GetTensorShape();
+    KERNEL_CHECK_NULLPTR(scaleShape, KERNEL_STATUS_PARAM_INVALID, "Get scale shape failed.");
+    KERNEL_CHECK_NULLPTR(scale->GetData(), KERNEL_STATUS_PARAM_INVALID, "Get scale data failed.");
+    const int32_t scaleRank = scaleShape->GetDims();
+    if (scaleRank != 0 && (scaleRank != 1 || scaleShape->GetDimSize(0) != 1)) {
+        KERNEL_LOG_ERROR("The shape of scale [%s] must be scalar or [1].",
+                         VectorToString(scaleShape->GetDimSizes()).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
-    if (ctx.Input(0)->GetDataSize() != ctx.Output(0)->GetDataSize()) {
-        KERNEL_LOG_ERROR("The data size of the input [%llu] needs to be the same as the output [%llu].",
-                         ctx.Input(0)->GetDataSize(), ctx.Output(0)->GetDataSize());
-        return KERNEL_STATUS_PARAM_INVALID;
-    }
-    auto outputDims = ctx.Output(0)->GetTensorShape()->GetDimSizes();
-    if (inputDims != outputDims) {
-        KERNEL_LOG_ERROR("The shape of output y [%s] needs to be the same as input images [%s].",
-                         VectorToString(outputDims).c_str(), VectorToString(inputDims).c_str());
-        return KERNEL_STATUS_PARAM_INVALID;
-    }
-    if (ctx.Input(1)->GetDataType() != aicpu::DataType::DT_FLOAT) {
-        KERNEL_LOG_ERROR("The data type of the input [%s] needs to be [%s].",
-                         DTypeStr(ctx.Input(1)->GetDataType()).c_str(), DTypeStr(aicpu::DataType::DT_FLOAT).c_str());
-        return KERNEL_STATUS_PARAM_INVALID;
-    }
-    auto scaleDims = ctx.Input(1)->GetTensorShape()->GetDimSizes();
-    if (scaleDims.size() != 1 || scaleDims[0] != 1) {
-        KERNEL_LOG_ERROR("The shape of scale [%s] needs to be [1].", VectorToString(scaleDims).c_str());
-        return KERNEL_STATUS_PARAM_INVALID;
-    }
-    if (ctx.Input(1)->GetDataSize() != kAdjustSaturationFactorDataSize) {
-        KERNEL_LOG_ERROR("The data size of the input [%llu] needs to be [%llu].", ctx.Input(1)->GetDataSize(),
+    if (scale->GetDataSize() != kAdjustSaturationFactorDataSize) {
+        KERNEL_LOG_ERROR("The data size of the input [%llu] needs to be [%llu].", scale->GetDataSize(),
                          kAdjustSaturationFactorDataSize);
         return KERNEL_STATUS_PARAM_INVALID;
     }
@@ -242,8 +216,49 @@ inline std::uint32_t ExtraCheckAdjustSaturation(const CpuKernelContext& ctx)
 
 inline std::uint32_t CheckAdjustSaturation(CpuKernelContext& ctx, std::uint32_t inputsNum, std::uint32_t outputsNum)
 {
-    return NormalCheck(ctx, kAdjustSaturationInputNum, kAdjustSaturationOutputNum) ? KERNEL_STATUS_PARAM_INVALID :
-                                                                                     ExtraCheckAdjustSaturation(ctx);
+    KERNEL_CHECK_FALSE(ctx.GetInputsSize() >= inputsNum && ctx.GetOutputsSize() == outputsNum,
+                       KERNEL_STATUS_PARAM_INVALID, "Unexpected input or output count.");
+    const auto* input = ctx.Input(0);
+    const auto* output = ctx.Output(0);
+    const auto* scale = ctx.Input(1);
+    KERNEL_CHECK_NULLPTR(input, KERNEL_STATUS_PARAM_INVALID, "Get images failed.");
+    KERNEL_CHECK_NULLPTR(output, KERNEL_STATUS_PARAM_INVALID, "Get output failed.");
+    KERNEL_CHECK_NULLPTR(scale, KERNEL_STATUS_PARAM_INVALID, "Get scale failed.");
+    {
+        auto inputShape = input->GetTensorShape();
+        KERNEL_CHECK_NULLPTR(inputShape, KERNEL_STATUS_PARAM_INVALID, "Get images shape failed.");
+        const int32_t rank = inputShape->GetDims();
+        if (rank < static_cast<int32_t>(kAdjustSaturationMinRank) ||
+            inputShape->GetDimSize(rank - 1) != kAdjustSaturationRgbChannelCount) {
+            KERNEL_LOG_ERROR("Input images must have at least %u dimensions and %lld channels.",
+                             kAdjustSaturationMinRank, kAdjustSaturationRgbChannelCount);
+            return KERNEL_STATUS_PARAM_INVALID;
+        }
+
+        if (input->GetDataType() != output->GetDataType()) {
+            KERNEL_LOG_ERROR("The data type of the input [%s] needs to be the same as the output [%s].",
+                             DTypeStr(input->GetDataType()).c_str(), DTypeStr(output->GetDataType()).c_str());
+            return KERNEL_STATUS_PARAM_INVALID;
+        }
+        if (input->GetDataSize() != output->GetDataSize()) {
+            KERNEL_LOG_ERROR("The data size of the input [%llu] needs to be the same as the output [%llu].",
+                             input->GetDataSize(), output->GetDataSize());
+            return KERNEL_STATUS_PARAM_INVALID;
+        }
+        auto outputShape = output->GetTensorShape();
+        KERNEL_CHECK_NULLPTR(outputShape, KERNEL_STATUS_PARAM_INVALID, "Get output shape failed.");
+        KERNEL_CHECK_FALSE(input->GetData() != nullptr || inputShape->NumElements() == 0, KERNEL_STATUS_PARAM_INVALID,
+                           "Get images data failed.");
+        KERNEL_CHECK_FALSE(output->GetData() != nullptr || outputShape->NumElements() == 0, KERNEL_STATUS_PARAM_INVALID,
+                           "Get output data failed.");
+        KERNEL_CHECK_FALSE(rank == outputShape->GetDims(), KERNEL_STATUS_PARAM_INVALID,
+                           "The input and output ranks must match.");
+        for (int32_t i = 0; i < rank; ++i) {
+            KERNEL_CHECK_FALSE(inputShape->GetDimSize(i) == outputShape->GetDimSize(i), KERNEL_STATUS_PARAM_INVALID,
+                               "The input and output dimensions must match.");
+        }
+    }
+    return CheckScale(scale);
 }
 
 inline std::uint32_t ComputeAdjustSaturation(const CpuKernelContext& ctx)

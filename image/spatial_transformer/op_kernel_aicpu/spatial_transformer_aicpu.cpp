@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <string>
 #include <securec.h>
 
@@ -95,20 +96,9 @@ std::string GetShapeString(const Tensor* tensor)
     return VectorToString(tensor->GetTensorShape()->GetDimSizes());
 }
 
-KernelStatus SpatialTransformerCpuKernel::GetInputAndCheckValid(const CpuKernelContext& ctx)
+__attribute__((always_inline)) inline KernelStatus SpatialTransformerCpuKernel::GetInputOutputShape(
+    const std::shared_ptr<TensorShape>& input_shape, const std::shared_ptr<TensorShape>& output_shape)
 {
-    input_tensor_ = ctx.Input(0);
-    input_theta_ = ctx.Input(1);
-    output_tensor_ = ctx.Output(0);
-    if (input_tensor_ == nullptr || output_tensor_ == nullptr) {
-        KERNEL_LOG_ERROR("Null tensor check: input_null=%d, output_null=%d.", input_tensor_ == nullptr,
-                         output_tensor_ == nullptr);
-        return KERNEL_STATUS_PARAM_INVALID;
-    }
-
-    auto input_shape = input_tensor_->GetTensorShape();
-    auto output_shape = output_tensor_->GetTensorShape();
-
     date_format_ = input_shape->GetFormat();
     Format output_format = output_shape->GetFormat();
     if (output_format != date_format_) {
@@ -146,18 +136,87 @@ KernelStatus SpatialTransformerCpuKernel::GetInputAndCheckValid(const CpuKernelC
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
-    KERNEL_CHECK_FALSE((output_h_ >= 0 && output_w_ >= 0), KERNEL_STATUS_PARAM_INVALID,
-                       "Output height and width must fit in nonnegative int32 values, got [%ld, %ld].",
-                       output_shape->GetDimSize(kDimSizeIndex2), output_shape->GetDimSize(kDimSizeIndex3));
+    return KERNEL_STATUS_OK;
+}
 
-    bool dims_error_flag = (input_n_ == 0 || input_c_ == 0 || input_h_ == 0 || input_w_ == 0 || output_h_ == 0 ||
-                            output_w_ == 0);
-    if (dims_error_flag) {
-        KERNEL_LOG_ERROR("Input NCHW and output HW must be nonzero as int32. Original input shape [%s], output shape "
-                         "[%s]. Effective input NCHW [%d, %d, %d, %d], output HW [%d, %d].",
-                         GetShapeString(input_tensor_).c_str(), GetShapeString(output_tensor_).c_str(), input_n_,
-                         input_c_, input_h_, input_w_, output_h_, output_w_);
+__attribute__((always_inline)) inline KernelStatus SpatialTransformerCpuKernel::CheckThetaLayout()
+{
+    // theta is either one [2, 3] transform shared by every batch or [batch, 2, 3]. Validate the layout
+    // up front because InitTheta walks the flat buffer for each batch.
+    theta_batch_stride_ = 0;
+    if (input_theta_ != nullptr) {
+        auto theta_shape = input_theta_->GetTensorShape();
+        KERNEL_CHECK_NULLPTR(theta_shape, KERNEL_STATUS_PARAM_INVALID, "[%s] input theta shape is null.",
+                             kSpatialTransformer);
+        const int32_t theta_rank = theta_shape->GetDims();
+        bool theta_dims_valid = false;
+        if (theta_rank == 2) {
+            theta_dims_valid = theta_shape->GetDimSize(kDimSizeIndex0) == 2 &&
+                               theta_shape->GetDimSize(kDimSizeIndex1) == 3;
+        } else if (theta_rank == 3) {
+            theta_dims_valid = theta_shape->GetDimSize(kDimSizeIndex1) == 2 &&
+                               theta_shape->GetDimSize(kDimSizeIndex2) == 3;
+        }
+        if (!theta_dims_valid) {
+            // Legacy callers may supply the per-batch coefficients in a packed tensor.
+            const auto stride = static_cast<uint32_t>(std::count(theta_valid_.begin(), theta_valid_.end(), 0));
+            const int64_t required = static_cast<int64_t>(input_n_) * stride;
+            const int element_size = GetSizeByDataType(input_theta_type_);
+            KERNEL_CHECK_FALSE(input_n_ > 0 && required <= std::numeric_limits<uint32_t>::max() &&
+                                   (stride == 0 || input_theta_->NumElements() == required) && element_size > 0 &&
+                                   static_cast<uint64_t>(required) <= input_theta_->GetDataSize() / element_size,
+                               KERNEL_STATUS_PARAM_INVALID, "[%s] invalid packed theta shape %s.", kSpatialTransformer,
+                               GetShapeString(input_theta_).c_str());
+            theta_batch_stride_ = stride;
+            return KERNEL_STATUS_OK;
+        }
+
+        if (theta_rank == 3) {
+            const int64_t theta_batch = theta_shape->GetDimSize(kDimSizeIndex0);
+            KERNEL_CHECK_FALSE(theta_batch == static_cast<int64_t>(input_n_), KERNEL_STATUS_PARAM_INVALID,
+                               "[%s] input theta batch[%ld] must match x batch[%d].", kSpatialTransformer, theta_batch,
+                               input_n_);
+            theta_batch_stride_ = kTotalThetaNumber;
+        }
+    }
+
+    return KERNEL_STATUS_OK;
+}
+
+KernelStatus SpatialTransformerCpuKernel::GetInputAndCheckValid(const CpuKernelContext& ctx)
+{
+    input_tensor_ = ctx.Input(0);
+    input_theta_ = ctx.Input(1);
+    output_tensor_ = ctx.Output(0);
+    if (input_tensor_ == nullptr || output_tensor_ == nullptr) {
+        KERNEL_LOG_ERROR("Null tensor check: input_null=%d, output_null=%d.", input_tensor_ == nullptr,
+                         output_tensor_ == nullptr);
         return KERNEL_STATUS_PARAM_INVALID;
+    }
+
+    {
+        auto input_shape = input_tensor_->GetTensorShape();
+        auto output_shape = output_tensor_->GetTensorShape();
+
+        KernelStatus shape_status = GetInputOutputShape(input_shape, output_shape);
+        if (shape_status != KERNEL_STATUS_OK) {
+            return shape_status;
+        }
+
+        KERNEL_CHECK_FALSE((output_h_ >= 0 && output_w_ >= 0), KERNEL_STATUS_PARAM_INVALID,
+                           "Output height and width must fit in nonnegative int32 values, got [%ld, %ld].",
+                           output_shape->GetDimSize(kDimSizeIndex2), output_shape->GetDimSize(kDimSizeIndex3));
+
+        bool dims_error_flag = (input_n_ == 0 || input_c_ == 0 || input_h_ == 0 || input_w_ == 0 || output_h_ == 0 ||
+                                output_w_ == 0);
+        if (dims_error_flag) {
+            KERNEL_LOG_ERROR(
+                "Input NCHW and output HW must be nonzero as int32. Original input shape [%s], output shape "
+                "[%s]. Effective input NCHW [%d, %d, %d, %d], output HW [%d, %d].",
+                GetShapeString(input_tensor_).c_str(), GetShapeString(output_tensor_).c_str(), input_n_, input_c_,
+                input_h_, input_w_, output_h_, output_w_);
+            return KERNEL_STATUS_PARAM_INVALID;
+        }
     }
 
     // get and check data type
@@ -180,39 +239,7 @@ KernelStatus SpatialTransformerCpuKernel::GetInputAndCheckValid(const CpuKernelC
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
-    // theta is either one [2, 3] transform shared by every batch or [batch, 2, 3]. Validate the layout
-    // up front because InitTheta walks the flat buffer for each batch.
-    theta_batch_stride_ = 0;
-    if (input_theta_ != nullptr) {
-        auto theta_shape = input_theta_->GetTensorShape();
-        KERNEL_CHECK_NULLPTR(theta_shape, KERNEL_STATUS_PARAM_INVALID, "[%s] input theta shape is null.",
-                             kSpatialTransformer);
-        const int32_t theta_rank = theta_shape->GetDims();
-        KERNEL_CHECK_FALSE(theta_rank == 2 || theta_rank == 3, KERNEL_STATUS_PARAM_INVALID,
-                           "[%s] input theta must be 2D or 3D, but got %dD.", kSpatialTransformer, theta_rank);
-
-        bool theta_dims_valid = false;
-        if (theta_rank == 2) {
-            theta_dims_valid = theta_shape->GetDimSize(kDimSizeIndex0) == 2 &&
-                               theta_shape->GetDimSize(kDimSizeIndex1) == 3;
-        } else {
-            theta_dims_valid = theta_shape->GetDimSize(kDimSizeIndex1) == 2 &&
-                               theta_shape->GetDimSize(kDimSizeIndex2) == 3;
-        }
-        KERNEL_CHECK_FALSE(theta_dims_valid, KERNEL_STATUS_PARAM_INVALID,
-                           "[%s] input theta must have shape [2, 3] or [batch, 2, 3], but got %s.", kSpatialTransformer,
-                           GetShapeString(input_theta_).c_str());
-
-        if (theta_rank == 3) {
-            const int64_t theta_batch = theta_shape->GetDimSize(kDimSizeIndex0);
-            KERNEL_CHECK_FALSE(theta_batch == static_cast<int64_t>(input_n_), KERNEL_STATUS_PARAM_INVALID,
-                               "[%s] input theta batch[%ld] must match x batch[%d].", kSpatialTransformer, theta_batch,
-                               input_n_);
-            theta_batch_stride_ = kTotalThetaNumber;
-        }
-    }
-
-    return KERNEL_STATUS_OK;
+    return CheckThetaLayout();
 }
 
 KernelStatus SpatialTransformerCpuKernel::GetAttrs(const CpuKernelContext& ctx)
@@ -291,8 +318,8 @@ void SpatialTransformerCpuKernel::ComputeGrid(const std::vector<float>& theta, f
 }
 
 template <typename T>
-float SpatialTransformerCpuKernel::BilinearInterpolateScalar(const T* data, int32_t base_idx, float x, float y,
-                                                             int32_t row_stride, int32_t col_stride)
+__attribute__((always_inline)) inline float SpatialTransformerCpuKernel::BilinearInterpolateScalar(
+    const T* data, int32_t base_idx, float x, float y, int32_t row_stride, int32_t col_stride)
 {
     float x_floor = floor(x);
     float y_floor = floor(y);
@@ -349,8 +376,10 @@ void SpatialTransformerCpuKernel::BilinearInterpolFillData(const T* data, int32_
 }
 
 template <typename T>
-void SpatialTransformerCpuKernel::BilinearInterpolateVector(const T* data, int32_t base_idx, float x, float y,
-                                                            float* res)
+__attribute__((always_inline)) inline void SpatialTransformerCpuKernel::BilinearInterpolateVector(const T* data,
+                                                                                                  int32_t base_idx,
+                                                                                                  float x, float y,
+                                                                                                  float* res)
 {
     float x_floor = floor(x);
     float y_floor = floor(y);
@@ -542,6 +571,7 @@ KernelStatus SpatialTransformerCpuKernel::DoCompute5D_C1()
 template <typename T>
 uint32_t SpatialTransformerCpuKernel::DoCompute(CpuKernelContext& ctx)
 {
+    (void)ctx;
     KERNEL_LOG_INFO("Enter SpatialTransformerCpuKernel::DoCompute");
 
     switch (input_theta_type_) {

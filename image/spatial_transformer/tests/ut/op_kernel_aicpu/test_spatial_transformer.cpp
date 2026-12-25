@@ -517,6 +517,41 @@ TEST_F(TEST_SPATIAL_TRANSFORMER_UT, PER_BATCH_THETA_MASKED_SUCC)
     EXPECT_TRUE(CompareResult(output, output_exp, data_size));
 }
 
+TEST_F(TEST_SPATIAL_TRANSFORMER_UT, LEGACY_PACKED_THETA_MASKED_SUCC)
+{
+    vector<DataType> data_types = {DT_FLOAT, DT_FLOAT, DT_FLOAT};
+    vector<vector<int64_t>> shapes = {{2, 1, 2, 3}, {6}, {2, 1, 2, 3}};
+    constexpr uint64_t data_size = 2 * 1 * 2 * 3;
+    float input_x[data_size] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
+    float input_theta[] = {1.0f, 0.0f, 1.0f, -1.0f, -1.0f, 1.0f};
+    float output[data_size] = {0.0f};
+    vector<void*> datas = {(void*)input_x, (void*)input_theta, (void*)output};
+    vector<int64_t> use_default_theta = {0, 1, 0, 1, 0, 1};
+    vector<float> default_theta = {0.0f, 0.0f, 0.0f};
+    CREATE_NODEDEF(shapes, data_types, datas, FORMAT_NCHW, 1, use_default_theta, default_theta);
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_OK);
+
+    // The second batch starts after the three non-default coefficients.
+    float output_exp[data_size] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 14.0f, 15.0f, 16.0f, 11.0f, 12.0f, 13.0f};
+    EXPECT_TRUE(CompareResult(output, output_exp, data_size));
+}
+
+TEST_F(TEST_SPATIAL_TRANSFORMER_UT, LEGACY_PACKED_THETA_DEFAULT_ONLY_SUCC)
+{
+    constexpr uint64_t input_size = 1 * 1 * 2 * 3;
+    float input_x[input_size] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+    float input_theta[input_size] = {0.0f};
+    float output[input_size] = {0.0f};
+    vector<DataType> data_types = {DT_FLOAT, DT_FLOAT, DT_FLOAT};
+    vector<vector<int64_t>> shapes = {{1, 1, 2, 3}, {1, 6}, {1, 1, 2, 3}};
+    vector<void*> datas = {input_x, input_theta, output};
+    vector<int64_t> use_default_theta = {1, 1, 1, 1, 1, 1};
+    vector<float> default_theta = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+    CREATE_NODEDEF(shapes, data_types, datas, FORMAT_NCHW, 1, use_default_theta, default_theta);
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_OK);
+    EXPECT_TRUE(CompareResult(output, input_x, input_size));
+}
+
 TEST_F(TEST_SPATIAL_TRANSFORMER_UT, UNDERSIZED_THETA_FAIL)
 {
     vector<DataType> data_types = {DT_FLOAT, DT_FLOAT, DT_FLOAT};

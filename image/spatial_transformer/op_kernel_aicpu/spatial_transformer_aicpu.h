@@ -35,6 +35,9 @@ private:
      * @return status if success
      */
     KernelStatus GetInputAndCheckValid(const CpuKernelContext& ctx);
+    KernelStatus GetInputOutputShape(const std::shared_ptr<TensorShape>& input_shape,
+                                     const std::shared_ptr<TensorShape>& output_shape);
+    KernelStatus CheckThetaLayout();
 
     /**
      * @brief compute for all types
@@ -113,10 +116,10 @@ private:
     int32_t output_h_ = 0;
     int32_t output_w_ = 0;
     int32_t stn_ori_channel_ = 0;
-    std::vector<float> theta_;
-    std::vector<int64_t> theta_valid_;
     // Zero for a [2, 3] transform shared by every batch, six for a per-batch [batch, 2, 3] tensor.
     uint32_t theta_batch_stride_ = 0;
+    std::vector<float> theta_;
+    std::vector<int64_t> theta_valid_;
     Format date_format_ = FORMAT_ND;
     DataType input_data_type_ = DT_FLOAT;
     DataType input_theta_type_ = DT_FLOAT;
