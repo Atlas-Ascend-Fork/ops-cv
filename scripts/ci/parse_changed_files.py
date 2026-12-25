@@ -98,7 +98,7 @@ def get_file_change_info_from_ci(changed_file_info_from_ci, ops_path):
             rf"({'|'.join(ops_path)})/.*/tests/ut/op_host/.*\.(cc|cpp|txt)$"
         )
         p["api_test"] = re.compile(
-            rf"({'|'.join(ops_path)})/.*/tests/ut/op_api/.*\.(cc|cpp|txt|py)$"
+            rf"({'|'.join(ops_path)})/.*/tests/ut/(?:op_host/)?op_api/.*\.(cc|cpp|txt|py)$"
         )
         p["graph_test"] = re.compile(
             rf"({'|'.join(ops_path)})/.*/tests/ut/op_graph/.*\.(cc|cpp|txt)$"
