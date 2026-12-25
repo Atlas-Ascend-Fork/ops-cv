@@ -68,7 +68,7 @@ mapfile -t lines < ${pr_file}
 for file_path in "${lines[@]}"
 do
     # 去除前后空格
-    file_path=$(echo "$file_path" | xargs)
+    file_path=$(echo "${file_path%$'\r'}" | xargs)
     # 跳过空行
     if [ -z "$file_path" ]; then
         continue

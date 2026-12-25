@@ -51,7 +51,7 @@ build_all=${build_all:-0}
 mapfile -t lines < ${pr_file}
 for file_path in "${lines[@]}"
 do
-    file_path=$(echo "$file_path" | xargs)
+    file_path=$(echo "${file_path%$'\r'}" | xargs)
     if [ -z "$file_path" ]; then
         continue
     fi
