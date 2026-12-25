@@ -101,8 +101,12 @@ def has_def_file(op_path: str) -> bool:
     if not os.path.isdir(op_host_dir):
         return False
     return bool(
-        glob.glob(os.path.join(op_host_dir, f"{os.path.basename(op_path)}_def*.cpp"))
-        or glob.glob(os.path.join(op_host_dir, "*_def*.cpp"))
+        glob.glob(
+            os.path.join(
+                glob.escape(op_host_dir), f"{os.path.basename(op_path)}_def*.cpp"
+            )
+        )
+        or glob.glob(os.path.join(glob.escape(op_host_dir), "*_def*.cpp"))
     )
 
 
