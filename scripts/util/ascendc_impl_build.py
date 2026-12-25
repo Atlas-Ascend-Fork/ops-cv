@@ -829,7 +829,9 @@ def get_ops_info_files(opsinfo_dir: List[str]) -> List[str]:
     """Get all ops info files."""
     ops_info_files = []
     for _dir in opsinfo_dir:
-        ops_info_files.extend(glob.glob(f"{_dir}/aic-*-ops-info.ini"))
+        ops_info_files.extend(
+            glob.glob(os.path.join(glob.escape(_dir), "aic-*-ops-info.ini"))
+        )
     return sorted(ops_info_files)
 
 
