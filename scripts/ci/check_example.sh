@@ -16,7 +16,7 @@
 
 current_dir=$(pwd)
 variables_cmake="cmake/variables.cmake"
-op_category_list=$(grep -oP 'set\(OP_CATEGORY_LIST\s*\K".*"' $current_dir/$variables_cmake | sed 's/"//g')
+op_category_list=$(grep -oP 'set\(OP_CATEGORY_LIST\s*\K".*"' "$current_dir/$variables_cmake" | sed 's/"//g')
 IFS=' ' read -r -a op_categories <<< "$op_category_list"
 valid_dirs=()
 pr_file=$(realpath "${1:-pr_filelist.txt}")

@@ -17,7 +17,7 @@ current_dir=$(pwd)
 variables_cmake="cmake/variables.cmake"
 pr_file=$(realpath "${1:-pr_filelist.txt}")
 # 提取 OP_CATEGORY_LIST 的值
-op_category_list=$(grep -oP 'set\(OP_CATEGORY_LIST\s*\K".*"' $current_dir/$variables_cmake | sed 's/"//g')
+op_category_list=$(grep -oP 'set\(OP_CATEGORY_LIST\s*\K".*"' "$current_dir/$variables_cmake" | sed 's/"//g')
 IFS=' ' read -r -a op_categories <<< "$op_category_list"
 
 # op_categories=("image" "objdetect")
@@ -70,7 +70,7 @@ do
         fi
     done
 
-    if [[ "$file_path" == "scripts/ci/mirror_update_time.txt" ]]; then 
+    if [[ "$file_path" == "scripts/ci/mirror_update_time.txt" ]]; then
         found_mirror_update=true;
     fi
 
