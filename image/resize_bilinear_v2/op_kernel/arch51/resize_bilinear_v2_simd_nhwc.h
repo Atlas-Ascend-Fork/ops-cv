@@ -154,6 +154,11 @@ __aicore__ inline float ResizeBilinearV2SimdNhwc<T_X, T_Y>::CalcInputPos(int64_t
         posFp = ((float)pos) * scale;
     }
 
+    // 半像素上采样边界钳位：源坐标为负时钳到 0，对齐 TF（lower==upper 钳位）与
+    // pytorch（area_pixel_compute_source_index 对 src_idx<0 置 0）语义；
+    // 未钳位时 lerp<0 会使权重 (1-lerp)>1，边界点输出与参考实现产生 1ulp 级偏差。
+    posFp = (posFp > 0.0f) ? posFp : 0.0f;
+
     return posFp;
 }
 
@@ -492,6 +497,7 @@ __aicore__ inline void ResizeBilinearV2SimdNhwc<T_X, T_Y>::ComputeGatherSeg(__ub
         Reg::RegTensor<float> idxNWF;
         Reg::RegTensor<float> idxNEF;
         Reg::RegTensor<float> oneRegF;
+        Reg::RegTensor<float> zeroRegF;
         Reg::RegTensor<float> oneMinusW;
         Reg::RegTensor<float> wNWv;
         Reg::RegTensor<float> wNEv;
@@ -503,6 +509,7 @@ __aicore__ inline void ResizeBilinearV2SimdNhwc<T_X, T_Y>::ComputeGatherSeg(__ub
         Reg::Duplicate<int32_t>(oneIntReg, 1);
         Reg::Duplicate<int32_t>(srcWm1Reg, static_cast<int32_t>(tilingData_->lenSrcW - 1));
         Reg::Duplicate<float>(oneRegF, 1.0f);
+        Reg::Duplicate<float>(zeroRegF, 0.0f);
         Reg::Arange(laneReg, 0);
 
         const int64_t roundsA = lanePad / oneRepeat;
@@ -518,6 +525,14 @@ __aicore__ inline void ResizeBilinearV2SimdNhwc<T_X, T_Y>::ComputeGatherSeg(__ub
             Reg::Muls<int32_t>(cScaled, dInt, static_cast<int32_t>(lenC), preg);
             Reg::Sub<int32_t>(cInt, laneInt, cScaled, preg);
 
+            // invC 乘法舍入修正：lane 为 lenC 整数倍时 lane*invC 可能向下舍入使 dInt 少 1，
+            // 此时 cInt==lenC（非整数倍 lane 的 floor 恒正确，误差界 <1ulp）。补回 dInt 并归零 cInt。
+            Reg::Adds<int32_t>(cScaled, cInt, static_cast<int32_t>(1 - lenC), preg);
+            Reg::Max<int32_t>(stepInt, cScaled, zeroReg, preg);
+            Reg::Add<int32_t>(dInt, dInt, stepInt, preg);
+            Reg::Muls<int32_t>(cScaled, stepInt, static_cast<int32_t>(lenC), preg);
+            Reg::Sub<int32_t>(cInt, cInt, cScaled, preg);
+
             Reg::Cast<float, int32_t, castInt32ToF>(posF, dInt, preg);
             Reg::Adds<float>(posF, posF, static_cast<float>(segStart), preg);
             if (tilingData_->halfPixelCenters > 0) {
@@ -527,6 +542,9 @@ __aicore__ inline void ResizeBilinearV2SimdNhwc<T_X, T_Y>::ComputeGatherSeg(__ub
             } else {
                 Reg::Muls<float>(wFp, posF, tilingData_->scaleW, preg);
             }
+            // 半像素边界钳位（与 CalcInputPos 逐点路径同口径）：源坐标为负时钳到 0，
+            // 对齐 TF/pytorch 语义，避免 lerp<0 导致边界点权重放大产生 1ulp 级偏差
+            Reg::Max<float>(wFp, wFp, zeroRegF, preg);
             Reg::Cast<int32_t, float, castTraitFloor>(floorInt, wFp, preg);
             Reg::Max<int32_t>(leftInt, floorInt, zeroReg, preg);
             Reg::Min<int32_t>(leftInt, leftInt, srcWm1Reg, preg);
