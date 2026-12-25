@@ -178,6 +178,16 @@
   </tr>
   <tr>
     <td>image</td>
+    <td><a href="../../image/grid_sampler3_d/README.md">grid_sampler3_d</a></td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>按归一化坐标对三维输入进行三线性或最近邻采样。</td>
+  </tr>
+  <tr>
+    <td>image</td>
     <td><a href="../../image/grid_sampler3_d_grad/README.md">grid_sampler3_d_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>

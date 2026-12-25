@@ -180,6 +180,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>image</td>
+    <td><a href="../../image/grid_sampler3_d/README_en.md">grid_sampler3_d</a></td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Samples a 3D input using normalized coordinates and trilinear or nearest-neighbor interpolation.</td>
+  </tr>
+  <tr>
+    <td>image</td>
     <td><a href="../../image/grid_sampler3_d_grad/README.md">grid_sampler3_d_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>
