@@ -11,7 +11,7 @@
 if(COMMAND add_kernel_sources)
     add_kernel_sources(
         KERNEL_SRC deformable_roi_pool_grad_apt.cpp
-        COMPUTE_UNITS dav_3510
+        COMPUTE_UNITS dav_3510 dav_9201 dav_9202
         AUTO_SYNC false
         OPTIONS "--cce-use-fast-math=false"
     )
