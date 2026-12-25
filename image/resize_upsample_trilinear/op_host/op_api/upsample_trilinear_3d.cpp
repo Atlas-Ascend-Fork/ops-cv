@@ -21,6 +21,7 @@
 #include "opdev/platform.h"
 #include "aclnn_kernels/cast.h"
 #include "op_api/aclnn_check.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -168,7 +169,7 @@ const aclTensor* UpsampleTrilinear3dNcdhw(const aclTensor* self, const aclIntArr
     auto dimThree = DIM_THREE;
     auto dimFour = DIM_FOUR;
 
-    if ((curArch == NpuArch::DAV_2002) && CheckType(self->GetDataType(), AICORE_310P_SUPPORT_LIST) &&
+    if ((curArch == Ops::Base::DAV_2002) && CheckType(self->GetDataType(), AICORE_310P_SUPPORT_LIST) &&
         CheckScales(checkScaleW, checkScaleH, checkScaleD)) {
         dimTwo = DIM_ZERO;
         dimThree = DIM_ONE;
@@ -192,15 +193,16 @@ const aclTensor* UpsampleTrilinear3dNcdhw(const aclTensor* self, const aclIntArr
     bool scalesOk = CheckScales(checkScaleW, checkScaleH, checkScaleD);
     bool dtypeOkA5OrA2 = CheckType(self->GetDataType(), AICORE_DTYPE_SUPPORT_LIST);
     bool dtypeOk310P = CheckType(self->GetDataType(), AICORE_310P_SUPPORT_LIST);
-    if (curArch == NpuArch::DAV_3510 && dtypeOkA5OrA2 && scalesOk) {
+    bool isA5Or960 = IsRegBase(curArch);
+    if (isA5Or960 && dtypeOkA5OrA2 && scalesOk) {
         return UpsampleTrilinear3dA950AiCore(self, outputSize, alignCorners, scalesD, scalesH, scalesW, outShape,
                                              executor, directOut);
     }
-    if (curArch == NpuArch::DAV_2201 && dtypeOkA5OrA2 && scalesOk) {
+    if (curArch == Ops::Base::DAV_2201 && dtypeOkA5OrA2 && scalesOk) {
         return UpsampleTrilinear3dA2AiCore(self, outputSize, alignCorners, scalesD, scalesH, scalesW, outShape,
                                            executor);
     }
-    if (curArch == NpuArch::DAV_2002 && dtypeOk310P && scalesOk) {
+    if (curArch == Ops::Base::DAV_2002 && dtypeOk310P && scalesOk) {
         return UpsampleTrilinear3d310PAiCore(self, outputSize, alignCorners, scalesD, scalesH, scalesW, outShape,
                                              executor);
     }

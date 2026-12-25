@@ -28,6 +28,7 @@
 #include "opdev/make_op_executor.h"
 #include "opdev/tensor_view_utils.h"
 #include "op_api/aclnn_check.h"
+#include "op_common/op_host/util/op_const_def.h"
 #ifndef OP_LOG_LIBOPAPI_ONLY
 #define OP_LOG_LIBOPAPI_ONLY
 #endif
@@ -195,7 +196,7 @@ static bool CheckInputElement(const aclIntArray* outputSize, const aclIntArray* 
              return false);
 
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch == NpuArch::DAV_2201) {
+    if (curArch == Ops::Base::DAV_2201) {
         OP_CHECK(
             inputN <= INT32_MAX && inputC <= INT32_MAX && inputH <= INT32_MAX && inputW <= INT32_MAX,
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnUpsampleBilinear2dAABackward", "inputN,inputC,inputH,inputW",

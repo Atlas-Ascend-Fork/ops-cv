@@ -14,6 +14,9 @@
 #include "../../../op_host/resize_upsample_trilinear_tiling.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
+#include "op_kernel_run_context_builder.h"
+#include "platform/platform_infos_def.h"
+#include "base/registry/op_impl_space_registry_v2.h"
 
 using namespace std;
 using namespace ge;
@@ -526,3 +529,63 @@ TEST_F(ResizeUpsampleTrilinearTiling, upsample_trilinear3d_tiling_005)
 
 //     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
 // }
+
+TEST_F(ResizeUpsampleTrilinearTiling, upsample_trilinear3d_tiling_ascend950)
+{
+    gert::StorageShape input_shape = {{1, 1, 4, 128, 128}, {1, 1, 4, 128, 128}};
+    gert::StorageShape out_shape = {{1, 1, 12, 256, 256}, {1, 1, 12, 256, 256}};
+    ResizeUpsampleTrilinearCompileInfo compileInfo = {48, 220};
+    std::vector<int64_t> output_size = {12, 256, 256};
+    string socVersion = "Ascend950";
+
+    gert::TilingContextPara tilingContextPara(
+        "ResizeUpsampleTrilinear", {{input_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {{out_shape, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {gert::TilingContextPara::OpAttr("output_size",
+                                         Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>(output_size)),
+         gert::TilingContextPara::OpAttr("align_corners", Ops::Cv::AnyValue::CreateFrom<bool>(false)),
+         gert::TilingContextPara::OpAttr("scales_d", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("scales_h", Ops::Cv::AnyValue::CreateFrom<float>(0.0)),
+         gert::TilingContextPara::OpAttr("scales_w", Ops::Cv::AnyValue::CreateFrom<float>(0.0))},
+        &compileInfo, socVersion, 48, 262144, 4096);
+
+    TilingInfo tilingInfo;
+    EXPECT_TRUE(ExecuteTiling(tilingContextPara, tilingInfo));
+}
+
+TEST_F(ResizeUpsampleTrilinearTiling, upsample_trilinear3d_tiling_parse_regbase)
+{
+    struct ParseCompileInfo {
+        uint16_t totalCoreNum = 0;
+        uint16_t socVersionType = 220;
+    } compileInfo;
+
+    std::string compiledJson = R"({"hardware_info":{"UB_SIZE":262144,"CORE_NUM":48}})";
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    std::map<std::string, std::string> socversions = {{"NpuArch", "9202"}, {"Short_SoC_version", "Ascend960PR"}};
+    platformInfo.SetPlatformRes("version", socversions);
+    std::map<std::string, std::string> socInfos = {{"ai_core_cnt", "48"}, {"core_type_list", "AICore"}};
+    platformInfo.SetPlatformRes("SoCInfo", socInfos);
+    std::map<std::string, std::string> aicoreSpec = {
+        {"ub_size", "262144"}, {"cube_freq", "cube_freq"}, {"vec_calc_size", "128"}, {"vector_reg_width", "256"}};
+    platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+    std::map<std::string, std::string> intrinsics;
+    platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    auto holder = gert::OpKernelContextBuilder()
+                      .OpType("ResizeUpsampleTrilinear")
+                      .OpName("ResizeUpsampleTrilinear")
+                      .IONum(2, 1)
+                      .Inputs({const_cast<char*>(compiledJson.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto kernelContext = holder.GetContext();
+
+    auto spaceRegistry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+    auto tilingParseFunc = spaceRegistry->GetOpImpl("ResizeUpsampleTrilinear")->tiling_parse;
+    ASSERT_NE(tilingParseFunc, nullptr);
+    ASSERT_EQ(tilingParseFunc(kernelContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.socVersionType, 350);
+}

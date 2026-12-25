@@ -17,6 +17,7 @@
 #include "resize_upsample_trilinear_tiling.h"
 #include "op_host/tiling_util.h"
 #include "op_api/error_report_util.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 namespace optiling {
 
@@ -706,10 +707,10 @@ static ge::graphStatus TilingPrepare4UpsampleTrilinear(gert::TilingParseContext*
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAic();
     compileInfo->socVersionType = SOC_VERSION_910;
     auto npuArch = ascendcPlatform.GetCurNpuArch();
-    if (npuArch == NpuArch::DAV_2002) {
+    if (npuArch == Ops::Base::DAV_2002) {
         compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
         compileInfo->socVersionType = SOC_VERSION_310;
-    } else if (npuArch == NpuArch::DAV_3510) {
+    } else if (Ops::Cv::OpTiling::IsRegbaseSocVersion(context)) {
         compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
         compileInfo->socVersionType = SOC_VERSION_950;
     }

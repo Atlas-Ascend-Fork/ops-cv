@@ -13,6 +13,7 @@
  */
 
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class UpsampleBilinear2dAABackward : public OpDef {
@@ -54,10 +55,9 @@ public:
             .DynamicRankSupportFlag(true)
             .DynamicShapeSupportFlag(true)
             .ExtendCfgInfo("opFile.value", "upsample_bilinear2d_aa_backward_apt");
-        this->AICore().AddConfig("ascend950", regbaseConfig);
-        this->AICore().AddConfig("ascend350", regbaseConfig);
-        this->AICore().AddConfig("ascend960dt", regbaseConfig);
-        this->AICore().AddConfig("ascend960pr", regbaseConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, regbaseConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, regbaseConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, regbaseConfig);
     }
 };
 

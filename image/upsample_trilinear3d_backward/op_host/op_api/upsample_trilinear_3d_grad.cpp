@@ -21,6 +21,7 @@
 #include "opdev/op_log.h"
 #include "aclnn_kernels/cast.h"
 #include "op_api/aclnn_check.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -95,7 +96,7 @@ const aclTensor* UpsampleTrilinear3dGradNcdhw(const aclTensor* gradOut, const ac
                  return nullptr);
         return out;
     }
-    if ((curArch == NpuArch::DAV_2201) && CheckType(gradOut->GetDataType(), AICORE_DTYPE_SUPPORT_LIST) &&
+    if ((curArch == Ops::Base::DAV_2201) && CheckType(gradOut->GetDataType(), AICORE_DTYPE_SUPPORT_LIST) &&
         CheckScalesGrad(scaleW, scaleH, scaleD)) {
         if (op::DataType::DT_FLOAT16 == dataType || op::DataType::DT_BF16 == dataType) {
             gradOut = l0op::Cast(gradOut, op::DataType::DT_FLOAT, executor);

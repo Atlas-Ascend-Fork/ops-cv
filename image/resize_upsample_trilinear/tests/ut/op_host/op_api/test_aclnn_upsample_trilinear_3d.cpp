@@ -544,3 +544,47 @@ TEST_F(l2_upsample_trilinear_3d_test, ascend310P_case_half_normal_scale)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     SetPlatformSocVersion(SocVersion::ASCEND910B);
 }
+
+TEST_F(l2_upsample_trilinear_3d_test, ascend950_case_float_normal)
+{
+    auto self_desc = TensorDesc({2, 2, 3, 4, 5}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    vector<int64_t> output_size = {6, 8, 10};
+    auto output_size_desc = IntArrayDesc(output_size);
+    bool align_coreners = false;
+    const double_t scales_d = 0.0;
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+    auto out_desc = TensorDesc({2, 2, 6, 8, 10}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+
+    auto ut = OP_API_UT(aclnnUpsampleTrilinear3d,
+                        INPUT(self_desc, output_size_desc, align_coreners, scales_d, scales_h, scales_w),
+                        OUTPUT(out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}
+
+TEST_F(l2_upsample_trilinear_3d_test, ascend950_case_NDHWC_normal)
+{
+    auto self_desc = TensorDesc({2, 2, 3, 4, 5}, ACL_FLOAT, ACL_FORMAT_NDHWC);
+    vector<int64_t> output_size = {6, 8, 10};
+    auto output_size_desc = IntArrayDesc(output_size);
+    bool align_coreners = false;
+    const double_t scales_d = 0.0;
+    const double_t scales_h = 0.0;
+    const double_t scales_w = 0.0;
+    auto out_desc = TensorDesc({2, 6, 8, 10, 5}, ACL_FLOAT, ACL_FORMAT_NDHWC);
+    SetPlatformSocVersion(SocVersion::ASCEND950);
+
+    auto ut = OP_API_UT(aclnnUpsampleTrilinear3d,
+                        INPUT(self_desc, output_size_desc, align_coreners, scales_d, scales_h, scales_w),
+                        OUTPUT(out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    SetPlatformSocVersion(SocVersion::ASCEND910B);
+}

@@ -17,3 +17,10 @@ foreach(SUB_DIR ${CURRENT_DIRS})
         add_subdirectory(${SUB_DIR})
     endif()
 endforeach()
+
+add_kernel_sources(
+    KERNEL_SRC upsample_bicubic2d_aa_grad_apt.cpp
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
+    AUTO_SYNC false
+    OPTIONS "-DENABLE_CV_COMM_VIA_SSBUF=true"
+)

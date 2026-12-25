@@ -15,6 +15,7 @@
 
 #include "log/log.h"
 #include "platform/platform_ascendc.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "op_host/tiling_util.h"
 #include "op_host/tiling_templates_registry.h"
 #include "objdetect/yolo/op_kernel/arch35/yolo_tiling_data.h"
@@ -310,15 +311,14 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
     // Dynamic UB budget of the general vector path (queues + 6 float tile buffers at
     // YOLO_SIMD_BLOCK points, measured ~80 KiB for fp32).
     constexpr uint64_t GENERAL_SIMD_UB_BYTES = 96 * 1024;
-    bool socIs950 = false;
+    bool isRegBase = false;
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     if (platformInfo != nullptr) {
-        platform_ascendc::PlatformAscendC ascendcPlatform(platformInfo);
-        socIs950 = (ascendcPlatform.GetSocVersion() == platform_ascendc::SocVersion::ASCEND950);
+        isRegBase = Ops::Cv::OpTiling::IsRegbaseSocVersion(context);
     }
     auto xDesc = context->GetInputDesc(0);
     const bool isFloat32 = (xDesc != nullptr && xDesc->GetDataType() == ge::DT_FLOAT);
-    bool useChannelPermute = (yoloMode == YOLO_MODE_1 && socIs950 && ubSize >= CHANNEL_PERMUTE_MIN_UB && isFloat32);
+    bool useChannelPermute = (yoloMode == YOLO_MODE_1 && isRegBase && ubSize >= CHANNEL_PERMUTE_MIN_UB && isFloat32);
 
     // Core splitting: two-step method
     int64_t totalPoints = 0;
@@ -390,7 +390,7 @@ static ge::graphStatus YoloTilingFunc(gert::TilingContext* context)
     }
 
     // General vector path: all modes / dtypes / geometries on Ascend950 when UB allows.
-    bool useSimd = (!useChannelPermute && socIs950 &&
+    bool useSimd = (!useChannelPermute && isRegBase &&
                     ubSize >= DCACHE_SIZE + STATIC_UB_ESTIMATE + GENERAL_SIMD_UB_BYTES);
     tiling->useSimd = useSimd ? 1 : 0;
 
