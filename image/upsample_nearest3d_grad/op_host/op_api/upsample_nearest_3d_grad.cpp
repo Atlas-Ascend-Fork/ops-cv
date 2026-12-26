@@ -26,6 +26,7 @@
 #include "opdev/platform.h"
 #include "aclnn_kernels/cast.h"
 #include "op_api/aclnn_check.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 
@@ -126,7 +127,7 @@ const aclTensor* UpsampleNearest3dGradNcdhw(const aclTensor* gradOut, const aclI
                                     OP_ATTR(inputSize, outputSize, castScales));
         return gradInput;
     }
-    if (CheckNearest3dGradScales(gradOut, inputSize, castScales) && (curArch == NpuArch::DAV_2201) &&
+    if (CheckNearest3dGradScales(gradOut, inputSize, castScales) && (curArch == Ops::Base::DAV_2201) &&
         CheckType(dataType, AICORE_DTYPE_SUPPORT_LIST)) {
         return UpsampleNearest3dGradAICORE(gradOut, outputSize, inputSize, castScales, gradInputStorageShape,
                                            gradInputOriginalShape, executor);

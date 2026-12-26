@@ -28,6 +28,7 @@
 #include "upsample_nearest_exact3d.h"
 #include "op_api/aclnn_check.h"
 #include "aclnn_upsample_nearest_exact3d.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -69,7 +70,7 @@ static bool CheckNotNull(const aclTensor* self, const aclIntArray* outputSize, c
 static bool CheckDtypeValid(const aclTensor* self, const aclTensor* out)
 {
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch == NpuArch::DAV_2002) {
+    if (curArch == Ops::Base::DAV_2002) {
         OP_CHECK_DTYPE_NOT_SUPPORT(self, ASCEND310P_DTYPE_SUPPORT_LIST, return false);
     } else if (IsRegBase(curArch)) {
         OP_CHECK_DTYPE_NOT_SUPPORT(self, DTYPE_SUPPORT_LIST_REGBASE, return false);
