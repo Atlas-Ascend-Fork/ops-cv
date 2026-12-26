@@ -101,7 +101,7 @@ static graphStatus InferDataType4Ssim(gert::InferDataTypeContext* context)
         OP_LOGE(context, "x1 and x2 must have the same dtype.");
         return GRAPH_FAILED;
     }
-    context->SetOutputDataType(SSIM_IDX_0, DT_FLOAT);
+    context->SetOutputDataType(SSIM_IDX_0, ge::DT_FLOAT);
     OP_LOGD(context, "End to do InferDataType4Ssim");
     return GRAPH_SUCCESS;
 }
