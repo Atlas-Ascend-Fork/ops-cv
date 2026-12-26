@@ -41,25 +41,25 @@
 
   Here, N of input, grid, and output are consistent; C of input and output are consistent; $H_{out}$ and $W_{out}$ of grid and output are consistent; the last dimension of grid is 2, indicating that the input pixel position information is (x, y), and the value ranges of x and y are normalized to [-1, 1], where (-1, -1) indicates the top-left corner coordinate and (1, 1) indicates the bottom-right corner coordinate.
 
-  - Formula for de-normalization:
+  - Formula for de-normalization ($x'$ and $y'$ are the de-normalized input coordinates):
     - alignCorners=true means the feature value is located at the pixel center.
 
       $$
-      x = (grid_x + 1) / 2 * (W_{in} - 1)
+      x' = (grid_x + 1) / 2 * (W_{in} - 1)
       $$
 
       $$
-      y = (grid_y +1) / 2 * (H_{in} - 1)
+      y' = (grid_y +1) / 2 * (H_{in} - 1)
       $$
 
     - alignCorners=false means the feature value is located at the pixel corner.
 
       $$
-      x = ((grid_x +1) * W_{in} - 1) / 2
+      x' = ((grid_x +1) * W_{in} - 1) / 2
       $$
 
       $$
-      y = ((grid_y +1) * H_{in} - 1) / 2
+      y' = ((grid_y +1) * H_{in} - 1) / 2
       $$
 
   - Four-corner sampling example: when the shape of input is (1, 1, 2, 2), the single-channel pixels are `[[1, 2], [3, 4]]`, and alignCorners=true, the normalized coordinates and nearest neighbor sampling results are as follows:
@@ -71,7 +71,7 @@
     | (-1, 1) | bottom-left corner | 3 |
     | (1, 1) | bottom-right corner | 4 |
 
-    When alignCorners=true, -1 and 1 are mapped to the centers of the first and last pixels, respectively. When alignCorners=false, they are mapped to the outer boundaries of the image, that is, x is -0.5 and W<sub>in</sub>-0.5, and y is -0.5 and H<sub>in</sub>-0.5. The sampling result also depends on interpolationMode and paddingMode.
+    When alignCorners=true, -1 and 1 are mapped to the centers of the first and last pixels, respectively. When alignCorners=false, they are mapped to the outer boundaries of the image, that is, $x'$ is -0.5 and W<sub>in</sub>-0.5, and $y'$ is -0.5 and H<sub>in</sub>-0.5. The sampling result also depends on interpolationMode and paddingMode.
 
   - Coordinates out of range are handled differently according to paddingMode:
 
@@ -81,26 +81,26 @@
 
   - When sampling input, different processing is applied according to interpolationMode:
 
-    - interpolationMode=0 means taking the weighted average of the four coordinates around (x, y).
+    - interpolationMode=0 means taking the weighted average of the four coordinates around (x', y').
 
       $$
       output(grad_y, grad_x) = \sum_{i=0}^{1}\sum_{j=0}^{1}{w(i, j)} * {f(x_i, y_j)}
       $$
 
       Where:
-      - $f(x_i, y_j)$ is the pixel value of the original image at $(x_i, y_j)$, and $(x_i, y_j)$ are the four coordinates surrounding (x, y).
+      - $f(x_i, y_j)$ is the pixel value of the original image at $(x_i, y_j)$, and $(x_i, y_j)$ are the four coordinates surrounding (x', y').
       - $w(i, j)$ is the weight of the four neighboring points for bilinear interpolation, calculated as:
 
         $$
           w(i) = \begin{cases}
-          1 - |x_i - x| & |x_i - x| < 1 \\
+          1 - |x_i - x'| & |x_i - x'| < 1 \\
           0 & otherwise
           \end{cases}
         $$
 
         $$
           w(j) = \begin{cases}
-          1 - |y_j - y| & |y_j - y| < 1 \\
+          1 - |y_j - y'| & |y_j - y'| < 1 \\
           0 & otherwise
           \end{cases}
         $$
@@ -109,7 +109,7 @@
         w(i, j)= w(i) * w(j)
         $$
 
-    - interpolationMode=1 means taking the coordinate value closest to (x, y) in input.
+    - interpolationMode=1 means taking the coordinate value closest to (x', y') in input.
 
       $$
       output(grad_y, grad_x) = input(y_{in}, x_{in})
@@ -118,24 +118,32 @@
       Where:
 
       $$
-      x_{in} = min(round(x),  W_{in} - 1)\\
+      x_{in} = min(round(x'),  W_{in} - 1)\\
       x_{in} = max(x_{in},  0)
       $$
 
       $$
-      y_{in} = min(round(y),  H_{in} - 1)\\
+      y_{in} = min(round(y'),  H_{in} - 1)\\
       y_{in} = max(y_{in},  0)
       $$
 
-    - interpolationMode=2 means taking the weighted average of the sixteen coordinates around (x, y).
+      Here, $x_{in}$ and $y_{in}$ are the input sampling indices clamped to the input width and height ranges, respectively.
+
+    - interpolationMode=2 means taking the weighted average of the sixteen coordinates around (x', y').
 
       $$
       {output(grad_y, grad_x)}=\sum_{i=0}^{3}\sum_{j=0}^{3}{W(i, j)}*{f(x_i, y_j)}
       $$
 
       Where:
-      - $f(x_i, y_j)$ is the pixel value of the original image at $(x_i, y_j)$, and $(x_i, y_j)$ are the sixteen coordinates surrounding (x, y).
+      - $f(x_i, y_j)$ is the pixel value of the original image at $(x_i, y_j)$, and $(x_i, y_j)$ are the sixteen coordinates surrounding (x', y').
       - $W(i, j)$ is the weight of bicubic interpolation, defined as:
+
+        $$
+        W(i, j) = W(|x_i - x'|) \cdot W(|y_j - y'|)
+        $$
+
+        where $W(d)$ is the one-dimensional cubic interpolation kernel:
 
         $$
         W(d) =\begin{cases}
@@ -145,9 +153,8 @@
         \end{cases}
         $$
 
-        Where:
+        where:
         - $a=-0.75$
-        - $d = |(x_i, y_j) - (x, y)|$
 
 ## Prototype
 

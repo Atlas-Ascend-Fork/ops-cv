@@ -36,16 +36,16 @@ extern "C" {
  * ```
  *
  * @param [in] input: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、DOUBLE，支持非连续的Tensor，数据格式支持ND。
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、DOUBLE、BFLOAT16，支持非连续的Tensor，数据格式支持ND。
  * @param [in] grid: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、DOUBLE，支持非连续的Tensor，数据格式支持ND。
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、DOUBLE、BFLOAT16，支持非连续的Tensor，数据格式支持ND。
  * @param [in] interpolationMode：host侧的int64_t， 表示插值模式，0：bilinear（双线性插值），1：nearest（最邻近插值），
  * 2（不支持）：bicubic（双三次插值）。
  * @param [in] paddingMode：host侧的int64_t，表示填充模式，即当（x,y）取值超过输入特征图采样范围时，返回一个特定值，
  * 有0：zeros、1：border、2：reflection三种模式。
  * @param [in] alignCorners：host侧的bool，表示设定特征图坐标与特征值的对应方式，设定为true时，特征值位于像素中心。
  * @param [in] out: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、DOUBLE，支持非连续的Tensor，数据格式支持ND。
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、DOUBLE、BFLOAT16，支持非连续的Tensor，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
  * @return aclnnStatus: 返回状态码。
