@@ -338,16 +338,6 @@
   </tr>
   <tr>
     <td>image</td>
-    <td><a href="../../image/sync_resize_bilinear_v2/README.md">sync_resize_bilinear_v2</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>使用双线性插值调整图像大小（sync分片语义：按全局尺寸计算scale并叠加W窗口偏移，面向多设备图像切分）。</td>
-  </tr>
-  <tr>
-    <td>image</td>
     <td><a href="../../image/resize_grad/README.md">resize_grad</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -396,7 +386,7 @@
     <td>AI Core</td>
     <td>根据最近邻插值的映射关系，将输出梯度散射回输入空间并累加。</td>
   </tr>
-    <tr>
+  <tr>
     <td>image</td>
     <td><a href="../../image/resize_trilinear/README.md">resize_trilinear</a></td>
     <td>&check;</td>
@@ -405,6 +395,7 @@
     <td>&check;</td>
     <td>AI CPU</td>
     <td>使用三线性插值将输入5-D Tensor调整到指定的新深度、新高度和新宽度。</td>
+  </tr>
   <tr>
     <td>image</td>
     <td><a href="../../image/upsample_trilinear3d/README.md">upsample_trilinear3d</a></td>
@@ -425,8 +416,7 @@
     <td>AI CPU</td>
     <td>计算UpsampleTrilinear3d的反向梯度，按三线性插值权重散射回原始分辨率。</td>
   </tr>
-  </tr>
-    <tr>
+  <tr>
     <td>image</td>
     <td><a href="../../image/resize_upsample_trilinear/README.md">resize_upsample_trilinear</a></td>
     <td>&check;</td>
@@ -446,6 +436,16 @@
       <td>AI CPU</td>
       <td>按给定输出尺寸、缩放因子和平移量对输入图像执行二维重采样。</td>
     </tr>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/sync_resize_bilinear_v2/README.md">sync_resize_bilinear_v2</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>使用双线性插值调整图像大小（sync分片语义：按全局尺寸计算scale并叠加W窗口偏移，面向多设备图像切分）。</td>
+  </tr>
     <tr>
       <td>image</td>
       <td><a href="../../image/sync_resize_bilinear_v2_grad/README.md">sync_resize_bilinear_v2_grad</a></td>
@@ -1087,7 +1087,7 @@
     <td>将YUV格式的4通道图像数据转换为RAW Bayer格式输出，同时进行伽马校正和黑电平补偿，支持binning和quad两种Bayer排列模式。</td>
   </tr>
   <tr>
-    <td>image</td>
+    <td>objdetect</td>
     <td><a href="../../objdetect/check_valid/README.md">check_valid</a></td>
     <td>&check;</td>
     <td>&check;</td>
@@ -1097,7 +1097,7 @@
     <td>检查给定的边界框（Bounding Boxes）是否位于指定的原始图片有效边界内。</td>
   </tr>
   <tr>
-    <td>image</td>
+    <td>objdetect</td>
     <td><a href="../../objdetect/decode_bbox_v2/README.md">decode_bbox_v2</a></td>
     <td>&check;</td>
     <td>&check;</td>
