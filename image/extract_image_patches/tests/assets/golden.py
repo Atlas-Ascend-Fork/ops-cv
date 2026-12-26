@@ -243,7 +243,21 @@ class ExtractImagePatchesSpec:
                 args, kwargs
             )
 
-        def __call__(self, x, *args, **kwargs):
+        def __call__(self, *args, **kwargs):
+            # The input comes first, by position; by keyword it is named x on
+            # the kernel and GEIR routes and images on the TF route.
+            if args:
+                x = args[0]
+            else:
+                for name in ("x", "images"):
+                    if name in kwargs:
+                        x = kwargs.pop(name)
+                        break
+                else:
+                    raise TypeError(
+                        "missing input x (or images) for ExtractImagePatches"
+                    )
+            args = args[1:]
             # The attributes of the call, positional or keyword; a call without
             # them uses the ones of the construction.
             if args or any(
