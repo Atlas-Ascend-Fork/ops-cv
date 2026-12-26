@@ -693,3 +693,58 @@ TEST_F(ROIAlignTiling, roi_align_tiling_total_elements_int64_overflow)
         &compileInfo, "Ascend950", 64, 262144, 4096);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
 }
+
+// 校验: N * C * H * W 超过 INT64_MAX（特征图寻址会回绕）时必须在乘法前拒绝。
+TEST_F(ROIAlignTiling, roi_align_tiling_features_elements_int64_overflow)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    const int64_t hugeH = int64_t(1) << 32;
+    const int64_t hugeW = int64_t(1) << 32;
+    gert::TilingContextPara tilingContextPara(
+        "ROIAlign",
+        {
+            {{{1, 1, hugeH, hugeW}, {1, 1, hugeH, hugeW}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{1, 5}, {1, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{1, 1, 1, 1}, {1, 1, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+            OpAttr("pooled_height", AV::CreateFrom(int64_t(1))),
+            OpAttr("pooled_width", AV::CreateFrom(int64_t(1))),
+            OpAttr("sample_num", AV::CreateFrom(int64_t(1))),
+            OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+            OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+        },
+        &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
+// 校验: H = 2^31 + 1（超过 INT32_MAX 但 N*C*H*W 未溢出）应放行，不被上限校验误拒。
+TEST_F(ROIAlignTiling, roi_align_tiling_h_above_int32_max_supported)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    const int64_t bigH = (int64_t(1) << 31) + 1;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{1, 1, bigH, 1}, {1, 1, bigH, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{1, 5}, {1, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{1, 1, 1, 1}, {1, 1, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 64, 262144, 4096);
+    string expectTilingData = "1 4294967297 1 2147483649 1 4294967297 4575657221408423937 0 ";
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, 2, expectTilingData, {0});
+}

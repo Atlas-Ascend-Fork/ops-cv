@@ -188,6 +188,16 @@ static ge::graphStatus ROIAlignTilingFunc(gert::TilingContext* context)
     int64_t H = hDim;
     int64_t W = wDim;
     int64_t K = kDim;
+    // Kernel addresses features as (batchIdx * C + c) * H * W; the feature element count must stay
+    // within int64 or the address computation wraps and reads outside the tensor. Guard the product
+    // before multiplying. This also keeps H/W free to exceed INT32_MAX, which the int64 kernel index
+    // and sampling-grid path supports, while still rejecting unaddressable shapes.
+    const std::string featuresElementCount = std::to_string(nDim) + " * " + std::to_string(cDim) + " * " +
+                                             std::to_string(hDim) + " * " + std::to_string(wDim);
+    OP_CHECK_IF(nDim > 0 && cDim > 0 && hDim > 0 && wDim > 0 && nDim > INT64_MAX / cDim / hDim / wDim,
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "features", featuresElementCount.c_str(),
+                                          "N * C * H * W must not exceed INT64_MAX"),
+                return ge::GRAPH_FAILED);
     bool featuresEmpty = featuresShape.GetDim(FEATURES_DIM_N) == 0 || H == 0 || W == 0;
     // Get attributes by index (matching REG_OP attr order):
     const gert::RuntimeAttrs* attrs = context->GetAttrs();

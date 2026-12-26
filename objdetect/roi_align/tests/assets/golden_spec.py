@@ -110,6 +110,38 @@ def _third_party_roi_align_torch(
     return [output.to(orig_dtype)]
 
 
+_MISSING = object()
+
+
+def _third_party_arg(args, kwargs, index, name, default=_MISSING):
+    """Fetch a third-party call argument by name, falling back to position.
+
+    The remote XPU server reconstructs the call from the operator schema by
+    delivering tensor inputs positionally (``*args``) and scalar/attribute
+    parameters by keyword (``**kwargs``).  Older server revisions delivered
+    more arguments positionally.  Reading by keyword name first and only then
+    falling back to the positional slot keeps these adapters independent of the
+    server's positional layout, avoiding ``IndexError: tuple index out of
+    range`` when e.g. ``aligned`` arrives as a keyword.
+
+    A missing required argument raises ``KeyError`` with the call context
+    instead of silently returning ``None``: every argument this adapter reads is
+    required by the operator schema, so a missing/renamed one is a protocol
+    mismatch that must be surfaced rather than turned into a wrong reference.
+    ``default`` may be supplied explicitly for genuinely optional arguments.
+    """
+    if name in kwargs:
+        return kwargs[name]
+    if index < len(args):
+        return args[index]
+    if default is not _MISSING:
+        return default
+    raise KeyError(
+        "third-party ROIAlign adapter: missing required argument %r "
+        "(positional args: %d, keyword args: %s)" % (name, len(args), sorted(kwargs))
+    )
+
+
 class RoiAlignKernelSpec:
     """Kernel / GEIR 流程 — golden 收到 numpy.ndarray，third_party 收到 torch.Tensor"""
 
@@ -843,18 +875,22 @@ class AclnnRoiAlignSpec:
 
     class AclnnThirdPartyImpl:
         def __call__(self, *args, **kwargs):
-            features = torch.as_tensor(args[0])
-            rois = torch.as_tensor(args[1])
-            batch_indices = torch.as_tensor(args[2]).to(rois.dtype).reshape(-1, 1)
+            features = torch.as_tensor(_third_party_arg(args, kwargs, 0, "self"))
+            rois = torch.as_tensor(_third_party_arg(args, kwargs, 1, "rois"))
+            batch_indices = (
+                torch.as_tensor(_third_party_arg(args, kwargs, 2, "batchIndices"))
+                .to(rois.dtype)
+                .reshape(-1, 1)
+            )
             boxes = torch.cat([batch_indices, rois], dim=1)
             return _third_party_roi_align_torch(
                 features,
                 boxes,
-                args[4],
-                args[5],
-                args[7],
-                args[6],
-                args[3],
+                _third_party_arg(args, kwargs, 4, "outputHeight"),
+                _third_party_arg(args, kwargs, 5, "outputWidth"),
+                _third_party_arg(args, kwargs, 7, "spatialScale"),
+                _third_party_arg(args, kwargs, 6, "samplingRatio"),
+                _third_party_arg(args, kwargs, 3, "mode"),
                 0,
             )
 
@@ -933,14 +969,14 @@ class AclnnRoiAlignV2Spec:
     class AclnnThirdPartyImpl:
         def __call__(self, *args, **kwargs):
             return _third_party_roi_align_torch(
-                torch.as_tensor(args[0]),
-                torch.as_tensor(args[1]),
-                args[2],
-                args[3],
-                args[4],
-                args[5],
+                torch.as_tensor(_third_party_arg(args, kwargs, 0, "self")),
+                torch.as_tensor(_third_party_arg(args, kwargs, 1, "boxes")),
+                _third_party_arg(args, kwargs, 2, "pooledHeight"),
+                _third_party_arg(args, kwargs, 3, "pooledWidth"),
+                _third_party_arg(args, kwargs, 4, "spatialScale"),
+                _third_party_arg(args, kwargs, 5, "samplingRatio"),
                 "avg",
-                2 if bool(args[6]) else 0,
+                2 if bool(_third_party_arg(args, kwargs, 6, "aligned")) else 0,
             )
 
     third_party = {"torch": AclnnThirdPartyImpl}
