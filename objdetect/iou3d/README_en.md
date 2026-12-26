@@ -1,11 +1,10 @@
 # Iou3D
 
-English | [简体中文](./README.md)
-
-## Product Support
+## Applicable Products
 
 | Product | Support |
 | :----------------------------------------- | :------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | √ |
 | <term>Atlas training products</term> | √ |
 
-## Function Description
+## Description
 
 - Operator function: Computes the 3D IoU matrix between two groups of 3D rotated boxes (7-DoF: `[x, y, z, w, h, d, theta]`).
 - Computation principle:
@@ -29,7 +28,7 @@ English | [简体中文](./README.md)
   In the formula, `V = w * h * d` is the box volume, and `V_inter = bev_area * real_d` is the intersection volume.
 - Three guards for numerical stability: `epsilon = 1e-6` is added to the denominator to prevent division by zero; the Z-axis overlap is clamped to a non-negative value; the area of a degenerate polygon (with fewer than 3 vertices) is set to 0.
 
-## Parameter Description
+## Parameters
 
 <table style="table-layout: fixed; width: 1005px"><colgroup>
 <col style="width: 170px">
@@ -78,13 +77,13 @@ English | [简体中文](./README.md)
 - Data types: `bboxes`, `gtboxes`, and `iou` must all be float32.
 - Fixed channel of 7: `bboxes.shape[1]` and `gtboxes.shape[1]` must equal 7 (7-DoF). Otherwise, the operator rejects the input.
 - Upper limit of K:
-  - <term>Ascend 950PR&950DT products</term>: The new implementation no longer limits `K <= 2000`. However, B, N, and K must not exceed the `uint32_t` range, and the number of pairs processed by each core cannot exceed the `uint32_t` range.
+  - <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: The new implementation no longer limits `K <= 2000`. However, B, N, and K must not exceed the `uint32_t` range, and the number of pairs processed by each core cannot exceed the `uint32_t` range.
   - Other supported products use the historical implementation, which requires `K <= 2000`.
 - Invalid box ordering: Within the same batch, invalid boxes (`w * h * d = 0`) cannot be placed before valid boxes.
 - Broadcast is not supported. The two inputs must be independent rank-3 ND tensors, and only the batch dimension B must be the same.
-- <term>Ascend 950PR&950DT products</term>: Graph mode supports dynamic shapes (-1 indicates an unknown dimension) and dynamic ranks (-2 indicates an unknown rank).
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: Graph mode supports dynamic shapes (-1 indicates an unknown dimension) and dynamic ranks (-2 indicates an unknown rank).
 
-## Invocation
+## Invocation Description
 
 | Invocation Method | Sample | Description |
 | ------------ | ------------ | ------------ |

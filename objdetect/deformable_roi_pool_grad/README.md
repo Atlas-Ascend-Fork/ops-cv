@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                     |     √    |
 | <term>Ascend 950PR&950DT系列产品</term>                     |     √    |
 | <term>Atlas A3系列产品</term>    |    √     |
 | <term>Atlas A2系列产品</term>    |    √     |
@@ -139,15 +140,15 @@ $$
 
 ## 约束说明
 
-- 支持<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>；<term>Atlas 200I/500 A2推理产品</term>不在支持范围内。<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>由CANN兼容交付中的既有TBE实现提供，本目录新增SIMT Kernel仅面向<term>Ascend 950PR&950DT系列产品</term>。
+- 支持<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>；<term>Atlas 200I/500 A2推理产品</term>不在支持范围内。<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>由CANN兼容交付中的既有TBE实现提供，本目录新增SIMT Kernel面向<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>。
 - 所有张量注册格式均为ND；文中NCHW仅描述逻辑轴顺序。
 - 输入`grad`、`x`、`rois`、非空`offset`及输出的数据类型必须一致，只支持FLOAT。
 - `grad`和`x`必须为4维张量，`rois`必须为`(N, 5)`；要求`grad.N==rois.N`、`grad.C==x.C`。
 - 所有Kernel维度必须可由INT32表示，`x.H*x.W`不得超过INT32_MAX；`output_size`必须恰有两个`[1, INT32_MAX]`范围内的元素，并与`grad`的`pH/pW`一致。
 - 非空`offset`必须为`(N, 2, pH, pW)`；无输入、0维占位或rank-1的`{0}`占位均按空`offset`处理。
 - `spatial_scale`必须为有限正数；`sampling_ratio`的支持范围为`[0, 46340]`；`gamma`必须为有限数。
-- `rois`格式为`[batch_ind, x1, y1, x2, y2]`，合法输入的`batch_ind`应为`[0, B)`内的整数。<term>Ascend 950PR&950DT系列产品</term>防御路径在`B>0`时将非有限batch index视为0、将越界值夹到`[0, B-1]`，小数按向零截断；ROI坐标非有限时按0参与计算。`B=0`时两个梯度输出均为零/空张量。
-- 非空`offset`中的非有限值按0确定采样位置，对应方向的`grad_offset`写0；该防御语义与正向<term>Ascend 950PR&950DT系列产品</term>实现一致。
+- `rois`格式为`[batch_ind, x1, y1, x2, y2]`，合法输入的`batch_ind`应为`[0, B)`内的整数。<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>防御路径在`B>0`时将非有限batch index视为0、将越界值夹到`[0, B-1]`，小数按向零截断；ROI坐标非有限时按0参与计算。`B=0`时两个梯度输出均为零/空张量。
+- 非空`offset`中的非有限值按0确定采样位置，对应方向的`grad_offset`写0；该防御语义与正向<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>实现一致。
 - `sampling_ratio=0`时，自适应采样数为`ceil(roi_size/pooled_size)`；结果非有限、非正或单方向超过46340时，该ROI不产生有效采样。
 - 采样坐标非有限或超出`[-1, H] × [-1, W]`时跳过该采样点。
 - `grad_x`使用单份FLOAT workspace，用户workspace上限为2GiB；超过上限时Tiling返回失败。

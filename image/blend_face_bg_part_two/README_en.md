@@ -1,11 +1,10 @@
 # BlendFaceBgPartTwo
 
-English | [简体中文](./README.md)
-
-## Product Support
+## Applicable Products
 
 |Product | Supported |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | √ |
 | <term>Atlas training products</term> | √ |
 
-## Function Description
+## Description
 
 - Operator function: This operator performs Alpha blending of the normalized accumulated face image and the background image (the second part of the BlendFaceBg process).
 - Computation formula:
@@ -39,7 +38,7 @@ English | [简体中文](./README.md)
   - bg_img: background image, which supports the float32 or uint8 type (uint8 is converted to float32 inside the operator)
   - epsilon: a small value that prevents division by zero. The default value is 1e-12
 
-## Parameter Description
+## Parameters
 
 <table style="undefined;table-layout: fixed; width: 1005px"><colgroup>
   <col style="width: 170px">

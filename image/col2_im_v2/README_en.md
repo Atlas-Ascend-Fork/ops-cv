@@ -1,11 +1,10 @@
 # Col2ImV2
 
-English | [简体中文](./README.md)
-
-## Product Support
+## Applicable Products
 
 | Product | Supported |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | × |
 | <term>Atlas training products</term> | × |
 
-## Function Description
+## Description
 
 - Operator function: This operator rearranges and combines sliding window local blocks (columns) into a batched image tensor. This is the col2im/fold computation. The output uses the output-centric sliding window mode. When multiple sliding windows cover the same output position, the operator accumulates the values. Output positions that no sliding window covers are 0.
 
@@ -29,7 +28,7 @@ $$
 
 The summation subscripts must satisfy $h = h\_col \times strideH - padH + h\_k \times dilH$, and $w$ follows the same rule. The formula for computing $wo$ is symmetric to that of $ho$.
 
-## Parameter Description
+## Parameters
 
 <table style="undefined;table-layout: fixed; width: 980px"><colgroup>
   <col style="width: 100px">

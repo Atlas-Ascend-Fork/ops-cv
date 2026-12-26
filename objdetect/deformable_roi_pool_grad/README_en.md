@@ -1,11 +1,10 @@
 # DeformableRoiPoolGrad
 
-English | [简体中文](./README.md)
-
-## Product Support
+## Applicable Products
 
 | Product                                                     | Supported |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                     |     √    |
 | <term>Ascend 950PR&950DT products</term>                     |     √    |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>    |    √     |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term>                               |    ×     |
 | <term>Atlas training products</term>                               |    ×     |
 
-## Function Description
+## Description
 
 - Operator function: DeformableRoiPoolGrad is the backward gradient operator of DeformableRoiPool (deformable region of interest pooling) and is used in training scenarios. It receives the upstream gradient `grad`, and combines the forward inputs `x` (feature map), `rois`, and `offset` to calculate the gradient `grad_x` of `feature_map` and the gradient `grad_offset` of `offset`.
 
@@ -49,7 +48,7 @@ $$
 \text{ogy} = \gamma \cdot \text{roi\_height} \cdot \text{grad\_output\_this\_bin} \cdot (\text{input}_{11} \cdot l_x + \text{input}_{01} \cdot (x_{high} - x_c) + \text{input}_{10} \cdot (-l_x) + \text{input}_{00} \cdot (x_c - x_{high}))
 $$
 
-## Parameter Description
+## Parameters
 
 <table style="undefined;table-layout: fixed; width: 980px"><colgroup>
   <col style="width: 120px">
@@ -141,15 +140,15 @@ $$
 
 ## Constraints
 
-- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term> are supported; <term>Atlas 200I/500 A2 inference products</term> are not within the support scope. <term>Atlas A3 products</term> and <term>Atlas A2 products</term> are provided by the existing TBE implementation in the CANN compatible delivery, and the newly added SIMT Kernel in this directory is only for <term>Ascend 950PR&950DT products</term>.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term> are supported; <term>Atlas 200I/500 A2 inference products</term> are not within the support scope. <term>Atlas A3 products</term> and <term>Atlas A2 products</term> are provided by the existing TBE implementation in the CANN compatible delivery, and the newly added SIMT Kernel in this directory targets <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>.
 - The registered format of all tensors is ND; NCHW in this document only describes the logical axis order.
 - The data types of the inputs `grad`, `x`, `rois`, non-empty `offset`, and the outputs must be the same, and only FLOAT is supported.
 - `grad` and `x` must be 4D tensors, and `rois` must be `(N, 5)`. The following requirements must be met: `grad.N==rois.N` and `grad.C==x.C`.
 - All Kernel dimensions must be representable by INT32, and `x.H*x.W` must not exceed INT32_MAX. `output_size` must contain exactly two elements within the range `[1, INT32_MAX]`, and the values must be the same as the `pH/pW` of `grad`.
 - A non-empty `offset` must be `(N, 2, pH, pW)`; no input, a 0-dimension placeholder, or a rank-1 `{0}` placeholder is all processed as an empty `offset`.
 - `spatial_scale` must be a finite positive number; the support range of `sampling_ratio` is `[0, 46340]`; `gamma` must be a finite number.
-- The format of `rois` is `[batch_ind, x1, y1, x2, y2]`, and the `batch_ind` of valid inputs should be an integer within `[0, B)`. In the defense path of <term>Ascend 950PR&950DT products</term>, when `B>0`, a non-finite batch index is treated as 0, an out-of-range value is clipped to `[0, B-1]`, and a decimal is truncated toward zero. A non-finite ROI coordinate participates in the calculation as 0. When `B=0`, both gradient outputs are zero/empty tensors.
-- A non-finite value in a non-empty `offset` determines the sampling position as 0, and the `grad_offset` in the corresponding direction is written as 0. This defense semantics is consistent with the forward <term>Ascend 950PR&950DT products</term> implementation.
+- The format of `rois` is `[batch_ind, x1, y1, x2, y2]`, and the `batch_ind` of valid inputs should be an integer within `[0, B)`. In the defense path of <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, when `B>0`, a non-finite batch index is treated as 0, an out-of-range value is clipped to `[0, B-1]`, and a decimal is truncated toward zero. A non-finite ROI coordinate participates in the calculation as 0. When `B=0`, both gradient outputs are zero/empty tensors.
+- A non-finite value in a non-empty `offset` determines the sampling position as 0, and the `grad_offset` in the corresponding direction is written as 0. This defense semantics is consistent with the forward <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> implementation.
 - When `sampling_ratio=0`, the adaptive number of sampling points is `ceil(roi_size/pooled_size)`. If the result is non-finite, not positive, or exceeds 46340 in a single direction, the ROI does not generate valid sampling.
 - If a sampling coordinate is non-finite or exceeds `[-1, H] × [-1, W]`, the sampling point is skipped.
 - `grad_x` uses a single FLOAT workspace, and the upper limit of the user workspace is 2GiB. If the limit is exceeded, Tiling returns a failure.

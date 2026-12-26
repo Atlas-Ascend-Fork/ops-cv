@@ -1,11 +1,10 @@
 # IMGWarpResize
 
-English | [简体中文](./README.md)
-
-## Product Support
+## Applicable Products
 
 | Product | Supported |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -13,7 +12,7 @@ English | [简体中文](./README.md)
 | <term>Atlas inference products</term> | × |
 | <term>Atlas training products</term> | × |
 
-## Function Description
+## Description
 
 - Operator function: This is an image bilinear interpolation sampling operator. It is used for image warp resizing in OCR scenarios. It receives the preprocessed four-corner pixel values and floating-point coordinates, and computes the output pixel values through bilinear interpolation.
 
@@ -43,7 +42,7 @@ $$
 
 Here $x_{float}$ and $y_{float}$ come from warp_index, and the four-corner pixel values come from dimension 1 of img (in the order of top_left, top_right, bottom_left, bottom_right).
 
-## Parameter Description
+## Parameters
 
 <table style="undefined;table-layout: fixed; width: 980px"><colgroup>
   <col style="width: 120px">
