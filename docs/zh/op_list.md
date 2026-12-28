@@ -633,7 +633,7 @@
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>UpsampleNearest3d的反向计算。</td>
   </tr>
   <tr>
