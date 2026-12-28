@@ -14,7 +14,7 @@
 #include "level0/unsqueeze.h"
 #include "aclnn_kernels/contiguous.h"
 #include "resize_nearest_neighbor_v2.h"
-#include "image/upsample_nearest3d/op_host/op_api/upsample_nearest_3d.h"
+#include "image/upsample_nearest3d/op_api/upsample_nearest_3d.h"
 #include "aclnn/aclnn_base.h"
 #include "opdev/common_types.h"
 #include "opdev/shape_utils.h"

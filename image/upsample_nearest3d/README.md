@@ -123,4 +123,5 @@
 | aclnn API  | [test_aclnn_upsample_nearest1d_v2](examples/test_aclnn_upsample_nearest1d_v2.cpp) | 通过[aclnnUpsampleNearest1dV2](docs/aclnnUpsampleNearest1dV2.md)接口方式调用UpsampleNearest3d算子。 |
 | aclnn API  | [test_aclnn_upsample_nearest2d_v2](examples/test_aclnn_upsample_nearest2d_v2.cpp) | 通过[aclnnUpsampleNearest2dV2](docs/aclnnUpsampleNearest2dV2.md)接口方式调用UpsampleNearest3d算子。 |
 | aclnn API  | [test_aclnn_upsample_nearest3d](examples/test_aclnn_upsample_nearest3d.cpp) | 通过[aclnnUpsampleNearest3d](docs/aclnnUpsampleNearest3d.md)接口方式调用UpsampleNearest3d算子。 |
-| GE图模式 | -  | 通过[算子IR](op_graph/upsample_nearest3d_proto.h)构图方式调用UpsampleNearest3d算子。         |
+| GE图模式（AI Core） | - | 通过[算子IR](op_graph/upsample_nearest3d_proto.h)构图方式调用UpsampleNearest3d算子。         |
+| GE图模式（AI CPU） | [test_geir_upsample_nearest3d_aicpu](examples/test_geir_upsample_nearest3d_aicpu.cpp) | 通过[算子IR](op_graph/upsample_nearest3d_proto.h)构图方式调用UpsampleNearest3d算子的AI CPU路径（`op_kernel_aicpu/`，输入输出支持FLOAT32、FLOAT16、FLOAT64、UINT8）。         |

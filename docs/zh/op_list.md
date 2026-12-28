@@ -623,7 +623,7 @@
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>对由多个输入通道组成的输入信号应用最近邻插值算法进行上采样。</td>
   </tr>
   <tr>

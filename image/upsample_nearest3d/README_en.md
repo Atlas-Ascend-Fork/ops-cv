@@ -125,4 +125,5 @@ English | [简体中文](./README.md)
 | aclnn API  | [test_aclnn_upsample_nearest1d_v2](examples/test_aclnn_upsample_nearest1d_v2.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest1dV2](docs/aclnnUpsampleNearest1dV2_en.md) API. |
 | aclnn API  | [test_aclnn_upsample_nearest2d_v2](examples/test_aclnn_upsample_nearest2d_v2.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest2dV2](docs/aclnnUpsampleNearest2dV2_en.md) API. |
 | aclnn API  | [test_aclnn_upsample_nearest3d](examples/test_aclnn_upsample_nearest3d.cpp) | Call the UpsampleNearest3d operator through the [aclnnUpsampleNearest3d](docs/aclnnUpsampleNearest3d_en.md) API. |
-| GE graph mode | - | Call the UpsampleNearest3d operator by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_proto.h) mode. |
+| GE graph mode (AI Core) | - | Call the UpsampleNearest3d operator by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_proto.h) mode. |
+| GE graph mode (AI CPU) | [test_geir_upsample_nearest3d_aicpu](examples/test_geir_upsample_nearest3d_aicpu.cpp) | Call the AI CPU path of the UpsampleNearest3d operator by constructing a graph in the [operator IR](op_graph/upsample_nearest3d_proto.h) mode (`op_kernel_aicpu/`; the input and output support FLOAT32, FLOAT16, FLOAT64, and UINT8). |

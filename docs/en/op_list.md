@@ -625,7 +625,7 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Applies the nearest-neighbor interpolation algorithm to upsample an input signal composed of multiple input channels.</td>
   </tr>
   <tr>

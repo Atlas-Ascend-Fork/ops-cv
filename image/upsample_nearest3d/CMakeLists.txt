@@ -17,3 +17,8 @@ foreach(SUB_DIR ${CURRENT_DIRS})
         add_subdirectory(${SUB_DIR})
     endif()
 endforeach()
+
+# op_api/infershape/tiling/def 由根级统一收集（op_host 不再单独 add_modules_sources，
+# 避免先注册 already-compiled 导致本调用被跳过）；HOSTCPU TRUE 将 op_kernel_aicpu/*_aicpu.cpp
+# 编入 built-in 包 host 常量折叠库（opsFlag=OPEN 需要对应 host kernel，见 cmake/func.cmake）
+add_all_modules_sources(OPTYPE upsample_nearest3d ACLNNTYPE aclnn_exclude HOSTCPU TRUE)
