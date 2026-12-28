@@ -61,6 +61,12 @@ template <typename T>
 __simd_vf__ inline void CornerVF(__ubuf__ T* dst0, __ubuf__ T* dst1, __ubuf__ T* cy, __ubuf__ T* h, T halfVal,
                                  uint32_t count, uint16_t repeatTimes);
 
+template <typename T>
+__simd_vf__ inline void Deinterleave4(__ubuf__ T* dst, __ubuf__ T* src, uint32_t count, uint32_t stride);
+
+template <typename T>
+__simd_vf__ inline void Interleave4(__ubuf__ T* dst, __ubuf__ T* src, uint32_t count, uint32_t stride);
+
 template <typename T, int LAYOUT>
 class DecodeBboxV2Kernel {
     static constexpr bool NEED_CAST = !std::is_same<T, float>::value;
@@ -78,6 +84,7 @@ class DecodeBboxV2Kernel {
     int32_t evVToMte3_ = 0;
     int32_t evMte3ToMte2_ = 0;
     int32_t evMte3ToS_ = 0;
+    int32_t evVToMte2_ = 0;
 
 public:
     __aicore__ inline DecodeBboxV2Kernel() {}
@@ -113,6 +120,7 @@ public:
         evVToMte3_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(AscendC::HardEvent::V_MTE3));
         evMte3ToMte2_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(AscendC::HardEvent::MTE3_MTE2));
         evMte3ToS_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(AscendC::HardEvent::MTE3_S));
+        evVToMte2_ = static_cast<int32_t>(GetTPipePtr()->FetchEventID(AscendC::HardEvent::V_MTE2));
     }
 
     __aicore__ inline void Process()
@@ -182,18 +190,31 @@ private:
         const uint32_t cap = static_cast<uint32_t>(stride);
 
         if constexpr (LAYOUT == DECODE_BBOX_V2_LAYOUT_N4) {
-            AscendC::DataCopyExtParams params(static_cast<uint16_t>(N), static_cast<uint32_t>(sizeof(T)),
-                                              static_cast<int64_t>((kElemsPerBox - 1) * sizeof(T)), 0, 0);
+            // N4 contiguous coalesced load: read the whole interleaved (N,4) row in one block,
+            // then deinterleave in UB (no additional GM access). Channel-separated UB layout is
+            // preserved (channel c at buf[c*stride], stride = ChanStride()).
+            AscendC::DataCopyExtParams params;
+            params.blockCount = 1;
+            params.blockLen = static_cast<uint32_t>(N * kElemsPerBox * sizeof(T));
+            params.srcStride = 0;
+            params.dstStride = 0;
+            auto tmp = buf_[2].template Get<T>();
             auto boxesUb = buf_[0].template Get<T>();
-            for (int c = 0; c < kElemsPerBox; c++) {
-                AscendC::DataCopyPad<T, AscendC::PaddingMode::Compact>(boxesUb[static_cast<uint32_t>(c) * cap],
-                                                                       gmIn_[0][elemBase + c], params, pad);
-            }
             auto ancUb = buf_[1].template Get<T>();
-            for (int c = 0; c < kElemsPerBox; c++) {
-                AscendC::DataCopyPad<T, AscendC::PaddingMode::Compact>(ancUb[static_cast<uint32_t>(c) * cap],
-                                                                       gmIn_[1][elemBase + c], params, pad);
-            }
+
+            AscendC::DataCopyPad<T, AscendC::PaddingMode::Compact>(tmp, gmIn_[0][elemBase], params, pad);
+            AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(evMte2ToV_);
+            AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(evMte2ToV_);
+            asc_vf_call<Deinterleave4<T>>((__ubuf__ T*)boxesUb.GetPhyAddr(), (__ubuf__ T*)tmp.GetPhyAddr(),
+                                          static_cast<uint32_t>(N), static_cast<uint32_t>(stride));
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(evVToMte2_);
+            AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(evVToMte2_);
+
+            AscendC::DataCopyPad<T, AscendC::PaddingMode::Compact>(tmp, gmIn_[1][elemBase], params, pad);
+            AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(evMte2ToV_);
+            AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(evMte2ToV_);
+            asc_vf_call<Deinterleave4<T>>((__ubuf__ T*)ancUb.GetPhyAddr(), (__ubuf__ T*)tmp.GetPhyAddr(),
+                                          static_cast<uint32_t>(N), static_cast<uint32_t>(stride));
         } else {
             AscendC::DataCopyExtParams params;
             params.blockCount = 1;
@@ -219,6 +240,17 @@ private:
             ComputeFp16(boxCount);
         } else {
             ComputeFp32(boxCount);
+        }
+        if constexpr (LAYOUT == DECODE_BBOX_V2_LAYOUT_N4) {
+            // N4: re-interleave the channel-separated output back to the interleaved (N,4) layout
+            // in a scratch buffer (reuse the free boxes buffer), so CopyOut can do one coalesced
+            // contiguous UB->GM write. The existing V_MTE3 event in ProcessTile already orders this
+            // V work before the MTE3 CopyOut.
+            int64_t stride = ChanStride();
+            auto outUb = buf_[2].template Get<T>();
+            auto tmp = buf_[0].template Get<T>();
+            asc_vf_call<Interleave4<T>>((__ubuf__ T*)tmp.GetPhyAddr(), (__ubuf__ T*)outUb.GetPhyAddr(),
+                                        static_cast<uint32_t>(boxCount), static_cast<uint32_t>(stride));
         }
     }
 
@@ -332,12 +364,15 @@ private:
         const uint32_t cap = static_cast<uint32_t>(s);
 
         if constexpr (LAYOUT == DECODE_BBOX_V2_LAYOUT_N4) {
-            AscendC::DataCopyExtParams params(static_cast<uint16_t>(N), static_cast<uint32_t>(sizeof(T)), 0,
-                                              static_cast<int64_t>((kElemsPerBox - 1) * sizeof(T)), 0);
-            for (int c = 0; c < kElemsPerBox; c++) {
-                AscendC::DataCopyPad<T, AscendC::PaddingMode::Compact>(gmOut_[0][elemBase + c],
-                                                                       outUb[static_cast<uint32_t>(c) * cap], params);
-            }
+            // N4 coalesced store: the interleaved (N,4) row was already staged in buf_[0] by the
+            // Interleave4 step at the end of Compute; write it back in one contiguous block.
+            AscendC::DataCopyExtParams params;
+            params.blockCount = 1;
+            params.blockLen = static_cast<uint32_t>(N * kElemsPerBox * sizeof(T));
+            params.srcStride = 0;
+            params.dstStride = 0;
+            auto tmp = buf_[0].template Get<T>();
+            AscendC::DataCopyPad<T, AscendC::PaddingMode::Compact>(gmOut_[0][elemBase], tmp, params);
         } else {
             AscendC::DataCopyExtParams params;
             params.blockCount = 1;
@@ -471,6 +506,69 @@ __simd_vf__ inline void CornerVF(__ubuf__ T* dst0, __ubuf__ T* dst1, __ubuf__ T*
         AscendC::Reg::Add(y1Reg, cyReg, hHalfReg, mask);
         AscendC::Reg::StoreAlign(dst0 + off, y0Reg, mask);
         AscendC::Reg::StoreAlign(dst1 + off, y1Reg, mask);
+    }
+}
+
+template <typename T>
+__simd_vf__ inline void Deinterleave4(__ubuf__ T* dst, __ubuf__ T* src, uint32_t count, uint32_t stride)
+{
+    // interleaved (N,4) src[i*4+c] -> channel-separated dst[c*stride + i].
+    // Gather index for channel c: idx[lane] = (base+lane)*4 + c. Uses the vector Gather frontend
+    // (RegBase vgather) which reads only UB (no additional GM access).
+    using SignedIdx = typename std::conditional<sizeof(T) <= 2, int16_t, int32_t>::type;
+    using UnsignedIdx = typename std::conditional<sizeof(T) <= 2, uint16_t, uint32_t>::type;
+    constexpr uint32_t VL = 256U / sizeof(SignedIdx);
+
+    uint32_t remaining = count;
+    uint32_t base = 0;
+    while (remaining > 0) {
+        uint32_t chunk = (remaining > VL) ? VL : remaining;
+        uint32_t maskCount = chunk;
+        AscendC::Reg::MaskReg mask = AscendC::Reg::UpdateMask<SignedIdx>(maskCount);
+        for (uint32_t c = 0; c < kElemsPerBox; ++c) {
+            AscendC::Reg::RegTensor<SignedIdx> idx;
+            AscendC::Reg::RegTensor<T> chan;
+            AscendC::Reg::Arange(idx, static_cast<SignedIdx>(0));
+            AscendC::Reg::Muls(idx, idx, static_cast<SignedIdx>(kElemsPerBox), mask);
+            AscendC::Reg::Adds(idx, idx, static_cast<SignedIdx>(base * kElemsPerBox + c), mask);
+            AscendC::Reg::Gather(chan, src, (AscendC::Reg::RegTensor<UnsignedIdx>&)idx, mask);
+            AscendC::Reg::StoreAlign(dst + c * stride + base, chan, mask);
+        }
+        remaining -= chunk;
+        base += chunk;
+    }
+}
+
+template <typename T>
+__simd_vf__ inline void Interleave4(__ubuf__ T* dst, __ubuf__ T* src, uint32_t count, uint32_t stride)
+{
+    // channel-separated src[c*stride + i] -> interleaved (N,4) dst[i*4+c].
+    // Scatter index for channel c: idx[lane] = (base+lane)*4 + c. RegBase vscatter, UB only.
+    // The channel read also uses a masked Gather (ridx[lane] = base + lane) so the last
+    // partial chunk never reads past the end of buf_[2] (no unmasked LoadAlign).
+    using SignedIdx = typename std::conditional<sizeof(T) <= 2, int16_t, int32_t>::type;
+    using UnsignedIdx = typename std::conditional<sizeof(T) <= 2, uint16_t, uint32_t>::type;
+    constexpr uint32_t VL = 256U / sizeof(SignedIdx);
+
+    uint32_t remaining = count;
+    uint32_t base = 0;
+    while (remaining > 0) {
+        uint32_t chunk = (remaining > VL) ? VL : remaining;
+        uint32_t maskCount = chunk;
+        AscendC::Reg::MaskReg mask = AscendC::Reg::UpdateMask<SignedIdx>(maskCount);
+        for (uint32_t c = 0; c < kElemsPerBox; ++c) {
+            AscendC::Reg::RegTensor<SignedIdx> ridx;
+            AscendC::Reg::RegTensor<SignedIdx> idx;
+            AscendC::Reg::RegTensor<T> chan;
+            AscendC::Reg::Arange(ridx, static_cast<SignedIdx>(0));
+            AscendC::Reg::Adds(ridx, ridx, static_cast<SignedIdx>(base), mask);
+            AscendC::Reg::Gather(chan, src + c * stride, (AscendC::Reg::RegTensor<UnsignedIdx>&)ridx, mask);
+            AscendC::Reg::Muls(idx, ridx, static_cast<SignedIdx>(kElemsPerBox), mask);
+            AscendC::Reg::Adds(idx, idx, static_cast<SignedIdx>(c), mask);
+            AscendC::Reg::Scatter(dst, chan, (AscendC::Reg::RegTensor<UnsignedIdx>&)idx, mask);
+        }
+        remaining -= chunk;
+        base += chunk;
     }
 }
 
