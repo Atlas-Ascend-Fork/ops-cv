@@ -382,7 +382,7 @@ __aicore__ inline void UpSampleNearestExact2dGradTranspose<T, BigToSmall, WAlign
             for (int64_t n = idxInfo.batch; n < idxInfo.batch + idxInfo.batchNum; n++) {
                 int64_t outOffset = (n * oh * ow + idxInfo.hIdx * ow + idxInfo.wIdx) * C0;
                 DataCopy(
-                    outTensorsGM[outOffset], dstLocal[(idxInfo.batch - n) * srcWLen * C0],
+                    outTensorsGM[outOffset], dstLocal[(n - idxInfo.batch) * srcWLen * C0],
                     {static_cast<uint16_t>(srcWLen), blockLen, 0, static_cast<uint16_t>((resizeW - 1) * blockLen)});
             }
         } else {
