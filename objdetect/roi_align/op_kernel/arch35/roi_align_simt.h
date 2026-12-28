@@ -57,11 +57,19 @@ static constexpr float BIN_CENTER_OFFSET = 0.5f;
 static constexpr int32_t ADAPTIVE_SAMPLE_NUM = 0;
 static constexpr int32_t MIN_SAMPLE_COUNT = 1;
 
+// Coordinate magnitude above which the fp32 bilinear weight error can exceed
+// the fp32 tolerance (rtol/atol = 2^-13): fp32 ulp grows as 2^-23 * |coord|.
+static constexpr float LARGE_COORD_DF_THRESHOLD = 512.0f;
+
+// Relative threshold separating spurious double-float residuals (~2^-40 after a
+// chain) from real offsets (fp32 half ulp is ~2^-24).
+static constexpr float DF_CMP_EPS_REL = 3.637978807091713e-12f; // 2^-38
+
 // ===== Double-float (Dekker) arithmetic =====
 // AIV forbids double operations.  The torchvision reference computes the ROI
-// coordinate chain in double.  For the rare ROI whose right/bottom edge sits on
-// the feature border we emulate that chain with a (hi, lo) float pair; the
-// common path stays float32.
+// coordinate chain in double.  For ROIs whose edge sits on the feature border
+// or whose coordinate magnitude is large we emulate that chain with a (hi, lo)
+// float pair; the common path stays float32.
 struct Df {
     float hi; // RN(value)
     float lo; // residual, value = hi + lo
@@ -78,6 +86,15 @@ __simt_callee__ __aicore__ inline Df DfTwoSum(float a, float b)
     return r;
 }
 
+// Integer to Df: a float32 cannot hold all bits of a large index, so keep the
+// residual in the lo component before subtracting it from a coordinate.
+__simt_callee__ __aicore__ inline Df DfFromI64(int64_t v)
+{
+    const float hi = static_cast<float>(v);
+    const float lo = static_cast<float>(v - static_cast<int64_t>(hi));
+    return DfTwoSum(hi, lo);
+}
+
 __simt_callee__ __aicore__ inline Df DfQuickTwoSum(float a, float b)
 {
     Df r;
@@ -88,16 +105,9 @@ __simt_callee__ __aicore__ inline Df DfQuickTwoSum(float a, float b)
 
 __simt_callee__ __aicore__ inline Df DfTwoProd(float a, float b)
 {
-    constexpr float split = 4097.0f; // 2^12 + 1
     Df r;
     r.hi = a * b;
-    float t = split * a;
-    const float ah = t - (t - a);
-    const float al = a - ah;
-    t = split * b;
-    const float bh = t - (t - b);
-    const float bl = b - bh;
-    r.lo = ((ah * bh - r.hi) + ah * bl + al * bh) + al * bl;
+    r.lo = fmaf(a, b, -r.hi);
     return r;
 }
 
@@ -185,6 +195,27 @@ __simt_callee__ __aicore__ inline bool DfGtConst(Df a, float c)
     return a.lo > 0.0f;
 }
 
+// Clear only the spurious residual when hi is an exact integer and lo stays
+// inside the Df chain noise band; real offsets are preserved.
+__simt_callee__ __aicore__ inline Df DfSnapSpurious(Df p)
+{
+    if (floorf(p.hi) == p.hi && fabsf(p.lo) < fmaxf(fabsf(p.hi), 1.0f) * DF_CMP_EPS_REL) {
+        return Df{p.hi, 0.0f};
+    }
+    return p;
+}
+
+// Floor of a non-negative Df using the full hi+lo value: when hi is an exact
+// integer but the real value is clearly below it, floor drops one grid cell.
+__simt_callee__ __aicore__ inline int64_t DfFloorI64(Df p)
+{
+    int64_t i = static_cast<int64_t>(p.hi);
+    if (i > 0 && static_cast<float>(i) == p.hi && p.lo < -fabsf(p.hi) * DF_CMP_EPS_REL) {
+        i -= 1;
+    }
+    return i;
+}
+
 // ===== Type conversion helpers =====
 __simt_callee__ __aicore__ inline float ToFloat(float v) { return v; }
 __simt_callee__ __aicore__ inline float ToFloat(half v) { return __half2float(v); }
@@ -248,7 +279,7 @@ __simt_callee__ __aicore__ inline float BilinearInterpolate(__gm__ const T* data
     return hy * hx * v1 + hy * lx * v2 + ly * hx * v3 + ly * lx * v4;
 }
 
-// ===== Bilinear interpolation (double-float coords, boundary ROI only) =====
+// ===== Bilinear interpolation (double-float coords, boundary/large-coordinate ROI) =====
 template <typename T>
 __simt_callee__ __aicore__ inline float BilinearInterpolateDf(__gm__ const T* data, int64_t height, int64_t width, Df y,
                                                               Df x)
@@ -271,46 +302,124 @@ __simt_callee__ __aicore__ inline float BilinearInterpolateDf(__gm__ const T* da
     if (outOfBounds) {
         return 0.0f;
     }
-    float yf = y.hi;
-    float xf = x.hi;
-    if (yf <= 0) {
-        yf = 0;
-    }
-    if (xf <= 0) {
-        xf = 0;
-    }
-    // int64 indices for the same reason as BilinearInterpolate: height/width may
-    // exceed INT32_MAX and an int32 cast of (height - 1) would go negative.
-    int64_t yLow = static_cast<int64_t>(yf);
-    int64_t xLow = static_cast<int64_t>(xf);
-    int64_t yHigh = 0;
-    int64_t xHigh = 0;
 
-    if (yLow >= height - 1) {
-        yLow = height - 1;
-        yHigh = yLow;
-        yf = static_cast<float>(yLow);
+    if constexpr (std::is_same_v<T, half>) {
+        // fp16 golden computes in float32, so keep the float32 hi-based weights.
+        float yf = y.hi;
+        float xf = x.hi;
+        if (yf <= 0) {
+            yf = 0;
+        }
+        if (xf <= 0) {
+            xf = 0;
+        }
+        // int64 indices for the same reason as BilinearInterpolate: height/width may
+        // exceed INT32_MAX and an int32 cast of (height - 1) would go negative.
+        int64_t yLow = static_cast<int64_t>(yf);
+        int64_t xLow = static_cast<int64_t>(xf);
+        int64_t yHigh = 0;
+        int64_t xHigh = 0;
+
+        if (yLow >= height - 1) {
+            yLow = height - 1;
+            yHigh = yLow;
+            yf = static_cast<float>(yLow);
+        } else {
+            yHigh = yLow + 1;
+        }
+        if (xLow >= width - 1) {
+            xLow = width - 1;
+            xHigh = xLow;
+            xf = static_cast<float>(xLow);
+        } else {
+            xHigh = xLow + 1;
+        }
+
+        float ly = yf - static_cast<float>(yLow);
+        float lx = xf - static_cast<float>(xLow);
+        float hy = 1.0f - ly;
+        float hx = 1.0f - lx;
+        float v1 = ReadAsFloat(data[yLow * width + xLow]);
+        float v2 = ReadAsFloat(data[yLow * width + xHigh]);
+        float v3 = ReadAsFloat(data[yHigh * width + xLow]);
+        float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
+
+        return hy * hx * v1 + hy * lx * v2 + ly * hx * v3 + ly * lx * v4;
     } else {
-        yHigh = yLow + 1;
-    }
-    if (xLow >= width - 1) {
-        xLow = width - 1;
-        xHigh = xLow;
-        xf = static_cast<float>(xLow);
-    } else {
-        xHigh = xLow + 1;
-    }
+        // fp32 golden computes in float64: keep the Df residual through clamping,
+        // floor and bilinear weights so large coordinates stay sub-pixel accurate.
+        if (DfLeConst(y, 0.0f)) {
+            y = Df{0.0f, 0.0f};
+        }
+        if (DfLeConst(x, 0.0f)) {
+            x = Df{0.0f, 0.0f};
+        }
+        y = DfSnapSpurious(y);
+        x = DfSnapSpurious(x);
+        int64_t yLow = DfFloorI64(y);
+        int64_t xLow = DfFloorI64(x);
+        int64_t yHigh = 0;
+        int64_t xHigh = 0;
+        const bool yEdge = yLow >= height - 1;
+        const bool xEdge = xLow >= width - 1;
+        if (yEdge) {
+            yLow = height - 1;
+            yHigh = yLow;
+        } else {
+            yHigh = yLow + 1;
+        }
+        if (xEdge) {
+            xLow = width - 1;
+            xHigh = xLow;
+        } else {
+            xHigh = xLow + 1;
+        }
+        const Df yLowDf = DfFromI64(yLow);
+        const Df xLowDf = DfFromI64(xLow);
+        if (yEdge) {
+            y = yLowDf;
+        }
+        if (xEdge) {
+            x = xLowDf;
+        }
+        const Df one = DfFromF32(1.0f);
+        const Df ly = DfSub(y, yLowDf);
+        const Df lx = DfSub(x, xLowDf);
+        const Df hy = DfSub(one, ly);
+        const Df hx = DfSub(one, lx);
+        const Df w1 = DfMul(hy, hx);
+        const Df w2 = DfMul(hy, lx);
+        const Df w3 = DfMul(ly, hx);
+        const Df w4 = DfMul(ly, lx);
+        const float v1 = ReadAsFloat(data[yLow * width + xLow]);
+        const float v2 = ReadAsFloat(data[yLow * width + xHigh]);
+        const float v3 = ReadAsFloat(data[yHigh * width + xLow]);
+        const float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
 
-    float ly = yf - static_cast<float>(yLow);
-    float lx = xf - static_cast<float>(xLow);
-    float hy = 1.0f - ly;
-    float hx = 1.0f - lx;
-    float v1 = ReadAsFloat(data[yLow * width + xLow]);
-    float v2 = ReadAsFloat(data[yLow * width + xHigh]);
-    float v3 = ReadAsFloat(data[yHigh * width + xLow]);
-    float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
-
-    return hy * hx * v1 + hy * lx * v2 + ly * hx * v3 + ly * lx * v4;
+        // DfMul products can overflow for near-FLT_MAX features; scale down by
+        // 2^2 first and clamp the convex combination back to the sampled range.
+        const float maxMagnitude = fmaxf(fmaxf(fabsf(v1), fabsf(v2)), fmaxf(fabsf(v3), fabsf(v4)));
+        constexpr float QUARTER_MAX = 0x1.fffffep125f; // FLT_MAX / 4
+        constexpr float FINITE_MAX = 0x1.fffffep127f;  // FLT_MAX
+        if (maxMagnitude > QUARTER_MAX && maxMagnitude <= FINITE_MAX) {
+            const float s1 = v1 * 0.25f;
+            const float s2 = v2 * 0.25f;
+            const float s3 = v3 * 0.25f;
+            const float s4 = v4 * 0.25f;
+            const float value = w1.hi * s1 + w2.hi * s2 + w3.hi * s3 + w4.hi * s4;
+            if (value != value) {
+                return value; // preserve NaN propagation; fminf/fmaxf ignore one NaN
+            }
+            const float lower = fminf(fminf(s1, s2), fminf(s3, s4));
+            const float upper = fmaxf(fmaxf(s1, s2), fmaxf(s3, s4));
+            return fminf(fmaxf(value, lower), upper) * 4.0f;
+        }
+        Df acc = DfMul(w1, DfFromF32(v1));
+        acc = DfAdd(acc, DfMul(w2, DfFromF32(v2)));
+        acc = DfAdd(acc, DfMul(w3, DfFromF32(v3)));
+        acc = DfAdd(acc, DfMul(w4, DfFromF32(v4)));
+        return acc.hi + acc.lo;
+    }
 }
 
 // ===== ROI coordinate computation — always in float32 =====
@@ -438,10 +547,12 @@ __simt_callee__ __aicore__ inline void ComputeRoiCoordsDf(__gm__ const T* roi, f
     count = (count > MIN_SAMPLE_COUNT) ? count : MIN_SAMPLE_COUNT;
 }
 
-// ===== Decide whether the ROI needs the double-float boundary path =====
-// The knife-edge only appears when the ROI's right/bottom edge reaches (or
-// crosses) the feature border.  Keeping this check at ROI granularity means the
-// vast majority of ROIs stay on the plain float32 path.
+// ===== Decide whether the ROI needs the double-float path =====
+// The knife-edge appears when the ROI's right/bottom edge reaches (or crosses)
+// the feature border.  Large coordinate magnitudes also need Df: the fp32
+// weight error grows with |coord| and can exceed the fp32 tolerance.  Keeping
+// this check at ROI granularity means the vast majority of ROIs stay on the
+// plain float32 path.
 template <typename T, int32_t ROI_END_MODE>
 __simt_callee__ __aicore__ inline bool IsNearRoiBoundary(__gm__ const T* roi, float spatialScale, int32_t pooledHeight,
                                                          int32_t pooledWidth, int64_t height, int64_t width)
@@ -482,7 +593,16 @@ __simt_callee__ __aicore__ inline bool IsNearRoiBoundary(__gm__ const T* roi, fl
     float binH = roiH / static_cast<float>(pooledHeight);
     float effEndW = startW + roiW;
     float effEndH = startH + roiH;
-    return (effEndW >= static_cast<float>(width) - binW) || (effEndH >= static_cast<float>(height) - binH);
+    if ((effEndW >= static_cast<float>(width) - binW) || (effEndH >= static_cast<float>(height) - binH)) {
+        return true;
+    }
+    if constexpr (std::is_same_v<T, float>) {
+        // fp16 golden computes in float32 itself, so only fp32 inputs need the
+        // double-float path for coordinate magnitude alone.
+        const float maxCoord = fmaxf(fmaxf(fabsf(startW), fabsf(effEndW)), fmaxf(fabsf(startH), fabsf(effEndH)));
+        return isfinite(maxCoord) && (maxCoord > LARGE_COORD_DF_THRESHOLD);
+    }
+    return false;
 }
 
 // ===== Average pooling aggregation — accumulates in float32 =====
@@ -629,8 +749,8 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtK
         __gm__ const T* featuresNC = features + (batchIdx * channels + c) * height * width;
         float result;
         if (IsNearRoiBoundary<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, height, width)) {
-            // ROI 右/下边界贴到 feature 边界：只有这类 ROI 走 double-float，避免
-            // float32 无法分辨 x-W ~1e-6 导致越界判定翻转。
+            // 贴边或大坐标 ROI 走 double-float：贴边避免 x-W ~1e-6 的越界判定翻转，
+            // 大坐标保留插值权重的小数位精度。
             Df roiStartW, roiStartH, binSizeH, binSizeW;
             int64_t roiBinGridH, roiBinGridW, count;
             ComputeRoiCoordsDf<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, roiStartW, roiStartH,

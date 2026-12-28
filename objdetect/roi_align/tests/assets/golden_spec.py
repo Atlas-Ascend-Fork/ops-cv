@@ -40,6 +40,230 @@ def _f32_scale(v):
     return float(np.float32(v))
 
 
+_INT32_MAX = 2**31 - 1
+
+
+def _avg_fixed_grid_overflows_int32(
+    features, rois, pooled_height, pooled_width, sample_num
+):
+    """Whether torchvision's int32 fixed sampling grid overflows.
+
+    ``torchvision.ops.roi_align`` indexes the fixed sampling grid with int32 and
+    raises ``std::vector length_error`` once the total sample count exceeds
+    ``2**31 - 1``.
+    """
+    if int(sample_num) <= 0:
+        return False
+    k = int(rois.shape[0]) if rois.dim() > 0 else 0
+    c = int(features.shape[1]) if features.dim() > 1 else 0
+    total = (
+        k
+        * max(c, 1)
+        * max(int(pooled_height), 1)
+        * max(int(pooled_width), 1)
+        * int(sample_num)
+        * int(sample_num)
+    )
+    return total > _INT32_MAX
+
+
+def _roi_align_coord_terms(coord, length):
+    """Neighbor indices and bilinear weights of a sampling coordinate.
+
+    Out-of-bounds coordinates get zero weights; non-finite and extreme
+    coordinates are clamped before rounding to keep indices in range.
+    """
+    upper = float(max(length - 1, 0))
+    out_of_bounds = ~torch.isfinite(coord) | (coord < -1.0) | (coord > float(length))
+    clamped = torch.clamp(
+        torch.nan_to_num(coord, nan=0.0, posinf=upper, neginf=0.0),
+        min=0.0,
+        max=upper,
+    )
+    low = torch.floor(clamped).long()
+    edge = low >= (length - 1)
+    last = torch.full_like(low, length - 1)
+    high = torch.where(edge, last, low + 1)
+    low = torch.where(edge, last, low)
+    clamped = torch.where(edge, low.to(clamped.dtype), clamped)
+    frac = clamped - low.to(clamped.dtype)
+    zeros = torch.zeros_like(frac)
+    return (
+        low,
+        high,
+        torch.where(out_of_bounds, zeros, 1.0 - frac),
+        torch.where(out_of_bounds, zeros, frac),
+    )
+
+
+def _roi_align_avg_large_fixed_grid(
+    features_t,
+    rois_t,
+    spatial_scale,
+    pooled_height,
+    pooled_width,
+    sample_num,
+    roi_end_mode,
+):
+    """Exact avg ROIAlign for a fixed sampling grid larger than int32 indexing.
+
+    Bilinear interpolation factorizes over the y and x axes, so averaging the x
+    samples of every (pooled) column bin first gives a 1-D interpolation of each
+    feature row, and the y samples then reduce that row combination.  This
+    evaluates the same float64 average as the direct sampling loop without
+    materializing K*C*pooled_h*pooled_w*sample_num**2 samples.
+    """
+    dtype = features_t.dtype
+    device = features_t.device
+    _, channels, height, width = features_t.shape
+    num_rois = rois_t.shape[0]
+    out = torch.zeros(
+        (num_rois, channels, pooled_height, pooled_width), dtype=dtype, device=device
+    )
+    if num_rois == 0 or pooled_height == 0 or pooled_width == 0:
+        return out
+    if height == 0 or width == 0 or sample_num <= 0:
+        return out
+
+    grid = int(sample_num)
+    ph_total = int(pooled_height)
+    pw_total = int(pooled_width)
+    scale = float(spatial_scale)
+    max_block_elems = 2_000_000
+    dtype64 = torch.float64
+    inv_samples = 1.0 / float(grid * grid)
+
+    aligned = roi_end_mode >= 2
+    adj = 1.0 if roi_end_mode == 1 else 0.0
+    offset = 0.5 if aligned else 0.0
+
+    ph_index = torch.arange(ph_total, dtype=dtype64, device=device)
+    pw_index = torch.arange(pw_total, dtype=dtype64, device=device)
+    grid_index = torch.arange(grid, dtype=dtype64, device=device) + 0.5
+
+    with torch.no_grad():
+        for n in range(num_rois):
+            batch_idx = int(rois_t[n, 0].item())
+            feat = features_t[batch_idx]
+            x1 = float(rois_t[n, 1].item())
+            y1 = float(rois_t[n, 2].item())
+            x2 = float(rois_t[n, 3].item())
+            y2 = float(rois_t[n, 4].item())
+
+            start_w = (x1 + adj) * scale - offset
+            end_w = (x2 + adj) * scale - offset
+            start_h = (y1 + adj) * scale - offset
+            end_h = (y2 + adj) * scale - offset
+            roi_w = end_w - start_w
+            roi_h = end_h - start_h
+            if not aligned:
+                if roi_w < 1.0:
+                    roi_w = 1.0
+                if roi_h < 1.0:
+                    roi_h = 1.0
+            bin_w = roi_w / float(pw_total)
+            bin_h = roi_h / float(ph_total)
+
+            off_w = (grid_index * bin_w) / float(grid)
+            off_h = (grid_index * bin_h) / float(grid)
+
+            xs = start_w + pw_index[:, None] * bin_w + off_w[None, :]
+            x_low, x_high, wx_low, wx_high = _roi_align_coord_terms(xs, width)
+
+            if height <= 65536 and channels * height * pw_total <= max_block_elems:
+                rows = torch.arange(height, dtype=torch.long, device=device)
+                direct_rows = True
+            else:
+                scan_chunk = max(1, min(ph_total, max_block_elems // max(grid, 1)))
+                parts = []
+                for ph0 in range(0, ph_total, scan_chunk):
+                    ph1 = min(ph0 + scan_chunk, ph_total)
+                    ys = start_h + ph_index[ph0:ph1, None] * bin_h + off_h[None, :]
+                    low, high, _, _ = _roi_align_coord_terms(ys, height)
+                    parts.append(low.reshape(-1))
+                    parts.append(high.reshape(-1))
+                rows = torch.unique(torch.cat(parts))
+                direct_rows = False
+
+            num_rows = int(rows.numel())
+            m_row = torch.zeros(
+                (channels, num_rows, pw_total), dtype=dtype64, device=device
+            )
+            pw_chunk = min(pw_total, max(1, max_block_elems // max(channels * grid, 1)))
+            for pw0 in range(0, pw_total, pw_chunk):
+                pw1 = min(pw0 + pw_chunk, pw_total)
+                wc = pw1 - pw0
+                xl = x_low[pw0:pw1].reshape(-1)
+                xh = x_high[pw0:pw1].reshape(-1)
+                wwl = wx_low[pw0:pw1].reshape(-1)
+                wwh = wx_high[pw0:pw1].reshape(-1)
+                row_chunk = min(
+                    num_rows,
+                    max(1, max_block_elems // max(channels * wc * grid, 1)),
+                )
+                for r0 in range(0, num_rows, row_chunk):
+                    r1 = min(r0 + row_chunk, num_rows)
+                    rc = r1 - r0
+                    row_sel = rows[r0:r1]
+                    v_low = feat[:, row_sel[:, None], xl[None, :]].to(dtype64)
+                    v_high = feat[:, row_sel[:, None], xh[None, :]].to(dtype64)
+                    contrib = v_low * wwl + v_high * wwh
+                    m_row[:, r0:r1, pw0:pw1] = contrib.reshape(
+                        channels, rc, wc, grid
+                    ).sum(dim=-1)
+
+            if ph_total * num_rows <= 16_000_000:
+                w_row = torch.zeros((ph_total, num_rows), dtype=dtype64, device=device)
+                ph_chunk = max(
+                    1,
+                    min(
+                        ph_total,
+                        max_block_elems // max(num_rows, 1),
+                        max_block_elems // max(grid, 1),
+                    ),
+                )
+                for ph0 in range(0, ph_total, ph_chunk):
+                    ph1 = min(ph0 + ph_chunk, ph_total)
+                    ys = start_h + ph_index[ph0:ph1, None] * bin_h + off_h[None, :]
+                    low, high, wy_low, wy_high = _roi_align_coord_terms(ys, height)
+                    if direct_rows:
+                        pos_low, pos_high = low, high
+                    else:
+                        pos_low = torch.searchsorted(rows, low)
+                        pos_high = torch.searchsorted(rows, high)
+                    w_row[ph0:ph1].scatter_add_(1, pos_low, wy_low)
+                    w_row[ph0:ph1].scatter_add_(1, pos_high, wy_high)
+                res = torch.einsum("pr,crw->cpw", w_row, m_row)
+                out[n] = (res * inv_samples).to(dtype)
+            else:
+                ph_chunk = max(
+                    1,
+                    min(
+                        ph_total,
+                        max_block_elems // max(channels * grid * pw_total, 1),
+                    ),
+                )
+                for ph0 in range(0, ph_total, ph_chunk):
+                    ph1 = min(ph0 + ph_chunk, ph_total)
+                    ch = ph1 - ph0
+                    ys = start_h + ph_index[ph0:ph1, None] * bin_h + off_h[None, :]
+                    low, high, wy_low, wy_high = _roi_align_coord_terms(ys, height)
+                    if direct_rows:
+                        pos_low, pos_high = low, high
+                    else:
+                        pos_low = torch.searchsorted(rows, low)
+                        pos_high = torch.searchsorted(rows, high)
+                    pl = pos_low.reshape(-1)
+                    phh = pos_high.reshape(-1)
+                    wl = wy_low.reshape(-1)[None, :, None]
+                    wh = wy_high.reshape(-1)[None, :, None]
+                    contrib = m_row[:, pl, :] * wl + m_row[:, phh, :] * wh
+                    res = contrib.reshape(channels, ch, grid, pw_total).sum(dim=2)
+                    out[n, :, ph0:ph1, :] = (res * inv_samples).to(dtype)
+
+    return out
+
+
 def _third_party_roi_align_torch(
     features,
     boxes,
@@ -88,14 +312,27 @@ def _third_party_roi_align_torch(
         if roi_end_mode == 1:
             rois = boxes_c.clone()
             rois[:, 1:5] = rois[:, 1:5] + 1.0
-        output = tv_roi_align(
-            features_c,
-            rois,
-            output_size=(pooled_height, pooled_width),
-            spatial_scale=spatial_scale,
-            sampling_ratio=sample_num,
-            aligned=(roi_end_mode >= 2),
-        )
+        if _avg_fixed_grid_overflows_int32(
+            features_c, boxes_c, pooled_height, pooled_width, sample_num
+        ):
+            output = _roi_align_avg_large_fixed_grid(
+                features_c,
+                boxes_c,
+                spatial_scale,
+                pooled_height,
+                pooled_width,
+                sample_num,
+                roi_end_mode,
+            )
+        else:
+            output = tv_roi_align(
+                features_c,
+                rois,
+                output_size=(pooled_height, pooled_width),
+                spatial_scale=spatial_scale,
+                sampling_ratio=sample_num,
+                aligned=(roi_end_mode >= 2),
+            )
     else:
         output = RoiAlignKernelSpec._roi_align_torch_compose(
             features_c,
@@ -583,19 +820,32 @@ class RoiAlignKernelSpec:
             #   0: aligned=False
             #   1: rois[:,1:5] += 1 → aligned=False
             #   >=2: aligned=True
-            tv_aligned = roi_end_mode >= 2
-            if roi_end_mode == 1:
-                rois_comp = rois_comp.clone()
-                rois_comp[:, 1:5] = rois_comp[:, 1:5] + 1.0
+            if _avg_fixed_grid_overflows_int32(
+                features_comp, rois_comp, pooled_height, pooled_width, sample_num
+            ):
+                output_t = _roi_align_avg_large_fixed_grid(
+                    features_comp,
+                    rois_comp,
+                    spatial_scale,
+                    pooled_height,
+                    pooled_width,
+                    sample_num,
+                    roi_end_mode,
+                )
+            else:
+                tv_aligned = roi_end_mode >= 2
+                if roi_end_mode == 1:
+                    rois_comp = rois_comp.clone()
+                    rois_comp[:, 1:5] = rois_comp[:, 1:5] + 1.0
 
-            output_t = tv_roi_align(
-                features_comp,
-                rois_comp,
-                output_size=(pooled_height, pooled_width),
-                spatial_scale=spatial_scale,
-                sampling_ratio=sample_num,
-                aligned=tv_aligned,
-            )
+                output_t = tv_roi_align(
+                    features_comp,
+                    rois_comp,
+                    output_size=(pooled_height, pooled_width),
+                    spatial_scale=spatial_scale,
+                    sampling_ratio=sample_num,
+                    aligned=tv_aligned,
+                )
         else:
             # max 分支：torch 小算子拼接（torchvision 不支持 max pooling）
             output_t = RoiAlignKernelSpec._roi_align_torch_compose(
@@ -797,14 +1047,27 @@ class AclnnRoiAlignSpec:
             # avg 分支：使用 torchvision.ops.roi_align 接口
             # aclnn 不暴露 roi_end_mode，固定为 0 → aligned=False
             sampling_ratio = sample_num if sample_num > 0 else -1
-            output_t = tv_roi_align(
-                features_comp,
-                rois_comp,
-                output_size=(pooled_height, pooled_width),
-                spatial_scale=spatial_scale,
-                sampling_ratio=sampling_ratio,
-                aligned=False,
-            )
+            if _avg_fixed_grid_overflows_int32(
+                features_comp, rois_comp, pooled_height, pooled_width, sample_num
+            ):
+                output_t = _roi_align_avg_large_fixed_grid(
+                    features_comp,
+                    rois_comp,
+                    spatial_scale,
+                    pooled_height,
+                    pooled_width,
+                    sample_num,
+                    roi_end_mode,
+                )
+            else:
+                output_t = tv_roi_align(
+                    features_comp,
+                    rois_comp,
+                    output_size=(pooled_height, pooled_width),
+                    spatial_scale=spatial_scale,
+                    sampling_ratio=sampling_ratio,
+                    aligned=False,
+                )
         else:
             # max 分支：torch 小算子拼接
             output_t = RoiAlignKernelSpec._roi_align_torch_compose(
