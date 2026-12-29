@@ -13,7 +13,7 @@
 
 ## 功能说明
 
-- 算子功能：对输入特征图按ROI（感兴趣区域）进行池化，在每个ROI内按空间划分为`pooled_h × pooled_w`个格子，对每个格子做最大池化，并输出池化结果及最大值在通道内的一维索引（argmax）。
+- 算子功能：对输入特征图按ROI（感兴趣区域）进行池化，在每个ROI内按空间划分为`pooled_h × pooled_w`个格子，对每个格子做最大池化，并输出池化结果及最大值在通道内的一维索引（argmax）。该算子提供 AI Core 与 AI CPU 两种实现，其中 AI CPU 实现位于 `op_kernel_aicpu`。
 
 - 计算公式：
 
@@ -184,3 +184,4 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口 | [test_aclnn_roi_pooling_with_arg_max](examples/arch35/test_aclnn_roi_pooling_with_arg_max.cpp) | 通过[aclnnRoiPoolingWithArgMax](docs/aclnnRoiPoolingWithArgMax.md)接口方式调用RoiPoolingWithArgMax算子。 |
+| 图模式调用 | [test_geir_roi_pooling_with_arg_max](examples/test_geir_roi_pooling_with_arg_max.cpp) | 通过算子IR构图方式调用RoiPoolingWithArgMax算子（AI Core/AI CPU 双实现）。 |

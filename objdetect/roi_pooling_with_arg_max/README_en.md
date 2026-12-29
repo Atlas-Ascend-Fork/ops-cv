@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function Description
 
-- Operator function: Pools the input feature map by ROI (region of interest). Within each ROI, the operator divides the space into `pooled_h × pooled_w` bins, performs max pooling on each bin, and outputs the pooling results and the 1D index (argmax) of the maximum value within the channel.
+- Operator function: Pools the input feature map by ROI (region of interest). Within each ROI, the operator divides the space into `pooled_h × pooled_w` bins, performs max pooling on each bin, and outputs the pooling results and the 1D index (argmax) of the maximum value within the channel. The operator has both AI Core and AI CPU implementations; the AI CPU implementation is located in `op_kernel_aicpu`.
 
 - Computation formula:
 
@@ -186,3 +186,4 @@ English | [简体中文](./README.md)
 | Invocation Method   | Sample Code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API | [test_aclnn_roi_pooling_with_arg_max](examples/arch35/test_aclnn_roi_pooling_with_arg_max.cpp) | Invokes the RoiPoolingWithArgMax operator through the [aclnnRoiPoolingWithArgMax](docs/aclnnRoiPoolingWithArgMax_en.md) API. |
+| Graph mode invocation | [test_geir_roi_pooling_with_arg_max](examples/test_geir_roi_pooling_with_arg_max.cpp) | Invokes RoiPoolingWithArgMax by building a graph through the operator IR (both AI Core and AI CPU implementations). |
