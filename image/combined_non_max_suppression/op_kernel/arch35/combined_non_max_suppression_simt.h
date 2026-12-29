@@ -162,10 +162,11 @@ __simt_vf__ LAUNCH_BOUND(THREAD_NUM) __aicore__
 }
 
 __simt_vf__ LAUNCH_BOUND(THREAD_NUM) __aicore__
-    void SelectClassNmsUb(__ubuf__ const float* boxes, __ubuf__ const float* scores, __ubuf__ float* selectedScores,
-                          __ubuf__ int32_t* selectedIndices, __ubuf__ int32_t* selectedCount,
-                          __ubuf__ uint8_t* suppressed, __ubuf__ float* reduceScores, __ubuf__ int32_t* reduceIndices,
-                          int32_t numBoxes, int32_t maxOutputPerClass, float iouThreshold, float scoreThreshold)
+    inline void SelectClassNmsUb(__ubuf__ const float* boxes, __ubuf__ const float* scores,
+                                 __ubuf__ float* selectedScores, __ubuf__ int32_t* selectedIndices,
+                                 __ubuf__ int32_t* selectedCount, __ubuf__ uint8_t* suppressed,
+                                 __ubuf__ float* reduceScores, __ubuf__ int32_t* reduceIndices, int32_t numBoxes,
+                                 int32_t maxOutputPerClass, float iouThreshold, float scoreThreshold)
 {
     const uint32_t tid = threadIdx.x;
     for (int32_t index = static_cast<int32_t>(tid); index < numBoxes; index += static_cast<int32_t>(blockDim.x)) {
