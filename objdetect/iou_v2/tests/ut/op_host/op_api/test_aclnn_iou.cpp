@@ -168,7 +168,6 @@ TEST_F(l2_iou_test, case_dtype_invalid_0)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -182,7 +181,6 @@ TEST_F(l2_iou_test, case_dtype_invalid_1)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -196,7 +194,6 @@ TEST_F(l2_iou_test, case_dtype_invalid_2)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -210,7 +207,6 @@ TEST_F(l2_iou_test, case_dtype_invalid_3)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -224,7 +220,6 @@ TEST_F(l2_iou_test, case_format_invalid_0)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -238,7 +233,6 @@ TEST_F(l2_iou_test, case_format_invalid_1)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -252,7 +246,6 @@ TEST_F(l2_iou_test, case_format_invalid_2)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -266,7 +259,6 @@ TEST_F(l2_iou_test, case_format_invalid_3)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iof", 0.0, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -280,7 +272,6 @@ TEST_F(l2_iou_test, case_shape_invalid_0)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.0, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -294,7 +285,6 @@ TEST_F(l2_iou_test, case_shape_invalid_1)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.0, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -308,7 +298,6 @@ TEST_F(l2_iou_test, case_shape_invalid_2)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.0, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -322,7 +311,6 @@ TEST_F(l2_iou_test, case_shape_invalid_3)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.0, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -360,7 +348,6 @@ TEST_F(l2_iou_test, case_shape_invalid_4)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.0, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -374,7 +361,6 @@ TEST_F(l2_iou_test, case_shape_invalid_5)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.0, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -388,7 +374,6 @@ TEST_F(l2_iou_test, case_shape_invalid_6)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.0, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -402,7 +387,6 @@ TEST_F(l2_iou_test, case_shape_invalid_7)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iof", 0.0, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -416,7 +400,6 @@ TEST_F(l2_iou_test, case_shape_invalid_8)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iof", 0.0, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -430,7 +413,6 @@ TEST_F(l2_iou_test, case_attr_invalid_0)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", -0.1, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -444,7 +426,6 @@ TEST_F(l2_iou_test, case_attr_invalid_1)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iof", -1.0, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -472,7 +453,6 @@ TEST_F(l2_iou_test, case_attr_invalid_2)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "i", 0.01, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -486,7 +466,6 @@ TEST_F(l2_iou_test, case_attr_invalid_3)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iouf", 0.01, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -499,8 +478,7 @@ TEST_F(l2_iou_test, case_valid_0)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, false), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
-    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
 TEST_F(l2_iou_test, case_valid_1)
@@ -512,8 +490,7 @@ TEST_F(l2_iou_test, case_valid_1)
     auto ut = OP_API_UT(aclnnIou, INPUT(bBoxes, gtBoxes, "iou", 0.01, true), OUTPUT(overlap));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    ;
-    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
 // workspaceSize 为空指针时应返回 ACLNN_ERR_PARAM_NULLPTR，而不是段错误
