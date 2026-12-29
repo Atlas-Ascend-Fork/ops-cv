@@ -860,6 +860,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/grid_assign_positive/README.md">grid_assign_positive</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>Positive sample assignment operator for object detection training: performs threshold assignment based on the positive IoU threshold, then writes back GT fallback assignments, outputting the GT index for each anchor (0 for negative samples, -1 for ignored).</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/iou/README_en.md">iou</a></td>
     <td>&check;</td>
     <td>&check;</td>

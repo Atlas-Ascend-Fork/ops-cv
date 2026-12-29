@@ -858,6 +858,16 @@
   </tr>
   <tr>
     <td>objdetect</td>
+    <td><a href="../../objdetect/grid_assign_positive/README.md">grid_assign_positive</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI Core</td>
+    <td>目标检测训练阶段的正样本分配算子：先按正样本IoU阈值完成阈值分配，再按GT兜底规则写回，输出每个anchor的GT索引（0为负样本，-1为忽略）。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
     <td><a href="../../objdetect/iou/README.md">iou</a></td>
     <td>&check;</td>
     <td>&check;</td>
