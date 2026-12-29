@@ -161,7 +161,9 @@ def _deformable_roi_pool_grad_cpu(
                             )
 
                             if (
-                                raw_y < -1.0
+                                not bool(torch.isfinite(raw_y).item())
+                                or not bool(torch.isfinite(raw_x).item())
+                                or raw_y < -1.0
                                 or raw_y > float(height)
                                 or raw_x < -1.0
                                 or raw_x > float(width)
