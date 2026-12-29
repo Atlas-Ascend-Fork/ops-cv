@@ -1,0 +1,21 @@
+testcase_name,op_name,input_shapes,input_dtypes,input_formats,output_shapes,output_dtypes,output_formats,attributes,input_data_ranges,is_enabled,remark
+iou3d_k_01_single_pair,iou3d,"((1,7,1),(1,7,1))","('float32','float32')","('ND','ND')","((1,1,1),)","('float32',)","('ND',)",{},"((0.5,3.0),(0.5,3.0))",True,REG single pair B=N=K=1
+iou3d_k_02_small_square,iou3d,"((1,7,4),(1,7,4))","('float32','float32')","('ND','ND')","((1,4,4),)","('float32',)","('ND',)",{},"((1.0,3.0),(1.0,3.0))",True,REG small 4x4
+iou3d_k_03_asym_small,iou3d,"((2,7,8),(2,7,6))","('float32','float32')","('ND','ND')","((2,8,6),)","('float32',)","('ND',)",{},"((0.5,5.0),(0.5,5.0))",True,REG B=2 N=8 K=6
+iou3d_k_04_unaligned_1x17,iou3d,"((1,7,1),(1,7,17))","('float32','float32')","('ND','ND')","((1,1,17),)","('float32',)","('ND',)",{},"((0.5,4.0),(0.5,4.0))",True,REG N=1 unaligned K=17
+iou3d_k_05_unaligned_19x1,iou3d,"((1,7,19),(1,7,1))","('float32','float32')","('ND','ND')","((1,19,1),)","('float32',)","('ND',)",{},"((0.5,4.0),(0.5,4.0))",True,REG unaligned N=19 K=1
+iou3d_k_06_ub_tile_256_exact,iou3d,"((1,7,16),(1,7,16))","('float32','float32')","('ND','ND')","((1,16,16),)","('float32',)","('ND',)",{},"((0.5,5.0),(0.5,5.0))",True,REG exact UB tileLen=256
+iou3d_k_07_ub_tile_tail,iou3d,"((3,7,17),(3,7,13))","('float32','float32')","('ND','ND')","((3,17,13),)","('float32',)","('ND',)",{},"((0.5,5.0),(0.5,5.0))",True,REG 663 pairs multi-tile tail (<1024)
+iou3d_k_08_simt_boundary_1024,iou3d,"((2,7,32),(2,7,16))","('float32','float32')","('ND','ND')","((2,32,16),)","('float32',)","('ND',)",{},"((1.0,6.0),(1.0,6.0))",True,SIMT exact threshold totalPairs=1024
+iou3d_k_09_simt_multicore_tail,iou3d,"((3,7,37),(3,7,29))","('float32','float32')","('ND','ND')","((3,37,29),)","('float32',)","('ND',)",{},"((0.5,6.0),(0.5,6.0))",True,SIMT unaligned 3219 pairs multi-core
+iou3d_k_10_simt_medium_64x64,iou3d,"((2,7,64),(2,7,64))","('float32','float32')","('ND','ND')","((2,64,64),)","('float32',)","('ND',)",{},"((0.5,8.0),(0.5,8.0))",True,SIMT medium 8192 pairs
+iou3d_k_11_neg_and_angles,iou3d,"((2,7,16),(2,7,16))","('float32','float32')","('ND','ND')","((2,16,16),)","('float32',)","('ND',)",{},"((-3.14,3.14),(-3.14,3.14))",True,negative coords and full heading angles
+iou3d_k_12_tiny_boxes,iou3d,"((1,7,8),(1,7,8))","('float32','float32')","('ND','ND')","((1,8,8),)","('float32',)","('ND',)",{},"((0.01,0.2),(0.01,0.2))",True,tiny positive box dims
+iou3d_k_13_large_boxes,iou3d,"((1,7,8),(1,7,8))","('float32','float32')","('ND','ND')","((1,8,8),)","('float32',)","('ND',)",{},"((10.0,50.0),(10.0,50.0))",True,large box coordinates/dims
+iou3d_k_14_zero_volume,iou3d,"((1,7,4),(1,7,4))","('float32','float32')","('ND','ND')","((1,4,4),)","('float32',)","('ND',)",{},"((0.0,0.0),(0.0,0.0))",True,zero volume clamp EPS_IOU
+iou3d_k_15_empty_n0,iou3d,"((1,7,0),(1,7,4))","('float32','float32')","('ND','ND')","((1,0,4),)","('float32',)","('ND',)",{},"((0.5,3.0),(0.5,3.0))",True,empty tensor N=0 short-circuit
+iou3d_k_16_empty_k0,iou3d,"((2,7,4),(2,7,0))","('float32','float32')","('ND','ND')","((2,4,0),)","('float32',)","('ND',)",{},"((0.5,3.0),(0.5,3.0))",True,empty tensor K=0 short-circuit
+iou3d_k_17_reg_b4_12x12,iou3d,"((4,7,12),(4,7,12))","('float32','float32')","('ND','ND')","((4,12,12),)","('float32',)","('ND',)",{},"((0.5,5.0),(0.5,5.0))",True,REG multi-batch 576 pairs
+iou3d_k_18_simt_skinny_n128_k16,iou3d,"((1,7,128),(1,7,16))","('float32','float32')","('ND','ND')","((1,128,16),)","('float32',)","('ND',)",{},"((0.5,6.0),(0.5,6.0))",True,SIMT skinny N=128 K=16 (2048 pairs)
+iou3d_k_19_simt_skinny_n16_k128,iou3d,"((1,7,16),(1,7,128))","('float32','float32')","('ND','ND')","((1,16,128),)","('float32',)","('ND',)",{},"((0.5,6.0),(0.5,6.0))",True,SIMT skinny N=16 K=128 (2048 pairs)
+iou3d_k_20_simt_b4_unaligned,iou3d,"((4,7,33),(4,7,17))","('float32','float32')","('ND','ND')","((4,33,17),)","('float32',)","('ND',)",{},"((1.0,6.0),(1.0,6.0))",True,SIMT B=4 unaligned 33x17 (2244 pairs)
