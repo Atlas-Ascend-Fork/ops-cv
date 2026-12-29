@@ -21,6 +21,8 @@ import torch
 
 __spec__ = {
     "aclnnUpsampleBilinear2dAABackward": "UpsampleBilinear2dAABackwardTestSpec",
+    "upsample_bilinear2d_aa_backward": "KernelUpsampleBilinear2dAABackwardTestSpec",
+    "torch.ops.aten._upsample_bilinear2d_aa_backward": "TorchUpsampleBilinear2dAABackwardE2ETestSpec",
 }
 
 
@@ -198,4 +200,119 @@ _TOLERANCE = {
 class UpsampleBilinear2dAABackwardTestSpec:
     golden = _UpsampleBilinear2dAABackwardGolden
     third_party = {"torch": _UpsampleBilinear2dAABackwardThirdParty}
+    tolerance = _TOLERANCE
+
+
+class _KernelUpsampleBilinear2dAABackwardGolden:
+    def __init__(
+        self,
+        grad_output,
+        output_size=None,
+        input_size=None,
+        align_corners=False,
+        scales_h=0.0,
+        scales_w=0.0,
+        **kwargs,
+    ):
+        t = grad_output if torch.is_tensor(grad_output) else _to_torch(grad_output)
+        self.go = t.detach().cpu().contiguous()
+        self.dtype = self.go.dtype
+        if self.dtype in (torch.float16, torch.bfloat16):
+            self.go = self.go.to(torch.float32)
+        self.in_shape = [int(v) for v in _to_list(input_size)]
+        out = [int(v) for v in _to_list(output_size)] if output_size is not None else []
+        if not out or all(v == 0 for v in out):
+            out = list(self.go.shape[2:])
+        self.out_hw = out
+        self.align_corners = bool(align_corners)
+        self.scales = (float(scales_h), float(scales_w))
+
+    def __call__(self, **kwargs):
+        ac = self.align_corners
+        gx = torch.ops.aten._upsample_bilinear2d_aa_backward(
+            self.go,
+            self.out_hw,
+            self.in_shape,
+            ac,
+            None if ac else _opt_scale(self.scales[0]),
+            None if ac else _opt_scale(self.scales[1]),
+        )
+        return [_from_torch(gx.to(self.dtype))]
+
+
+class _KernelUpsampleBilinear2dAABackwardThirdParty:
+    def __init__(
+        self,
+        output_size=None,
+        input_size=None,
+        align_corners=False,
+        scales_h=0.0,
+        scales_w=0.0,
+        device=None,
+        **kwargs,
+    ):
+        self.in_shape = [int(v) for v in _to_list(input_size)]
+        self.align_corners = bool(align_corners)
+        self.scales = (float(scales_h), float(scales_w))
+        self.device = device or "cpu"
+        out = [int(v) for v in _to_list(output_size)] if output_size is not None else []
+        self.out_hw = out if out and not all(v == 0 for v in out) else []
+
+    def __call__(self, grad_output, **kwargs):
+        go = grad_output if torch.is_tensor(grad_output) else _to_torch(grad_output)
+        go = go.detach().to(self.device)
+        orig = go.dtype
+        if orig in (torch.float16, torch.bfloat16):
+            go = go.to(torch.float32)
+        oh, ow = self.out_hw or list(go.shape[2:])
+        x = torch.zeros(
+            self.in_shape, dtype=go.dtype, requires_grad=True, device=go.device
+        ).contiguous()
+        y = _aa_forward(x, oh, ow, self.align_corners, self.scales[0], self.scales[1])
+        (gx,) = torch.autograd.grad(
+            y.view_as(go) if tuple(y.shape) == tuple(go.shape) else y,
+            x,
+            grad_outputs=go,
+        )
+        return [gx.to(orig)]
+
+
+class KernelUpsampleBilinear2dAABackwardTestSpec:
+    golden = _KernelUpsampleBilinear2dAABackwardGolden
+    third_party = {"torch": _KernelUpsampleBilinear2dAABackwardThirdParty}
+    tolerance = _TOLERANCE
+
+
+class TorchUpsampleBilinear2dAABackwardE2ETestSpec:
+    """``torch.ops.aten._upsample_bilinear2d_aa_backward(grad_output,
+    output_size, input_size, align_corners, scales_h, scales_w)``."""
+
+    def golden(
+        grad_output,
+        output_size,
+        input_size,
+        align_corners=False,
+        scales_h=0.0,
+        scales_w=0.0,
+        **kwargs,
+    ):
+        t = grad_output if torch.is_tensor(grad_output) else _to_torch(grad_output)
+        orig = t.dtype
+        g = t.detach().cpu().contiguous()
+        if orig in (torch.float16, torch.bfloat16):
+            g = g.to(torch.float32)
+        out_hw = [int(v) for v in _to_list(output_size)]
+        in_shape = [int(v) for v in _to_list(input_size)]
+        ac = bool(align_corners)
+        r = torch.ops.aten._upsample_bilinear2d_aa_backward(
+            g,
+            out_hw,
+            in_shape,
+            ac,
+            None if ac else _opt_scale(scales_h),
+            None if ac else _opt_scale(scales_w),
+        )
+        return [_from_torch(r.to(orig))]
+
+    third_party = {"torch": _KernelUpsampleBilinear2dAABackwardThirdParty}
     tolerance = _TOLERANCE

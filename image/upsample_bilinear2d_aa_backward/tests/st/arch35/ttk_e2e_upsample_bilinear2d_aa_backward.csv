@@ -1,0 +1,6 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,attributes,input_data_ranges
+u2daa_bwd_e2e_atk000_float32,torch.ops.aten._upsample_bilinear2d_aa_backward,"((1, 8, 4, 24),)","('float32',)","{'output_size': [4, 24], 'input_size': [1, 8, 1, 12], 'align_corners': True, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+u2daa_bwd_e2e_atk001_float32,torch.ops.aten._upsample_bilinear2d_aa_backward,"((1, 8, 12, 6),)","('float32',)","{'output_size': [12, 6], 'input_size': [1, 8, 6, 10], 'align_corners': False, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+u2daa_bwd_e2e_atk002_float32,torch.ops.aten._upsample_bilinear2d_aa_backward,"((1, 16, 18, 12),)","('float32',)","{'output_size': [18, 12], 'input_size': [1, 16, 9, 6], 'align_corners': True, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+u2daa_bwd_e2e_atk003_float32,torch.ops.aten._upsample_bilinear2d_aa_backward,"((1, 8, 128, 32),)","('float32',)","{'output_size': [128, 32], 'input_size': [1, 8, 16, 8], 'align_corners': True, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+u2daa_bwd_e2e_atk004_float32,torch.ops.aten._upsample_bilinear2d_aa_backward,"((1, 16, 32, 32),)","('float32',)","{'output_size': [32, 32], 'input_size': [1, 16, 8, 8], 'align_corners': False, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"

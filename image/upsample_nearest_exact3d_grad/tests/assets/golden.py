@@ -27,6 +27,7 @@ import torch
 __spec__ = {
     "aclnnUpsampleNearestExact3dBackward": "AclnnUpsampleNearestExact3dBackwardSpec",
     "upsample_nearest_exact3d_grad": "KernelUpsampleNearestExact3dGradSpec",
+    "torch.ops.aten._upsample_nearest_exact3d_backward": "TorchUpsampleNearestExact3dBackwardE2ETestSpec",
 }
 
 
@@ -204,3 +205,59 @@ class KernelUpsampleNearestExact3dGradSpec:
     golden = _KernelUpsampleNearestExact3dGradGolden
     third_party = {"torch": _KernelUpsampleNearestExact3dGradThirdParty}
     tolerance = _TOLERANCE
+
+
+class TorchUpsampleNearestExact3dBackwardE2ETestSpec:
+    """``torch.ops.aten._upsample_nearest_exact3d_backward(grad_output,
+    output_size, input_size, scales_d, scales_h, scales_w)``."""
+
+    def golden(
+        grad_output,
+        output_size,
+        input_size,
+        scales_d=0.0,
+        scales_h=0.0,
+        scales_w=0.0,
+        **kwargs,
+    ):
+        g = (
+            grad_output.detach().cpu().to(torch.float32)
+            if torch.is_tensor(grad_output)
+            else _to_torch(grad_output).to(torch.float32)
+        )
+        out_dhw = [int(v) for v in _to_list(output_size)]
+        in_shape = [int(v) for v in _to_list(input_size)]
+        sd, sh, sw = float(scales_d), float(scales_h), float(scales_w)
+        _validate_scales(out_dhw, in_shape, (sd, sh, sw))
+        return [
+            torch.ops.aten._upsample_nearest_exact3d_backward(
+                g, out_dhw, in_shape, sd, sh, sw
+            )
+        ]
+
+    class _E2EThirdParty:
+        def __init__(
+            self,
+            output_size=None,
+            input_size=None,
+            scales_d=0.0,
+            scales_h=0.0,
+            scales_w=0.0,
+            device=None,
+            **kwargs,
+        ):
+            self.in_shape = [int(v) for v in _to_list(input_size)]
+            self.scales = (float(scales_d), float(scales_h), float(scales_w))
+            self.device = device or "cpu"
+
+        def __call__(self, grad_output, **kwargs):
+            g = grad_output if torch.is_tensor(grad_output) else _to_torch(grad_output)
+            g = g.detach().to(self.device)
+            return [_explicit_backward(g, self.in_shape, self.scales)]
+
+    third_party = {"torch": _E2EThirdParty}
+    tolerance = {
+        "float32": {"standard": "mix_tolerance"},
+        "float16": {"standard": "mix_tolerance"},
+        "bfloat16": {"standard": "mix_tolerance"},
+    }

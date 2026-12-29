@@ -1,0 +1,5 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,attributes,output_tensor_indexes,input_data_ranges
+un3d_grad_atk000_bf16,aclnnUpsampleNearest3dBackward,"((1, 3, 27, 61, 6),(1, 3, 8, 8, 1))","('bfloat16',)","('ND',)","{'outputSize': [27, 61, 6], 'inputSize': [1, 3, 8, 8, 1], 'scalesD': 0.0, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-100, 100),)"
+un3d_grad_atk001_f16,aclnnUpsampleNearest3dBackward,"((1, 3, 47, 60, 7),(1, 3, 16, 8, 1))","('float16',)","('ND',)","{'outputSize': [47, 60, 7], 'inputSize': [1, 3, 16, 8, 1], 'scalesD': 0.0, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-100, 100),)"
+un3d_grad_atk002_bf16,aclnnUpsampleNearest3dBackward,"((1, 3, 5, 11, 235),(1, 3, 1, 8, 32))","('bfloat16',)","('ND',)","{'outputSize': [5, 11, 235], 'inputSize': [1, 3, 1, 8, 32], 'scalesD': 0.0, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-100, 100),)"
+un3d_grad_atk004_f16,aclnnUpsampleNearest3dBackward,"((1, 3, 9, 49, 57),(1, 3, 8, 8, 8))","('float16',)","('ND',)","{'outputSize': [9, 49, 57], 'inputSize': [1, 3, 8, 8, 8], 'scalesD': 0.0, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-100, 100),)"

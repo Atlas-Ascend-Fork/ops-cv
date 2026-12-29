@@ -1,0 +1,6 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,attributes,input_data_ranges
+uen3d_e2e_atk000_float32,torch.ops.aten._upsample_nearest_exact3d,"((1, 1, 3, 4, 5),)","('float32',)","{'output_size': [6, 8, 10], 'scales_d': 0.0, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+uen3d_e2e_atk001_float16,torch.ops.aten._upsample_nearest_exact3d,"((1, 1, 4, 4, 4),)","('float16',)","{'output_size': [8, 8, 8], 'scales_d': 0.0, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+uen3d_e2e_atk002_bfloat16,torch.ops.aten._upsample_nearest_exact3d,"((1, 1, 2, 3, 4),)","('bfloat16',)","{'output_size': [6, 9, 12], 'scales_d': 0.0, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+uen3d_e2e_atk003_float16,torch.ops.aten._upsample_nearest_exact3d,"((2, 2, 3, 5, 7),)","('float16',)","{'output_size': [6, 3, 2], 'scales_d': 0.0, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
+uen3d_e2e_atk004_float32,torch.ops.aten._upsample_nearest_exact3d,"((1, 1, 3, 3, 3),)","('float32',)","{'output_size': [7, 7, 7], 'scales_d': 0.0, 'scales_h': 0.0, 'scales_w': 0.0}","((-100.0,100.0),)"
