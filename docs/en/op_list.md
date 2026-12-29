@@ -640,16 +640,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>objdetect</td>
-    <td><a href="../../objdetect/rotated_feature_align/README.md">rotated_feature_align</a></td>
-    <td>&check;</td>
-    <td>&check;</td>
-    <td>&cross;</td>
-    <td>&check;</td>
-    <td>AI Core</td>
-    <td>Feature alignment operator in rotated object detection. Performs bilinear interpolation sampling on the input feature map according to rotated box parameters, aligns the rotated region features, and superimposes them onto the original features.</td>
-  </tr>
-  <tr>
-    <td>objdetect</td>
     <td><a href="../../objdetect/batch_multi_class_non_max_suppression/README.md">batch_multi_class_non_max_suppression</a></td>
     <td>&check;</td>
     <td>&check;</td>
