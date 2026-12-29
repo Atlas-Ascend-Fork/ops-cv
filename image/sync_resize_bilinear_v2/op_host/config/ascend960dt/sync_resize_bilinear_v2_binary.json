@@ -1,0 +1,149 @@
+{
+  "op_type": "SyncResizeBilinearV2",
+  "op_list": [
+    {
+      "bin_filename": "SyncResizeBilinearV2_e66a363bda230c55fa1a293c7befd9f0",
+      "inputs": [
+        {
+          "name": "x",
+          "index": 0,
+          "dtype": "float32",
+          "format": "NCHW",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatFixed"
+        },
+        {
+          "name": "size",
+          "index": 1,
+          "dtype": "int32",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatDefault"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "y",
+          "index": 0,
+          "dtype": "float32",
+          "format": "NCHW",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatFixed"
+        }
+      ],
+      "attrs": [
+        {
+          "name": "ori_image_size",
+          "dtype": "list_int",
+          "value": []
+        },
+        {
+          "name": "split_size",
+          "dtype": "list_int",
+          "value": []
+        },
+        {
+          "name": "src_start_w",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "dst_start_w",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "align_corners",
+          "dtype": "bool",
+          "value": null
+        },
+        {
+          "name": "half_pixel_centers",
+          "dtype": "bool",
+          "value": null
+        }
+      ]
+    },
+    {
+      "bin_filename": "SyncResizeBilinearV2_8d247302e7438d1c4245c6a6bdcf024f",
+      "inputs": [
+        {
+          "name": "x",
+          "index": 0,
+          "dtype": "float32",
+          "format": "NHWC",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatFixed"
+        },
+        {
+          "name": "size",
+          "index": 1,
+          "dtype": "int32",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatDefault"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "y",
+          "index": 0,
+          "dtype": "float32",
+          "format": "NHWC",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatFixed"
+        }
+      ],
+      "attrs": [
+        {
+          "name": "ori_image_size",
+          "dtype": "list_int",
+          "value": []
+        },
+        {
+          "name": "split_size",
+          "dtype": "list_int",
+          "value": []
+        },
+        {
+          "name": "src_start_w",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "dst_start_w",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "align_corners",
+          "dtype": "bool",
+          "value": null
+        },
+        {
+          "name": "half_pixel_centers",
+          "dtype": "bool",
+          "value": null
+        }
+      ]
+    }
+  ]
+}
