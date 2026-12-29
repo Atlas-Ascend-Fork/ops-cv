@@ -1,0 +1,8 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,attributes,output_tensor_indexes,input_data_ranges
+blaa_outw1_nd_fp32,aclnnUpsampleBilinear2dAA,"((1, 2, 33, 31), (1, 2, 3, 1))","('float32',)","('ND',)","{'outputSize': [3, 1], 'alignCorners': False, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-2.0, 2.0),)"
+blaa_outw1_ac_fp32,aclnnUpsampleBilinear2dAA,"((2, 3, 8, 16), (2, 3, 5, 1))","('float32',)","('NCHW',)","{'outputSize': [5, 1], 'alignCorners': True, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-2.0, 2.0),)"
+blaa_outw1_up_bf16,aclnnUpsampleBilinear2dAA,"((1, 2, 4, 8), (1, 2, 16, 1))","('bfloat16',)","('ND',)","{'outputSize': [16, 1], 'alignCorners': False, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-2.0, 2.0),)"
+blaa_down_nonint_fp16,aclnnUpsampleBilinear2dAA,"((1, 2, 8, 8), (1, 2, 5, 5))","('float16',)","('ND',)","{'outputSize': [5, 5], 'alignCorners': False, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-2.0, 2.0),)"
+blaa_ac_outh1_nd_fp32,aclnnUpsampleBilinear2dAA,"((1, 2, 8, 8), (1, 2, 1, 5))","('float32',)","('ND',)","{'outputSize': [1, 5], 'alignCorners': True, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-2.0, 2.0),)"
+blaa_up2x_bf16,aclnnUpsampleBilinear2dAA,"((1, 3, 8, 8), (1, 3, 16, 16))","('bfloat16',)","('NCHW',)","{'outputSize': [16, 16], 'alignCorners': False, 'scalesH': 0.0, 'scalesW': 0.0}","(1,)","((-2.0, 2.0),)"
+blaa_scales_fp32,aclnnUpsampleBilinear2dAA,"((1, 2, 4, 5), (1, 2, 8, 10))","('float32',)","('NCHW',)","{'outputSize': [8, 10], 'alignCorners': False, 'scalesH': 2.0, 'scalesW': 2.0}","(1,)","((-2.0, 2.0),)"
