@@ -673,7 +673,7 @@ All operator categories and operators provided by the project are as follows:
     <td><a href="../../image/blend_face_bg_part_one/README_en.md">blend_face_bg_part_one</a></td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>&check;</td>
+    <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
     <td>Accumulates a face image into three background buffers over a rectangle, supporting float32/uint8 face images and in-place outputs.</td>

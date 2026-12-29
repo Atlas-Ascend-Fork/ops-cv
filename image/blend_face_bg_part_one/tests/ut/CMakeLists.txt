@@ -17,7 +17,7 @@ if(NOT (UT_TEST_ALL OR OP_HOST_UT))
 endif()
 
 # Kernel-side UT is not enabled for this PyPTO operator (the offline binary is
-# exercised by the ACLNN/GEIR device examples instead).
+# exercised by the GEIR device examples instead).
 list(REMOVE_ITEM CURRENT_DIRS op_kernel)
 
 foreach(SUB_DIR ${CURRENT_DIRS})

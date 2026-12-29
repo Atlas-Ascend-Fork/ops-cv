@@ -48,5 +48,4 @@ max_mask[dst_row, dst_col, c] = max(max_mask[dst_row, dst_col, c], m)
 
 | 调用方式 | 样例代码 | 说明 |
 | :---- | :---- | :---- |
-| ACLNN | [test_aclnn_blend_face_bg_part_one](examples/test_aclnn_blend_face_bg_part_one.cpp) | 通过`aclnnBlendFaceBgPartOne`两段式接口调用，原地更新三块输出缓冲。 |
 | GE图模式 | [test_geir_blend_face_bg_part_one](examples/test_geir_blend_face_bg_part_one.cpp) | 通过[算子IR](op_graph/blend_face_bg_part_one_proto.h)构图调用。 |

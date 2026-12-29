@@ -671,7 +671,7 @@
     <td><a href="../../image/blend_face_bg_part_one/README.md">blend_face_bg_part_one</a></td>
     <td>&check;</td>
     <td>&check;</td>
-    <td>&check;</td>
+    <td>&cross;</td>
     <td>&check;</td>
     <td>AI Core</td>
     <td>完成人脸融合背景第一阶段的矩形区域累加，支持float32/uint8人脸图与原地输出。</td>

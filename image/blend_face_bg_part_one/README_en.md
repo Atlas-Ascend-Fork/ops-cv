@@ -48,5 +48,4 @@ The three outputs are in-place accumulators that share storage with the same-nam
 
 | Method | Example | Description |
 | :---- | :---- | :---- |
-| ACLNN | [test_aclnn_blend_face_bg_part_one](examples/test_aclnn_blend_face_bg_part_one.cpp) | Call the two-stage `aclnnBlendFaceBgPartOne` API; the three output buffers are updated in place. |
 | GE graph mode | [test_geir_blend_face_bg_part_one](examples/test_geir_blend_face_bg_part_one.cpp) | Build a graph using the [operator IR](op_graph/blend_face_bg_part_one_proto.h). |

@@ -70,4 +70,4 @@ enable_pypto_kernel(blend_face_bg_part_one)
 set(ASCEND_COMPUTE_UNIT ${_BLEND_FACE_BG_SAVED_CU})
 unset(_BLEND_FACE_BG_SAVED_CU)
 
-add_all_modules_sources(OPTYPE blend_face_bg_part_one ACLNNTYPE aclnn COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR})
+add_all_modules_sources(OPTYPE blend_face_bg_part_one ACLNNTYPE aclnn_exclude COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR})
