@@ -338,7 +338,7 @@ aclnnStatus aclnnGridSampler2DBackward(
       <td>interpolationMode（int64_t）</td>
       <td>输入</td>
       <td>表示插值模式，对应公式描述中的`interpolationMode`。</td>
-      <td><ul><li>支持0：bilinear（双线性插值）、1：nearest（最近邻插值）、2：bicubic（双三次插值）三种模式。</li><li>当输入`gradOutput`的数据类型为DOUBLE时，不支持bicubic模式。</li><li>当输入`gradOutput`的C轴取值大于2048时，不支持bicubic模式。</li></ul></td>
+      <td><ul><li>支持0：bilinear（双线性插值）、1：nearest（最近邻插值）、2：bicubic（双三次插值）三种模式。</li><li>当输入`gradOutput`的数据类型为DOUBLE时，不支持bicubic模式。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -532,6 +532,9 @@ aclnnStatus aclnnGridSampler2DBackward(
 <!-- npu="910" id7 -->
 - <term>Atlas训练系列产品</term>：输入`interpolationMode`不支持bicubic模式。
 <!-- end id7 -->
+<!-- npu="A3,910b" id9 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：当输入`gradOutput`的C轴取值大于2048时，输入`interpolationMode`不支持bicubic模式。
+<!-- end id9 -->
 
 ## 调用示例
 
