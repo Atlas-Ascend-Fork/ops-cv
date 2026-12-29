@@ -450,7 +450,7 @@ __aicore__ inline void GridSampler2DGradFP16<T, Dtype, GridSamplerGradTilingData
     DataCopyPadParams inputPadParams = {true, 0, 0, 0};
     inputCopyParams.blockLen = channel * sizeof(Dtype);
     inputPadParams.rightPadding = alignChannel - channel;
-    inputPadParams.paddingValue = GetScalarBitcodeValue((Dtype)0);
+    inputPadParams.paddingValue = 0;
     DataCopyPad(inputXLocalTempTensor, inputGm[1][xGmOffset], inputCopyParams, inputPadParams);
     event_t eventID1 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
     SetFlag<HardEvent::MTE2_V>(eventID1);
@@ -566,7 +566,7 @@ __aicore__ inline void GridSampler2DGradFP16<T, Dtype, GridSamplerGradTilingData
     int32_t alignCalCount = CeilAlign(copyElemCount, perBlockCount);
     copyParams.blockLen = copyElemCount * sizeof(Dtype);
     padParams.rightPadding = alignCalCount - copyElemCount;
-    padParams.paddingValue = GetScalarBitcodeValue((Dtype)0);
+    padParams.paddingValue = 0;
 
     DataCopyPad(dataLocal, inputGm[inputTensorIndex][offset], copyParams, padParams);
     dataInQueue[inputTensorIndex].EnQue(dataLocal);
@@ -710,7 +710,7 @@ __aicore__ inline void GridSampler2DGradFP16<T, Dtype, GridSamplerGradTilingData
             int32_t alignCalCount = CeilAlign(channel, perBlockCount);
             copyParams.blockLen = channel * sizeof(Dtype);
             padParams.rightPadding = alignCalCount - channel;
-            padParams.paddingValue = GetScalarBitcodeValue((Dtype)0);
+            padParams.paddingValue = 0;
             DataCopyPad(gOutLocalTempTensor, inputGm[0][gradGmOffset], copyParams, padParams);
             event_t eventID1 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
             SetFlag<HardEvent::MTE2_V>(eventID1);
@@ -759,7 +759,7 @@ __aicore__ inline void GridSampler2DGradFP16<T, Dtype, GridSamplerGradTilingData
         DataCopyPadParams padParams = {true, 0, 0, 0};
         copyParams.blockLen = channel * sizeof(Dtype);
         padParams.rightPadding = alignChannel - channel;
-        padParams.paddingValue = GetScalarBitcodeValue((Dtype)0);
+        padParams.paddingValue = 0;
         event_t eventID = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_S));
         if (channel <= 1024) {
             int32_t times = (gridCoordElemCount / 2) / group;

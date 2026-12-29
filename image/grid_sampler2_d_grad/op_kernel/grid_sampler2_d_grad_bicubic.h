@@ -371,7 +371,7 @@ __aicore__ inline void GridSampler2DGradBicubic<T, GridSamplerGradTilingData>::C
     int32_t alignCalCount = CeilAlign(calCount, perBlockCount);
     copyParams.blockLen = calCount * sizeof(T);
     padParams.rightPadding = alignCalCount - calCount;
-    padParams.paddingValue = GetScalarBitcodeValue((T)0);
+    padParams.paddingValue = 0;
     DataCopyPad(dataLocal, inputGm[inputIndex][offset], copyParams, padParams);
     dataInQueue[inputIndex].EnQue(dataLocal);
 }
@@ -600,7 +600,7 @@ __aicore__ inline void GridSampler2DGradBicubic<T, GridSamplerGradTilingData>::C
         int32_t alignCalCount = CeilAlign(channel, perBlockCount);
         copyParams.blockLen = channel * sizeof(T);
         padParams.rightPadding = alignCalCount - channel;
-        padParams.paddingValue = GetScalarBitcodeValue((T)0);
+        padParams.paddingValue = 0;
         DataCopyPad(gOutLocalTensor, inputGm[0][gradGmOffset], copyParams, padParams);
         event_t eventIDMte2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
         SetFlag<HardEvent::MTE2_V>(eventIDMte2V);
@@ -694,7 +694,7 @@ __aicore__ inline void GridSampler2DGradBicubic<T, GridSamplerGradTilingData>::C
                         DataCopyPadParams pp2 = {true, 0, 0, 0};
                         cp2.blockLen = channel * sizeof(T);
                         pp2.rightPadding = alignCalCount - channel;
-                        pp2.paddingValue = GetScalarBitcodeValue((T)0);
+                        pp2.paddingValue = 0;
                         DataCopyPad(inputXLocalTensor, inputGm[1][xGmOffsetLocal], cp2, pp2);
                         event_t eventID2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
                         SetFlag<HardEvent::MTE2_V>(eventID2);
