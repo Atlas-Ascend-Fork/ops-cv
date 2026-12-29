@@ -9,8 +9,8 @@
  */
 
 /*!
- * \file background_replace_tiling.cpp
- * \brief BackgroundReplace tiling entry.
+ * \file background_replace.cc
+ * \brief BackgroundReplace算子Tiling入口
  */
 #include "register/op_def_registry.h"
 #include "register/op_impl_registry.h"
@@ -37,14 +37,6 @@ static constexpr size_t CHANNEL_DIM = 2; // HWC layout: dim0=H, dim1=W, dim2=C
 static constexpr int64_t CHANNEL_C1 = 1;
 static constexpr int64_t CHANNEL_C3 = 3;
 
-static bool IsSupportedImageDtype(ge::DataType dtype) { return dtype == ge::DT_FLOAT16 || dtype == ge::DT_UINT8; }
-
-static bool IsSupportedRank(const gert::Shape& shape)
-{
-    const size_t rank = shape.GetDimNum();
-    return rank >= MIN_HW_RANK && rank <= HWC_RANK;
-}
-
 static int64_t GetChannel(const gert::Shape& shape)
 {
     return shape.GetDimNum() < HWC_RANK ? CHANNEL_C1 : shape.GetDim(CHANNEL_DIM);
@@ -53,11 +45,8 @@ static int64_t GetChannel(const gert::Shape& shape)
 static bool IsShapeContractValid(const gert::Shape& bkgShape, const gert::Shape& srcShape, const gert::Shape& maskShape,
                                  const gert::Shape& outShape)
 {
-    if (!IsSupportedRank(bkgShape) || !IsSupportedRank(srcShape) || !IsSupportedRank(maskShape) ||
-        !IsSupportedRank(outShape)) {
-        return false;
-    }
-    if (bkgShape.GetDim(0) < 0 || bkgShape.GetDim(1) < 0) {
+    if (bkgShape.GetDimNum() < MIN_HW_RANK || srcShape.GetDimNum() < MIN_HW_RANK ||
+        maskShape.GetDimNum() < MIN_HW_RANK || outShape.GetDimNum() < MIN_HW_RANK) {
         return false;
     }
     if (bkgShape.GetDim(0) != srcShape.GetDim(0) || bkgShape.GetDim(1) != srcShape.GetDim(1) ||
@@ -73,28 +62,29 @@ static bool IsShapeContractValid(const gert::Shape& bkgShape, const gert::Shape&
     return GetChannel(maskShape) == CHANNEL_C1;
 }
 
-static uint64_t ResolveBackgroundReplaceTilingKey(int64_t bkgChannel, ge::DataType bkgDataType)
+static uint64_t ResolveBackgroundReplaceTilingKey(int64_t maskSize, int64_t bkgSize, ge::DataType bkgDataType)
 {
-    if (bkgChannel == CHANNEL_C1) {
-        return bkgDataType == ge::DT_FLOAT16 ? TILING_KEY_HALF_C1 : TILING_KEY_UINT8_C1;
+    uint64_t tiling_key = 0;
+    if (maskSize == bkgSize && bkgDataType == ge::DT_FLOAT16) {
+        tiling_key = TILING_KEY_HALF_C1;
+    } else if (maskSize == bkgSize && bkgDataType == ge::DT_UINT8) {
+        tiling_key = TILING_KEY_UINT8_C1;
+    } else if (maskSize != bkgSize && bkgDataType == ge::DT_FLOAT16) {
+        tiling_key = TILING_KEY_HALF_C3;
+    } else if (maskSize != bkgSize && bkgDataType == ge::DT_UINT8) {
+        tiling_key = TILING_KEY_UINT8_C3;
     }
-    return bkgDataType == ge::DT_FLOAT16 ? TILING_KEY_HALF_C3 : TILING_KEY_UINT8_C3;
+    return tiling_key;
 }
 
 static ge::graphStatus TilingBackgroundReplace(gert::TilingContext* context)
 {
-    if (context == nullptr) {
-        error_report::ReportInvalidArgument("BackgroundReplace", "context", "tiling context is null");
-        return ge::GRAPH_FAILED;
-    }
     TilingDataBackgroundReplace tiling;
     auto tensorBkg = context->GetInputTensor(0);
     auto tensorSrc = context->GetInputTensor(1);
     auto tensorMask = context->GetInputTensor(2);
-    auto maskDesc = context->GetInputDesc(2);
     auto outDesc = context->GetOutputDesc(0);
-    if (tensorBkg == nullptr || tensorSrc == nullptr || tensorMask == nullptr || maskDesc == nullptr ||
-        outDesc == nullptr) {
+    if (tensorBkg == nullptr || tensorSrc == nullptr || tensorMask == nullptr || outDesc == nullptr) {
         error_report::ReportInvalidArgument("BackgroundReplace", "bkg/src/mask/out",
                                             "bkg, src, mask or out tensor is null");
         return ge::GRAPH_FAILED;
@@ -123,17 +113,6 @@ static ge::graphStatus TilingBackgroundReplace(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
     auto bkgDataType = tensorBkg->GetDataType();
-    if (!IsSupportedImageDtype(bkgDataType)) {
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON("BackgroundReplace", "bkg", Ops::Base::ToString(bkgDataType).c_str(),
-                                               "bkg dtype must be float16 or uint8");
-        return ge::GRAPH_FAILED;
-    }
-    if (maskDesc->GetDataType() != ge::DT_FLOAT16) {
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON("BackgroundReplace", "mask",
-                                               Ops::Base::ToString(maskDesc->GetDataType()).c_str(),
-                                               "mask dtype must be float16");
-        return ge::GRAPH_FAILED;
-    }
     if (tensorSrc->GetDataType() != bkgDataType || outDesc->GetDataType() != bkgDataType) {
         const std::string dtypeMsg = Ops::Base::ToString(bkgDataType) + "," +
                                      Ops::Base::ToString(tensorSrc->GetDataType()) + "," +
@@ -142,19 +121,12 @@ static ge::graphStatus TilingBackgroundReplace(gert::TilingContext* context)
                                                "bkg, src and out dtype must be the same");
         return ge::GRAPH_FAILED;
     }
-    const uint64_t tiling_key = ResolveBackgroundReplaceTilingKey(GetChannel(bkgShape->GetStorageShape()), bkgDataType);
-    auto* rawTilingData = context->GetRawTilingData();
-    if (rawTilingData == nullptr || rawTilingData->GetData() == nullptr ||
-        rawTilingData->GetCapacity() < tiling.GetDataSize()) {
-        error_report::ReportInvalidArgument("BackgroundReplace", "rawTilingData",
-                                            "rawTilingData buffer is null or insufficient");
-        return ge::GRAPH_FAILED;
-    }
+    const uint64_t tiling_key = ResolveBackgroundReplaceTilingKey(maskSize, bkgSize, bkgDataType);
     tiling.set_size(static_cast<uint32_t>(maskSize));
     context->SetTilingKey(tiling_key);
     context->SetBlockDim(ASCEND_310P_BLOCK_DIM);
-    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
-    rawTilingData->SetDataSize(tiling.GetDataSize());
+    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
+    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
     return ge::GRAPH_SUCCESS;
 }
 

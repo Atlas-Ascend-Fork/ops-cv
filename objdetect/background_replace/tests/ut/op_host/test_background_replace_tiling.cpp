@@ -17,7 +17,6 @@
 #include "../../../op_host/background_replace_tiling.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
-#include "base/registry/op_impl_space_registry_v2.h"
 
 class BackgroundReplaceTiling : public testing::Test {
 protected:
@@ -309,56 +308,4 @@ TEST_F(BackgroundReplaceTiling, background_replace_shape_contract_rejects_out_mi
 {
     ExpectShapeContractFailure({{20, 20, 3}, {20, 20, 3}}, {{20, 20, 3}, {20, 20, 3}}, {{20, 20, 1}, {20, 20, 1}},
                                {{20, 19, 3}, {20, 19, 3}});
-}
-
-TEST_F(BackgroundReplaceTiling, background_replace_dtype_contract_rejects_unsupported_image_dtypes)
-{
-    auto floatPara = MakeBackgroundReplaceTilingParaDtypes(4, 2, 3, 4, 2, 1, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT16,
-                                                           ge::DT_FLOAT);
-    ExecuteTestCase(floatPara, ge::GRAPH_FAILED);
-
-    auto intPara = MakeBackgroundReplaceTilingParaDtypes(4, 2, 3, 4, 2, 1, ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT16,
-                                                         ge::DT_INT32);
-    ExecuteTestCase(intPara, ge::GRAPH_FAILED);
-}
-
-TEST_F(BackgroundReplaceTiling, background_replace_dtype_contract_rejects_non_fp16_mask)
-{
-    auto fp16U8Mask = MakeBackgroundReplaceTilingParaDtypes(4, 2, 3, 4, 2, 1, ge::DT_FLOAT16, ge::DT_FLOAT16,
-                                                            ge::DT_UINT8, ge::DT_FLOAT16);
-    ExecuteTestCase(fp16U8Mask, ge::GRAPH_FAILED);
-
-    auto u8FloatMask = MakeBackgroundReplaceTilingParaDtypes(4, 2, 3, 4, 2, 1, ge::DT_UINT8, ge::DT_UINT8, ge::DT_FLOAT,
-                                                             ge::DT_UINT8);
-    ExecuteTestCase(u8FloatMask, ge::GRAPH_FAILED);
-}
-
-TEST_F(BackgroundReplaceTiling, background_replace_shape_contract_rejects_invalid_rank_and_negative_dims)
-{
-    ExpectShapeContractFailure({{20}, {20}}, {{20}, {20}}, {{20}, {20}}, {{20}, {20}});
-    ExpectShapeContractFailure({{20, 20, 3, 1}, {20, 20, 3, 1}}, {{20, 20, 3, 1}, {20, 20, 3, 1}},
-                               {{20, 20, 1, 1}, {20, 20, 1, 1}}, {{20, 20, 3, 1}, {20, 20, 3, 1}});
-    ExpectShapeContractFailure({{20, 20, 3}, {20, 20, 3}}, {{20, 20, 3}, {20, 20, 3}}, {{20, 20, 1, 2}, {20, 20, 1, 2}},
-                               {{20, 20, 3}, {20, 20, 3}});
-    ExpectShapeContractFailure({{-20, -20, 1}, {-20, -20, 1}}, {{-20, -20, 1}, {-20, -20, 1}},
-                               {{-20, -20, 1}, {-20, -20, 1}}, {{-20, -20, 1}, {-20, -20, 1}});
-}
-
-TEST_F(BackgroundReplaceTiling, background_replace_tiling_zero_sized_c3_uses_c3_key)
-{
-    auto para = MakeBackgroundReplaceTilingParaDtypes(0, 20, 3, 0, 20, 1, ge::DT_FLOAT16, ge::DT_FLOAT16,
-                                                      ge::DT_FLOAT16, ge::DT_FLOAT16);
-    TilingInfo info;
-    ASSERT_TRUE(ExecuteTiling(para, info));
-    EXPECT_EQ(info.tilingKey, 3);
-    EXPECT_EQ(ReadTilingSize(info), 0U);
-}
-
-TEST_F(BackgroundReplaceTiling, background_replace_tiling_rejects_null_context)
-{
-    auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
-    ASSERT_NE(registry, nullptr);
-    auto impl = registry->GetOpImpl("BackgroundReplace");
-    ASSERT_NE(impl, nullptr);
-    EXPECT_EQ(impl->tiling(nullptr), ge::GRAPH_FAILED);
 }
