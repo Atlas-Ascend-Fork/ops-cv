@@ -89,4 +89,4 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| GE图模式 | [test_geir_rotated_feature_align_grad](examples/test_geir_rotated_feature_align_grad.cpp) | 通过[算子IR](./op_graph/rotated_feature_align_grad_proto.h)接口方式调用RotatedFeatureAlignGrad算子。 |
+| GE图模式 | [test_geir_rotated_feature_align_grad](examples/arch35/test_geir_rotated_feature_align_grad.cpp) | 通过[算子IR](./op_graph/rotated_feature_align_grad_proto.h)接口方式调用RotatedFeatureAlignGrad算子。 |

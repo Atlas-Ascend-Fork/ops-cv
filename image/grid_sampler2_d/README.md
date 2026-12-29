@@ -127,7 +127,7 @@
 
 ## DOUBLE（DT_DOUBLE）支持说明
 
-- 本算子自定义kernel（ascend950/ascend350 AICore）仅支持FLOAT16、FLOAT32；DOUBLE输入在算子注册层被显式拒绝（GE报错码`EZ0019`），不做静默降级。
+- 本算子自定义kernel（Ascend 950PR&950DT系列产品/Ascend 960DT系列产品AICore）仅支持FLOAT16、FLOAT32；DOUBLE输入在算子注册层被显式拒绝（GE报错码`EZ0019`），不做静默降级。
 - aclnn/torch链路的DOUBLE请求由GE回落至AICPU GridSampler2D执行（本仓AI CPU实现，输入输出为真DOUBLE，与CPU参考实现（golden）逐位一致）；`bicubic`插值与DOUBLE的组合被显式拒绝（报错码`161002`）。
 - 该回落行为依赖CANN版本的内置算子能力，跨版本可能变化；精度敏感业务建议显式校验输出数据类型与精度等级。
 - 测试资产：golden已含DOUBLE容差档（`binary_equal`，逐位对拍），TTK DOUBLE用例可检测DOUBLE→FLOAT32降级类缺陷。

@@ -117,3 +117,4 @@ English | [简体中文](./README.md)
 | Invocation Method   | Sample Code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_iou_v2](examples/test_aclnn_iou_v2.cpp) | Invokes the IouV2 operator through the [aclnnIou](docs/aclnnIou_en.md) API. |
+| Graph mode | [test_geir_iou_v2](examples/test_geir_iou_v2.cpp) | Invokes the IouV2 operator through graph construction using the [operator IR](op_graph/iou_v2_proto.h). |

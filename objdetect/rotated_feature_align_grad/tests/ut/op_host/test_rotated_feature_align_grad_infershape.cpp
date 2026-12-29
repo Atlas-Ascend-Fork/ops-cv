@@ -17,6 +17,21 @@
 #include "infershape_context_faker.h"
 #include "infershape_case_executor.h"
 #include "base/registry/op_impl_space_registry_v2.h"
+#include "platform/platform_info.h"
+#include "op_common/op_host/util/op_const_def.h"
+
+namespace {
+void SetPlatformArch(const std::string& soc, int32_t archType)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    platformInfo.soc_info.arch_type = archType;
+    platformInfo.str_info.short_soc_version = soc;
+    optionalInfo.soc_version = soc;
+    fe::PlatformInfoManager::Instance().platform_info_map_[soc] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+}
+} // namespace
 
 class RotatedFeatureAlignGradInferShape : public testing::Test {
 protected:
@@ -216,4 +231,51 @@ TEST_F(RotatedFeatureAlignGradInferShape, infershape_fail_points)
         {2, 4, 4, 3},
     };
     ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED, expectOutputShape);
+}
+
+TEST_F(RotatedFeatureAlignGradInferShape, infershape_regbase_platform_archs)
+{
+    const std::vector<int32_t> regbaseArchs = {static_cast<int32_t>(Ops::Base::DAV_3510),
+                                               static_cast<int32_t>(Ops::Base::DAV_9201),
+                                               static_cast<int32_t>(Ops::Base::DAV_9202)};
+    for (int32_t archType : regbaseArchs) {
+        SetPlatformArch("AscendRegbaseTest", archType);
+        gert::InfershapeContextPara validContext(
+            "RotatedFeatureAlignGrad",
+            {{{{2, 4, 4, 3}, {2, 4, 4, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+             {{{2, 4, 4, 5}, {2, 4, 4, 5}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+            {
+                {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            },
+            {gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.25f)),
+             gert::InfershapeContextPara::OpAttr("points", Ops::Cv::AnyValue::CreateFrom<int64_t>(1))});
+        ExecuteTestCase(validContext, ge::GRAPH_SUCCESS, {{2, 4, 4, 3}});
+
+        gert::InfershapeContextPara invalidLastDimContext(
+            "RotatedFeatureAlignGrad",
+            {{{{2, 4, 4, 3}, {2, 4, 4, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+             {{{2, 4, 4, 4}, {2, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+            {
+                {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            },
+            {gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.25f)),
+             gert::InfershapeContextPara::OpAttr("points", Ops::Cv::AnyValue::CreateFrom<int64_t>(1))});
+        ExecuteTestCase(invalidLastDimContext, ge::GRAPH_FAILED, {{2, 4, 4, 3}});
+    }
+
+    // Legacy path (non-regbase arch) must still accept the same input and copy dy shape.
+    SetPlatformArch("AscendLegacyTest", static_cast<int32_t>(Ops::Base::DAV_2201));
+    gert::InfershapeContextPara legacyContext(
+        "RotatedFeatureAlignGrad",
+        {{{{2, 4, 4, 3}, {2, 4, 4, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+         {{{2, 4, 4, 4}, {2, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+        {
+            {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {gert::InfershapeContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(0.25f)),
+         gert::InfershapeContextPara::OpAttr("points", Ops::Cv::AnyValue::CreateFrom<int64_t>(1))});
+    ExecuteTestCase(legacyContext, ge::GRAPH_SUCCESS, {{2, 4, 4, 3}});
+
+    fe::OptionalInfo optionalInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
 }

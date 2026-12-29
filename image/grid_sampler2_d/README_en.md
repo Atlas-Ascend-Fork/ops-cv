@@ -129,7 +129,7 @@ English | [简体中文](./README.md)
 
 ## DOUBLE (DT_DOUBLE) Support Notes
 
-- The custom kernel of this operator (ascend950/ascend350 AICore) supports only FLOAT16 and FLOAT32. DOUBLE inputs are explicitly rejected at the operator registration layer (error code `EZ0019` on the GE path), without silent downgrade.
+- The custom kernel of this operator (Ascend 950PR&950DT products/Ascend 960DT products AICore) supports only FLOAT16 and FLOAT32. DOUBLE inputs are explicitly rejected at the operator registration layer (error code `EZ0019` on the GE path), without silent downgrade.
 - DOUBLE requests from the aclnn/torch path fall back via GE to the AICPU GridSampler2D (the AI CPU implementation of this repository, the input and output are true DOUBLE, bitwise identical to the CPU reference implementation (golden)). The combination of `bicubic` interpolation and DOUBLE is explicitly rejected (error code `161002`).
 - This fallback depends on the built-in operator capability of the CANN version in use and may change across versions. For precision-sensitive services, explicitly verify the output data type and precision level.
 - Test assets: the golden reference includes a DOUBLE tolerance profile (`binary_equal`, bitwise comparison), so the TTK DOUBLE test case can detect DOUBLE→FLOAT32 downgrade defects.

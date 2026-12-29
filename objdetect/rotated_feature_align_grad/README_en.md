@@ -91,4 +91,4 @@ English | [简体中文](./README.md)
 
 | Invocation Method   | Sample Code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| GE graph mode | [test_geir_rotated_feature_align_grad](examples/test_geir_rotated_feature_align_grad.cpp) | Invokes the RotatedFeatureAlignGrad operator through the [operator IR](./op_graph/rotated_feature_align_grad_proto.h) API. |
+| GE graph mode | [test_geir_rotated_feature_align_grad](examples/arch35/test_geir_rotated_feature_align_grad.cpp) | Invokes the RotatedFeatureAlignGrad operator through the [operator IR](./op_graph/rotated_feature_align_grad_proto.h) API. |

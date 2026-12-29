@@ -89,6 +89,7 @@ if(UT_TEST_ALL OR OP_HOST_UT)
                                                      ${ASCEND_DIR}/pkg_inc
                                                      ${ASCEND_DIR}/pkg_inc/base
       )
+    target_compile_options(${OP_INFERSHAPE_MODULE_NAME}_cases_obj PRIVATE -fno-access-control)
     target_link_libraries(
       ${OP_INFERSHAPE_MODULE_NAME}_cases_obj PRIVATE
       $<BUILD_INTERFACE:intf_llt_pub_asan_cxx17>

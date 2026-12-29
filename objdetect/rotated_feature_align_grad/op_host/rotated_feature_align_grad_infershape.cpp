@@ -37,9 +37,9 @@ static constexpr int64_t BBOXES_LAST_DIM = 5;
 // dy/bboxes 需保持一致的 N/H/W 三个对齐维
 static constexpr size_t ALIGNED_DIM_NUM = 3;
 
-// 非 950 架构沿用 canndev built-in 的 elewise 推导：输出 shape 直接取 dy shape，不做 950 的额外校验。
-// 平台信息不可用时按 950 处理，保持现有默认行为。
-static bool Is950Arch()
+// 非 regbase 架构沿用 canndev built-in 的 elewise 推导：输出 shape 直接取 dy shape，不做额外校验。
+// 平台信息不可用时按 regbase 处理，保持现有默认行为。
+static bool IsRegbaseArch()
 {
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optionalInfo;
@@ -47,7 +47,9 @@ static bool Is950Arch()
         ge::GRAPH_SUCCESS) {
         return true;
     }
-    return platformInfo.soc_info.arch_type == static_cast<int32_t>(Ops::Base::DAV_3510);
+    return platformInfo.soc_info.arch_type == static_cast<int32_t>(Ops::Base::DAV_3510) ||
+           platformInfo.soc_info.arch_type == static_cast<int32_t>(Ops::Base::DAV_9201) ||
+           platformInfo.soc_info.arch_type == static_cast<int32_t>(Ops::Base::DAV_9202);
 }
 
 static ge::graphStatus InferShapeRotatedFeatureAlignGradLegacy(gert::InferShapeContext* context)
@@ -66,7 +68,7 @@ static ge::graphStatus InferShapeRotatedFeatureAlignGradLegacy(gert::InferShapeC
 
 static ge::graphStatus InferShapeRotatedFeatureAlignGrad(gert::InferShapeContext* context)
 {
-    if (!Is950Arch()) {
+    if (!IsRegbaseArch()) {
         return InferShapeRotatedFeatureAlignGradLegacy(context);
     }
     const gert::Shape* dyShape = context->GetInputShape(0);
