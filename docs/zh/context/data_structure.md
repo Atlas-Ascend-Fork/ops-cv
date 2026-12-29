@@ -2,7 +2,7 @@
 
 本章提供了调用CANN算子API依赖的基础数据结构，**开发者无需关注其内部实现，直接使用即可**。
 
-注意，该基础数据结构可通过[公共接口](https://gitcode.com/cann/opbase/blob/master/docs/zh/api/nnopbase/aclnn/0_aclnn_meta_api.md)创建，如aclCreateTensor等。
+注意，本章列出的部分基础数据结构可通过opbase库中“[公共接口](https://gitcode.com/cann/opbase/blob/master/docs/zh/api/nnopbase/aclnn/0_aclnn_meta_api.md)”创建，如aclCreateTensor等。
 
 - **aclTensor**
 

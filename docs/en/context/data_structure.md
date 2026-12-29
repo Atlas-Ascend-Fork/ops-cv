@@ -2,7 +2,7 @@
 
 This chapter provides the basic data structures required for calling CANN operator APIs. **Developers do not need to focus on their internal implementation and can use them directly.**
 
-Note: These basic data structures can be created through the "public interfaces" in [*Operator Acceleration Library*](https://gitcode.com/cann/opbase/blob/master/docs/en/api/nnopbase/aclnn/00_aclnn_api_list.md), such as aclCreateTensor.
+Note that you can create these basic data structures through the "[public APIs](https://gitcode.com/cann/opbase/blob/master/docs/en/api/nnopbase/aclnn/0_aclnn_meta_api.md)" in the opbase library, such as aclCreateTensor.
 
 - **aclTensor**
 

@@ -1,10 +1,12 @@
-# Data Type
+# Data Types
 
-For the full list of data types supported when creating an aclTensor using the **aclCreateTensor** API, see "Data Types and Their Operation APIs > aclDataType" in [*Runtime API*](https://hiascend.com/en/document/redirect/CannCommunityRuntimeApi). For convenience, the supported data types are abbreviated as follows in the two-phase API parameter descriptions.
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T22:51:17.450Z -->
 
-**Table 1** Data type abbreviations
+For the full list of data types supported by **aclCreateTensor**, see "Data Types and Operation APIs > aclDataType" in the [*Runtime API*](https://hiascend.com/en/document/redirect/CannCommunityRuntimeApi). The parameter descriptions for two-phase APIs use the following abbreviations.
 
-| Primitive Data Type | Abbreviation (Case-Insensitive) |
+**Table 1**  Data Type Abbreviations
+
+|   Primitive Data Type    | Abbreviation (Case-Insensitive) |
 | :---------------: | :----------------------: |
 |     ACL_FLOAT     |      FLOAT or FLOAT32      |
 |    ACL_FLOAT16    |         FLOAT16          |
@@ -33,3 +35,10 @@ For the full list of data types supported when creating an aclTensor using the *
 |  ACL_FLOAT6_E2M3  |       FLOAT6_E2M3        |
 |  ACL_FLOAT4_E2M1  |       FLOAT4_E2M1        |
 |  ACL_FLOAT4_E1M2  |       FLOAT4_E1M2        |
+|   ACL_HIFLOAT4    |         HIFLOAT4         |
+| ACL_HIFLOAT4_SCALE |      HIFLOAT4_SCALE      |
+
+> **NOTE**
+>
+> - ACL_DT_UNDEFINED indicates that the data type is undefined and is therefore omitted from the table.
+> - Supported data types vary by product. See the documentation for the specific operator for details.
