@@ -228,6 +228,24 @@ __simt_callee__ __aicore__ inline float ReadAsFloat(half v) { return __half2floa
 __simt_callee__ __aicore__ inline float WriteAsType(float v, float) { return v; }
 __simt_callee__ __aicore__ inline half WriteAsType(float v, half) { return __float2half(v); }
 
+// A zero bilinear weight must drop its neighbor even when that neighbor is
+// +/-inf (otherwise 0 * inf becomes NaN for constant-inf feature maps).
+__simt_callee__ __aicore__ inline float WeightedTerm(float weight, float value)
+{
+    if (weight == 0.0f && isinf(value)) {
+        return 0.0f;
+    }
+    return weight * value;
+}
+
+__simt_callee__ __aicore__ inline Df DfWeightedValue(Df weight, float value)
+{
+    if (isinf(value) && weight.hi == 0.0f && weight.lo == 0.0f) {
+        return Df{0.0f, 0.0f};
+    }
+    return DfMul(weight, DfFromF32(value));
+}
+
 // ===== Bilinear interpolation — always computes in float32 =====
 template <typename T>
 __simt_callee__ __aicore__ inline float BilinearInterpolate(__gm__ const T* data, int64_t height, int64_t width,
@@ -276,7 +294,8 @@ __simt_callee__ __aicore__ inline float BilinearInterpolate(__gm__ const T* data
     float v3 = ReadAsFloat(data[yHigh * width + xLow]);
     float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
 
-    return hy * hx * v1 + hy * lx * v2 + ly * hx * v3 + ly * lx * v4;
+    return WeightedTerm(hy * hx, v1) + WeightedTerm(hy * lx, v2) + WeightedTerm(ly * hx, v3) +
+           WeightedTerm(ly * lx, v4);
 }
 
 // ===== Bilinear interpolation (double-float coords, boundary/large-coordinate ROI) =====
@@ -344,7 +363,8 @@ __simt_callee__ __aicore__ inline float BilinearInterpolateDf(__gm__ const T* da
         float v3 = ReadAsFloat(data[yHigh * width + xLow]);
         float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
 
-        return hy * hx * v1 + hy * lx * v2 + ly * hx * v3 + ly * lx * v4;
+        return WeightedTerm(hy * hx, v1) + WeightedTerm(hy * lx, v2) + WeightedTerm(ly * hx, v3) +
+               WeightedTerm(ly * lx, v4);
     } else {
         // fp32 golden computes in float64: keep the Df residual through clamping,
         // floor and bilinear weights so large coordinates stay sub-pixel accurate.
@@ -414,10 +434,10 @@ __simt_callee__ __aicore__ inline float BilinearInterpolateDf(__gm__ const T* da
             const float upper = fmaxf(fmaxf(s1, s2), fmaxf(s3, s4));
             return fminf(fmaxf(value, lower), upper) * 4.0f;
         }
-        Df acc = DfMul(w1, DfFromF32(v1));
-        acc = DfAdd(acc, DfMul(w2, DfFromF32(v2)));
-        acc = DfAdd(acc, DfMul(w3, DfFromF32(v3)));
-        acc = DfAdd(acc, DfMul(w4, DfFromF32(v4)));
+        Df acc = DfWeightedValue(w1, v1);
+        acc = DfAdd(acc, DfWeightedValue(w2, v2));
+        acc = DfAdd(acc, DfWeightedValue(w3, v3));
+        acc = DfAdd(acc, DfWeightedValue(w4, v4));
         return acc.hi + acc.lo;
     }
 }
@@ -605,24 +625,31 @@ __simt_callee__ __aicore__ inline bool IsNearRoiBoundary(__gm__ const T* roi, fl
     return false;
 }
 
-// ===== Average pooling aggregation — accumulates in float32 =====
+// ===== Average pooling aggregation — accumulates in double-float =====
 template <typename T>
 __simt_callee__ __aicore__ inline float SampleAndPoolAvg(__gm__ const T* featuresNC, int64_t height, int64_t width,
                                                          float roiStartH, float roiStartW, float binSizeH,
                                                          float binSizeW, int32_t ph, int32_t pw, int64_t roiBinGridH,
                                                          int64_t roiBinGridW, int64_t count)
 {
-    float outputVal = 0.0f;
+    // A large fixed sampling grid (e.g. pooled_width=10657, sample_num=102)
+    // sums 1e4+ samples per output; naive float32 accumulation drifts well
+    // beyond the tolerance.  Keep a Dekker (hi, lo) accumulator and fold in
+    // 1/count per sample so finite near-FLT_MAX features cannot overflow
+    // before the final average (issue #2752).
+    Df invCount = DfDiv(DfFromF32(1.0f), DfFromI64(count));
+    Df outputVal = Df{0.0f, 0.0f};
     for (int64_t iy = 0; iy < roiBinGridH; iy++) {
         float yy = roiStartH + static_cast<float>(ph) * binSizeH +
                    (static_cast<float>(iy) + BIN_CENTER_OFFSET) * binSizeH / static_cast<float>(roiBinGridH);
         for (int64_t ix = 0; ix < roiBinGridW; ix++) {
             float xx = roiStartW + static_cast<float>(pw) * binSizeW +
                        (static_cast<float>(ix) + BIN_CENTER_OFFSET) * binSizeW / static_cast<float>(roiBinGridW);
-            outputVal += BilinearInterpolate<T>(featuresNC, height, width, yy, xx);
+            Df sample = DfMul(DfFromF32(BilinearInterpolate<T>(featuresNC, height, width, yy, xx)), invCount);
+            outputVal = DfAdd(outputVal, sample);
         }
     }
-    return outputVal / static_cast<float>(count);
+    return outputVal.hi + outputVal.lo;
 }
 
 // ===== Max pooling aggregation — computes in float32 =====
@@ -655,7 +682,8 @@ __simt_callee__ __aicore__ inline float SampleAndPoolAvgDf(__gm__ const T* featu
                                                            int32_t ph, int32_t pw, int64_t roiBinGridH,
                                                            int64_t roiBinGridW, int64_t count)
 {
-    float outputVal = 0.0f;
+    Df invCount = DfDiv(DfFromF32(1.0f), DfFromI64(count));
+    Df outputVal = Df{0.0f, 0.0f};
     Df half = DfFromF32(BIN_CENTER_OFFSET);
     Df gridH = DfFromF32(static_cast<float>(roiBinGridH));
     Df gridW = DfFromF32(static_cast<float>(roiBinGridW));
@@ -665,10 +693,11 @@ __simt_callee__ __aicore__ inline float SampleAndPoolAvgDf(__gm__ const T* featu
         Df yy = DfAdd(baseY, DfMul(DfDiv(DfAdd(DfFromF32(static_cast<float>(iy)), half), gridH), binSizeH));
         for (int64_t ix = 0; ix < roiBinGridW; ix++) {
             Df xx = DfAdd(baseX, DfMul(DfDiv(DfAdd(DfFromF32(static_cast<float>(ix)), half), gridW), binSizeW));
-            outputVal += BilinearInterpolateDf<T>(featuresNC, height, width, yy, xx);
+            Df sample = DfMul(DfFromF32(BilinearInterpolateDf<T>(featuresNC, height, width, yy, xx)), invCount);
+            outputVal = DfAdd(outputVal, sample);
         }
     }
-    return outputVal / static_cast<float>(count);
+    return outputVal.hi + outputVal.lo;
 }
 
 // ===== Max pooling with double-float coords (boundary ROI only) =====
@@ -697,6 +726,23 @@ __simt_callee__ __aicore__ inline float SampleAndPoolMaxDf(__gm__ const T* featu
     return maxVal;
 }
 
+// ===== Large fixed sampling grid detection =====
+// Mirrors the golden overflow guard: a fixed grid whose total sample count
+// K*C*pooled_h*pooled_w*sample_num^2 exceeds INT32_MAX takes the float64
+// reference path, so the kernel must keep double-float precision throughout
+// the coordinate/weight chain to stay within cross_check tolerance.
+__simt_callee__ __aicore__ inline bool IsLargeFixedGridAvg(int64_t totalElements, int32_t sampleNum)
+{
+    if (sampleNum <= 0) {
+        return false;
+    }
+    const int64_t grid = static_cast<int64_t>(sampleNum);
+    if (grid > 46340) {
+        return true; // grid^2 > INT32_MAX
+    }
+    return totalElements > 2147483647LL / (grid * grid);
+}
+
 // ===== Get batch index from rois or rois_n (__simt_callee__) =====
 template <typename T>
 __simt_callee__ __aicore__ inline int32_t GetBatchIdx(__gm__ const T* roi, __gm__ const int32_t* roisN, int64_t n,
@@ -716,7 +762,7 @@ __simt_callee__ __aicore__ inline int32_t GetBatchIdx(__gm__ const T* roi, __gm_
 template <typename T, int32_t POOL_MODE, int32_t ROI_END_MODE, int32_t IDX_MODE>
 __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtKernel(
     int64_t totalElements, int64_t channels, int64_t height, int64_t width, int32_t pooledHeight, int32_t pooledWidth,
-    int32_t sampleNum, float spatialScale, int32_t hasRoisN, int32_t batchSize, __gm__ const T* features,
+    int32_t sampleNum, float spatialScale, int32_t hasRoisN, int64_t batchSize, __gm__ const T* features,
     __gm__ const T* rois, __gm__ const int32_t* roisN, __gm__ T* y)
 {
     using IdxType = std::conditional_t<IDX_MODE == ROI_ALIGN_IDX_INT64, int64_t, int32_t>;
@@ -729,6 +775,7 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtK
         }
         return;
     }
+    const bool largeFixedGridAvg = (POOL_MODE == ROI_ALIGN_POOL_AVG) && IsLargeFixedGridAvg(totalElements, sampleNum);
     for (uint64_t index = localIdx; index < static_cast<uint64_t>(totalElements); index += gridStep) {
         IdxType pw = static_cast<IdxType>(index % static_cast<uint64_t>(pooledWidth));
         IdxType ph = static_cast<IdxType>((index / static_cast<uint64_t>(pooledWidth)) %
@@ -739,18 +786,19 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtK
         IdxType n = static_cast<IdxType>(index / static_cast<uint64_t>(pooledWidth) /
                                          static_cast<uint64_t>(pooledHeight) / static_cast<uint64_t>(channels));
         __gm__ const T* roi = rois + static_cast<int64_t>(n) * COORDS_PER_ROI;
-        IdxType batchIdx = static_cast<IdxType>(GetBatchIdx<T>(roi, roisN, n, hasRoisN));
+        int64_t batchIdx = static_cast<int64_t>(GetBatchIdx<T>(roi, roisN, n, hasRoisN));
         // 越界 batchIdx（脏/随机数据，如未初始化槽位读到 N 以外的值）：该 ROI 不对应任何特征图平面，
         // 按空 ROI 输出 0——绝不以其寻址 features GM（越界读触发 SIMT invalid GM address → aivec 334 / 507035）
-        if (batchIdx < 0 || batchIdx >= static_cast<IdxType>(batchSize)) {
+        if (batchIdx < 0 || batchIdx >= batchSize) {
             y[index] = WriteAsType(0.0f, static_cast<T>(0));
             continue;
         }
         __gm__ const T* featuresNC = features + (batchIdx * channels + c) * height * width;
         float result;
-        if (IsNearRoiBoundary<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, height, width)) {
-            // 贴边或大坐标 ROI 走 double-float：贴边避免 x-W ~1e-6 的越界判定翻转，
-            // 大坐标保留插值权重的小数位精度。
+        if (largeFixedGridAvg ||
+            IsNearRoiBoundary<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, height, width)) {
+            // 贴边、大坐标或大固定采样网格 ROI 走 double-float：贴边避免 x-W ~1e-6
+            // 的越界判定翻转，大坐标保留插值权重的小数位精度，大网格匹配 float64 golden。
             Df roiStartW, roiStartH, binSizeH, binSizeW;
             int64_t roiBinGridH, roiBinGridW, count;
             ComputeRoiCoordsDf<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, roiStartW, roiStartH,

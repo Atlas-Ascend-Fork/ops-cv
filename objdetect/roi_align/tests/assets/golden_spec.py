@@ -22,6 +22,8 @@ __spec__ = {
     "aclnnRoiAlignV2": "AclnnRoiAlignV2Spec",
 }
 
+import math
+
 import torch
 import numpy as np
 from torchvision.ops import roi_align as tv_roi_align
@@ -41,6 +43,23 @@ def _f32_scale(v):
 
 
 _INT32_MAX = 2**31 - 1
+
+
+def _torchvision_hw_int32_overflow(features):
+    """Whether torchvision's int32 H/W indexing overflows.
+
+    torchvision.ops.roi_align (CPU) narrows the feature H/W to int32 and
+    computes bilinear indices as ``y_low * width + x_low`` in int32; either a
+    dimension exceeding INT32_MAX (e.g. W=2147483648) or a H*W plane index
+    exceeding INT32_MAX wraps and the reference silently returns wrong/zero
+    values.  Route such shapes through the torch-composed / large-grid
+    implementations instead.
+    """
+    if features.dim() < 4:
+        return False
+    height = int(features.shape[-2])
+    width = int(features.shape[-1])
+    return height > _INT32_MAX or width > _INT32_MAX or height * width > _INT32_MAX
 
 
 def _avg_fixed_grid_overflows_int32(
@@ -65,6 +84,105 @@ def _avg_fixed_grid_overflows_int32(
         * int(sample_num)
     )
     return total > _INT32_MAX
+
+
+def _avg_adaptive_aligned_degenerate_mask(
+    rois, spatial_scale, roi_end_mode, sample_num
+):
+    """Find inverted/degenerate ROIs that break torchvision's adaptive grid.
+
+    For aligned=True (roi_end_mode >= 2) the kernel does not clamp a
+    non-positive ROI width/height, and its adaptive sampling loop yields 0.
+    torchvision's adaptive CPU path instead computes a negative int grid
+    dimension and throws ``std::vector larger than max_size`` when one grid
+    dimension is positive and the other negative.  Return the mask of ROIs
+    that must be forced to zero; None when the guard does not apply.
+    """
+    if (
+        int(sample_num) > 0
+        or int(roi_end_mode) < 2
+        or rois.dim() != 2
+        or rois.shape[0] == 0
+    ):
+        return None
+    scale = float(spatial_scale)
+    roi_w = (rois[:, 3] - rois[:, 1]) * scale
+    roi_h = (rois[:, 4] - rois[:, 2]) * scale
+    return (roi_w <= 0) | (roi_h <= 0)
+
+
+def _invalid_batch_roi_mask(features, rois, rois_n=None):
+    """Mask ROIs whose batch index is outside [0, N).
+
+    aclnnRoiAlignV2 casts boxes[:, 0] to int32 (truncating toward zero) and
+    the kernel treats batch_idx < 0 or >= N as an empty ROI, writing 0 without
+    addressing features. torchvision.ops.roi_align does no bounds check on
+    batch indices (CPU may SIGSEGV, GPU may make an out-of-bounds access), so
+    these ROIs must be filtered out before calling torchvision.
+    """
+    k = int(rois.shape[0]) if rois.dim() > 0 else 0
+    n = int(features.shape[0]) if features.dim() > 0 else 0
+    if k == 0:
+        return torch.zeros((0,), dtype=torch.bool, device=features.device)
+    if rois_n is not None:
+        batch_i = torch.as_tensor(rois_n, device=features.device).to(torch.int64)
+        return (batch_i < 0) | (batch_i >= n)
+    batch = rois[:, 0]
+    finite = torch.isfinite(batch)
+    batch_i = torch.zeros_like(batch, dtype=torch.int64)
+    if bool(finite.any()):
+        batch_i[finite] = batch[finite].to(torch.int64)
+    return (~finite) | (batch_i < 0) | (batch_i >= n)
+
+
+def _tv_roi_align_safe(
+    features,
+    rois,
+    pooled_height,
+    pooled_width,
+    spatial_scale,
+    sample_num,
+    aligned,
+    extra_mask=None,
+    rois_n=None,
+):
+    """Call torchvision roi_align only for ROIs valid for the operator.
+
+    Invalid batch_idx and degenerate/malformed ROIs are kept at zero output,
+    matching the operator semantics.
+    """
+    k = int(rois.shape[0])
+    channels = int(features.shape[1])
+    out = torch.zeros(
+        (k, channels, pooled_height, pooled_width),
+        dtype=features.dtype,
+        device=features.device,
+    )
+    if k == 0:
+        return out
+    invalid = _invalid_batch_roi_mask(features, rois, rois_n)
+    if extra_mask is not None:
+        invalid = invalid | extra_mask
+    if not bool(invalid.any()):
+        return tv_roi_align(
+            features,
+            rois,
+            output_size=(pooled_height, pooled_width),
+            spatial_scale=spatial_scale,
+            sampling_ratio=sample_num,
+            aligned=aligned,
+        )
+    valid = torch.nonzero(~invalid, as_tuple=False).flatten()
+    if valid.numel() > 0:
+        out[valid] = tv_roi_align(
+            features,
+            rois[valid],
+            output_size=(pooled_height, pooled_width),
+            spatial_scale=spatial_scale,
+            sampling_ratio=sample_num,
+            aligned=aligned,
+        )
+    return out
 
 
 def _roi_align_coord_terms(coord, length):
@@ -143,7 +261,12 @@ def _roi_align_avg_large_fixed_grid(
 
     with torch.no_grad():
         for n in range(num_rois):
-            batch_idx = int(rois_t[n, 0].item())
+            batch_val = float(rois_t[n, 0].item())
+            if not math.isfinite(batch_val):
+                continue
+            batch_idx = int(batch_val)
+            if batch_idx < 0 or batch_idx >= int(features_t.shape[0]):
+                continue
             feat = features_t[batch_idx]
             x1 = float(rois_t[n, 1].item())
             y1 = float(rois_t[n, 2].item())
@@ -314,24 +437,41 @@ def _third_party_roi_align_torch(
             rois[:, 1:5] = rois[:, 1:5] + 1.0
         if _avg_fixed_grid_overflows_int32(
             features_c, boxes_c, pooled_height, pooled_width, sample_num
-        ):
-            output = _roi_align_avg_large_fixed_grid(
-                features_c,
-                boxes_c,
-                spatial_scale,
-                pooled_height,
-                pooled_width,
-                sample_num,
-                roi_end_mode,
-            )
+        ) or _torchvision_hw_int32_overflow(features_c):
+            if sample_num > 0:
+                output = _roi_align_avg_large_fixed_grid(
+                    features_c,
+                    boxes_c,
+                    spatial_scale,
+                    pooled_height,
+                    pooled_width,
+                    sample_num,
+                    roi_end_mode,
+                )
+            else:
+                output = RoiAlignKernelSpec._roi_align_torch_compose(
+                    features_c,
+                    boxes_c,
+                    spatial_scale,
+                    pooled_height,
+                    pooled_width,
+                    sample_num,
+                    roi_end_mode,
+                    pool_mode,
+                )
         else:
-            output = tv_roi_align(
+            degenerate = _avg_adaptive_aligned_degenerate_mask(
+                rois, spatial_scale, roi_end_mode, sample_num
+            )
+            output = _tv_roi_align_safe(
                 features_c,
                 rois,
-                output_size=(pooled_height, pooled_width),
-                spatial_scale=spatial_scale,
-                sampling_ratio=sample_num,
-                aligned=(roi_end_mode >= 2),
+                pooled_height,
+                pooled_width,
+                spatial_scale,
+                sample_num,
+                roi_end_mode >= 2,
+                extra_mask=degenerate,
             )
     else:
         output = RoiAlignKernelSpec._roi_align_torch_compose(
@@ -449,13 +589,17 @@ class RoiAlignKernelSpec:
         v3 = data_flat[:, idx_hl]
         v4 = data_flat[:, idx_hh]
 
-        v11 = hy * hx
-        v22 = hy * lx * v2
-        v33 = ly * hx
-        v44 = ly * lx
-        r1 = torch.addcmul(v22, v11, v1)
-        r2 = torch.addcmul(r1, v33, v3)
-        result = torch.addcmul(r2, v44, v4)
+        w11 = hy * hx
+        w22 = hy * lx
+        w33 = ly * hx
+        w44 = ly * lx
+        v1_safe = torch.where((w11 == 0) & torch.isinf(v1), torch.zeros_like(v1), v1)
+        v2_safe = torch.where((w22 == 0) & torch.isinf(v2), torch.zeros_like(v2), v2)
+        v3_safe = torch.where((w33 == 0) & torch.isinf(v3), torch.zeros_like(v3), v3)
+        v4_safe = torch.where((w44 == 0) & torch.isinf(v4), torch.zeros_like(v4), v4)
+        r1 = torch.addcmul(w22 * v2_safe, w11, v1_safe)
+        r2 = torch.addcmul(r1, w33, v3_safe)
+        result = torch.addcmul(r2, w44, v4_safe)
         result[:, out_of_bounds] = 0.0
         return result
 
@@ -504,7 +648,12 @@ class RoiAlignKernelSpec:
 
         with torch.no_grad():
             for n in range(K):
-                batch_idx = int(rois_t[n, 0].item())
+                batch_val = float(rois_t[n, 0].item())
+                if not math.isfinite(batch_val):
+                    continue
+                batch_idx = int(batch_val)
+                if batch_idx < 0 or batch_idx >= int(N):
+                    continue
                 x1 = torch.tensor(rois_t[n, 1].item(), dtype=features_t.dtype).to(
                     device
                 )
@@ -822,29 +971,47 @@ class RoiAlignKernelSpec:
             #   >=2: aligned=True
             if _avg_fixed_grid_overflows_int32(
                 features_comp, rois_comp, pooled_height, pooled_width, sample_num
-            ):
-                output_t = _roi_align_avg_large_fixed_grid(
-                    features_comp,
-                    rois_comp,
-                    spatial_scale,
-                    pooled_height,
-                    pooled_width,
-                    sample_num,
-                    roi_end_mode,
-                )
+            ) or _torchvision_hw_int32_overflow(features_comp):
+                if sample_num > 0:
+                    output_t = _roi_align_avg_large_fixed_grid(
+                        features_comp,
+                        rois_comp,
+                        spatial_scale,
+                        pooled_height,
+                        pooled_width,
+                        sample_num,
+                        roi_end_mode,
+                    )
+                else:
+                    output_t = RoiAlignKernelSpec._roi_align_torch_compose(
+                        features_comp,
+                        rois_comp,
+                        spatial_scale,
+                        pooled_height,
+                        pooled_width,
+                        sample_num,
+                        roi_end_mode,
+                        pool_mode,
+                    )
             else:
                 tv_aligned = roi_end_mode >= 2
                 if roi_end_mode == 1:
                     rois_comp = rois_comp.clone()
                     rois_comp[:, 1:5] = rois_comp[:, 1:5] + 1.0
 
-                output_t = tv_roi_align(
+                degenerate = _avg_adaptive_aligned_degenerate_mask(
+                    rois_comp, spatial_scale, roi_end_mode, sample_num
+                )
+                output_t = _tv_roi_align_safe(
                     features_comp,
                     rois_comp,
-                    output_size=(pooled_height, pooled_width),
-                    spatial_scale=spatial_scale,
-                    sampling_ratio=sample_num,
-                    aligned=tv_aligned,
+                    pooled_height,
+                    pooled_width,
+                    spatial_scale,
+                    sample_num,
+                    tv_aligned,
+                    extra_mask=degenerate,
+                    rois_n=rois_n,
                 )
         else:
             # max 分支：torch 小算子拼接（torchvision 不支持 max pooling）
@@ -1049,24 +1216,37 @@ class AclnnRoiAlignSpec:
             sampling_ratio = sample_num if sample_num > 0 else -1
             if _avg_fixed_grid_overflows_int32(
                 features_comp, rois_comp, pooled_height, pooled_width, sample_num
-            ):
-                output_t = _roi_align_avg_large_fixed_grid(
+            ) or _torchvision_hw_int32_overflow(features_comp):
+                if sample_num > 0:
+                    output_t = _roi_align_avg_large_fixed_grid(
+                        features_comp,
+                        rois_comp,
+                        spatial_scale,
+                        pooled_height,
+                        pooled_width,
+                        sample_num,
+                        roi_end_mode,
+                    )
+                else:
+                    output_t = RoiAlignKernelSpec._roi_align_torch_compose(
+                        features_comp,
+                        rois_comp,
+                        spatial_scale,
+                        pooled_height,
+                        pooled_width,
+                        sample_num,
+                        roi_end_mode,
+                        pool_mode,
+                    )
+            else:
+                output_t = _tv_roi_align_safe(
                     features_comp,
                     rois_comp,
-                    spatial_scale,
                     pooled_height,
                     pooled_width,
-                    sample_num,
-                    roi_end_mode,
-                )
-            else:
-                output_t = tv_roi_align(
-                    features_comp,
-                    rois_comp,
-                    output_size=(pooled_height, pooled_width),
-                    spatial_scale=spatial_scale,
-                    sampling_ratio=sampling_ratio,
-                    aligned=False,
+                    spatial_scale,
+                    sampling_ratio,
+                    False,
                 )
         else:
             # max 分支：torch 小算子拼接

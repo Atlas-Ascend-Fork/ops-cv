@@ -173,12 +173,12 @@ static ge::graphStatus ROIAlignTilingFunc(gert::TilingContext* context)
     auto outputShape = context->GetOutputShape(IDX_OUTPUT);
     ROI_ALIGN_CHECK_NULL(context, outputShape);
 
-    // N 写入 tiling data 的 int32 字段（kernel 侧 batchIdx 越界防护上界），超界拒绝（防截断）
+    // N 写入 tiling data 的 int64 字段（kernel 侧 batchIdx 越界防护上界）
     int64_t nDim = featuresShape.GetDim(FEATURES_DIM_N);
     const std::string featuresShapeMsg = Ops::Base::ToString(featuresShape);
-    OP_CHECK_IF(nDim < 0 || nDim > INT32_MAX,
+    OP_CHECK_IF(nDim < 0,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "features", featuresShapeMsg.c_str(),
-                                                      "N must be within [0, INT32_MAX]"),
+                                                      "N must be >= 0"),
                 return ge::GRAPH_FAILED);
     int64_t cDim = featuresShape.GetDim(FEATURES_DIM_C);
     int64_t hDim = featuresShape.GetDim(FEATURES_DIM_H);
@@ -309,7 +309,7 @@ static ge::graphStatus ROIAlignTilingFunc(gert::TilingContext* context)
 
     tiling->totalElements = totalElements;
     tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
-    tiling->batchSize = static_cast<int32_t>(nDim);
+    tiling->batchSize = nDim;
     tiling->channels = C;
     tiling->height = featuresEmpty ? 0 : H;
     tiling->width = featuresEmpty ? 0 : W;

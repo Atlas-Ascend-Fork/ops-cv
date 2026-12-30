@@ -52,7 +52,7 @@ TEST_F(ROIAlignTiling, roi_align_fp32_avg_mode1)
                                               },
                                               &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 2;
-    string expectTilingData = "128 4294967297 4 8 8 17179869188 4575657221408423938 0 ";
+    string expectTilingData = "128 1 1 4 8 8 17179869188 4575657221408423938 0 ";
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -79,7 +79,7 @@ TEST_F(ROIAlignTiling, roi_align_fp16_max_mode0)
                                               },
                                               &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 1;
-    string expectTilingData = "128 4294967297 4 8 8 17179869188 4539628424389459970 0 ";
+    string expectTilingData = "128 1 1 4 8 8 17179869188 4539628424389459970 0 ";
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -106,7 +106,7 @@ TEST_F(ROIAlignTiling, roi_align_empty_features)
                                               },
                                               &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 2;
-    string expectTilingData = "128 4294967297 4 0 0 17179869188 4575657221408423938 0 ";
+    string expectTilingData = "128 1 1 4 0 0 17179869188 4575657221408423938 0 ";
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -124,6 +124,31 @@ TEST_F(ROIAlignTiling, roi_align_tiling_invalid_features_not_4d)
     gert::TilingContextPara tilingContextPara("ROIAlign",
                                               {
                                                   {{{1, 4, 8}, {1, 4, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 4, 4, 4}, {2, 4, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(4))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 64, 262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED, 0, "", {});
+}
+
+// 校验: features 的 N 维为负值属于非法 shape，必须拒绝
+TEST_F(ROIAlignTiling, roi_align_tiling_invalid_features_negative_n)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{-1, 4, 8, 8}, {-1, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
                                                   {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
                                               },
                                               {
@@ -745,6 +770,33 @@ TEST_F(ROIAlignTiling, roi_align_tiling_h_above_int32_max_supported)
                                                   OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
                                               },
                                               &compileInfo, "Ascend950", 64, 262144, 4096);
-    string expectTilingData = "1 4294967297 1 2147483649 1 4294967297 4575657221408423937 0 ";
+    string expectTilingData = "1 1 1 1 2147483649 1 4294967297 4575657221408423937 0 ";
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, 2, expectTilingData, {0});
+}
+
+// 校验: N = 2^32（超过 INT32_MAX 但 N*C*H*W 未溢出）应放行，batchSize 以 int64 写入 tiling。
+TEST_F(ROIAlignTiling, roi_align_tiling_n_above_int32_max_supported)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    const int64_t bigN = int64_t(1) << 32;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{bigN, 1, 1, 1}, {bigN, 1, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{1, 5}, {1, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{1, 1, 1, 1}, {1, 1, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 64, 262144, 4096);
+    string expectTilingData = "1 1 4294967296 1 1 1 4294967297 4575657221408423937 0 ";
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, 2, expectTilingData, {0});
 }
