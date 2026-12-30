@@ -132,7 +132,7 @@ $$
     <tr>
       <td>grad_offset</td>
       <td>输出</td>
-      <td>offset梯度，shape与offset相同；offset为空时输出空张量（shape为[0]）。</td>
+      <td>offset梯度，shape与offset相同；offset缺失时输出shape为[0]的空张量。</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
@@ -145,7 +145,7 @@ $$
 - 输入`grad`、`x`、`rois`、非空`offset`及输出的数据类型必须一致，只支持FLOAT。
 - `grad`和`x`必须为4维张量，`rois`必须为`(N, 5)`；要求`grad.N==rois.N`、`grad.C==x.C`。
 - 所有Kernel维度必须可由INT32表示，`x.H*x.W`不得超过INT32_MAX；`output_size`必须恰有两个`[1, INT32_MAX]`范围内的元素，并与`grad`的`pH/pW`一致。
-- 非空`offset`必须为`(N, 2, pH, pW)`；无输入、0维占位或rank-1的`{0}`占位均按空`offset`处理。
+- `offset`无输入或元素数为0时按空`offset`处理；元素数大于0时必须为`(N, 2, pH, pW)`。
 - `spatial_scale`必须为有限正数；`sampling_ratio`的支持范围为`[0, 46340]`；`gamma`必须为有限数。
 - `rois`格式为`[batch_ind, x1, y1, x2, y2]`，合法输入的`batch_ind`应为`[0, B)`内的整数。<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>防御路径在`B>0`时将非有限batch index视为0、将越界值夹到`[0, B-1]`，小数按向零截断；ROI坐标非有限时按0参与计算。`B=0`时两个梯度输出均为零/空张量。
 - 非空`offset`中的非有限值按0确定采样位置，对应方向的`grad_offset`写0；该防御语义与正向<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>实现一致。

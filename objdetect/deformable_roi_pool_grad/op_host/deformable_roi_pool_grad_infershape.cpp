@@ -40,8 +40,7 @@ static ge::graphStatus InferShapeDeformableRoiPoolGrad(gert::InferShapeContext* 
     if (offsetShape != nullptr) {
         *gradOffsetShape = *offsetShape;
     } else {
-        // The optional offset may be omitted entirely (equivalent to the empty placeholder that
-        // callers usually pass), in which case grad_offset is an empty tensor.
+        // The optional offset may be omitted entirely, in which case grad_offset is an empty tensor.
         gradOffsetShape->SetDimNum(OFFSET_SHAPE_RANK);
         gradOffsetShape->SetDim(0, EMPTY_DIM_SIZE);
     }

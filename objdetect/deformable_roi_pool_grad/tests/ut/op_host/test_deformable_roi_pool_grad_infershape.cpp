@@ -16,7 +16,7 @@
  *
  * 验证规则（SE §5.5）：
  *   grad_x.shape = x.shape              // (B, C, H, W)
- *   grad_offset.shape = offset.shape    // (N, 2, pH, pW)；offset 为空时 (N, 2, pH, pW)
+ *   grad_offset.shape = offset.shape    // (N, 2, pH, pW)；offset 缺失时 [0]
  */
 
 #include <gtest/gtest.h>
@@ -105,6 +105,42 @@ TEST_F(DeformableRoiPoolGradInfershape, empty_vector_offset_yields_empty_grad_of
                                      },
                                      MakeAttrs(4, 4));
     std::vector<std::vector<int64_t>> expected = {{2, 8, 16, 16}, {0}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
+}
+
+TEST_F(DeformableRoiPoolGradInfershape, zero_dim_offset_preserves_offset_shape)
+{
+    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{3, 8, 4, 4}, {3, 8, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 8, 16, 16}, {2, 8, 16, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{3, 5}, {3, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     MakeAttrs(4, 4));
+    std::vector<std::vector<int64_t>> expected = {{2, 8, 16, 16}, {}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
+}
+
+TEST_F(DeformableRoiPoolGradInfershape, rank4_zero_element_offset_preserves_shape)
+{
+    gert::InfershapeContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{0, 8, 4, 4}, {0, 8, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 8, 16, 16}, {2, 8, 16, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{0, 5}, {0, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{0, 2, 4, 4}, {0, 2, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     MakeAttrs(4, 4));
+    std::vector<std::vector<int64_t>> expected = {{2, 8, 16, 16}, {0, 2, 4, 4}};
     ExecuteTestCase(para, ge::GRAPH_SUCCESS, expected);
 }
 

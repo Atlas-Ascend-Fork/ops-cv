@@ -101,7 +101,7 @@ static ge::graphStatus ValidateShapes(gert::TilingContext* context, bool hasOffs
                 OP_LOGE(context, "x.H * x.W exceeds the kernel int32 index range"), return ge::GRAPH_FAILED);
 
     if (hasOffset) {
-        const auto* offsetShape = context->GetInputShape(3);
+        const auto* offsetShape = context->GetOptionalInputShape(3);
         OP_CHECK_NULL_WITH_CONTEXT(context, offsetShape);
         const auto& offset = offsetShape->GetStorageShape();
         if (offset.GetDimNum() != NCHW_RANK || offset.GetDim(DIM_N) != grad.GetDim(DIM_N) ||
@@ -130,7 +130,7 @@ static ge::graphStatus ValidateInputDtypes(gert::TilingContext* context, bool ha
         return ge::GRAPH_FAILED;
     }
     if (hasOffset) {
-        const auto* offsetDesc = context->GetInputDesc(3);
+        const auto* offsetDesc = context->GetOptionalInputDesc(3);
         OP_CHECK_NULL_WITH_CONTEXT(context, offsetDesc);
         if (offsetDesc->GetDataType() != dtype) {
             OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "offset", "dtype mismatch",
@@ -173,13 +173,12 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
     auto roisShape = context->GetInputShape(2);
     OP_CHECK_NULL_WITH_CONTEXT(context, roisShape);
-    // 3. 判断有无 offset（OPTIONAL_INPUT，索引 3）：存在且元素数 > 0 时 hasOffset=true
+    // 3. 判断有无 offset（OPTIONAL_INPUT，索引 3）：缺失或零元素 offset 视为空；
+    //    0 维标量 numel=1 会进入 4D 校验被拒绝
     bool hasOffset = false;
-    auto offsetShape = context->GetInputShape(3);
+    auto offsetShape = context->GetOptionalInputShape(3);
     if (offsetShape != nullptr) {
-        const auto& offset = offsetShape->GetStorageShape();
-        const bool isEmptyVector = (offset.GetDimNum() == 1 && offset.GetDim(0) == 0);
-        hasOffset = (offset.GetDimNum() > 0 && !isEmptyVector);
+        hasOffset = offsetShape->GetStorageShape().GetShapeSize() > 0;
     }
     OP_CHECK_IF(ValidateShapes(context, hasOffset) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "input shape validation failed"), return ge::GRAPH_FAILED);

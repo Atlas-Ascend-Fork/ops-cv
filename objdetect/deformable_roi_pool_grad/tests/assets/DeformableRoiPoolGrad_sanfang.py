@@ -77,19 +77,22 @@ def _deformable_roi_pool_grad_cpu(
     x_f = x_src.to(torch.float32)
     rois_f = _cpu_tensor(rois).to(torch.float32)
 
-    has_offset = offset is not None and _cpu_tensor(offset).numel() > 0
-    offset_src = _cpu_tensor(offset) if has_offset else None
+    offset_src = None
+    if offset is not None:
+        offset_src = _cpu_tensor(offset)
+        if int(offset_src.numel()) > 0 and offset_src.dim() != 4:
+            raise ValueError(
+                f"offset must be 4D (N, 2, pH, pW), got shape {tuple(offset_src.shape)}"
+            )
+    has_offset = offset_src is not None and int(offset_src.numel()) > 0
     offset_f = offset_src.to(torch.float32) if has_offset else None
 
     batch, channels, height, width = map(int, x_f.shape)
     num_rois = int(rois_f.shape[0])
     grad_x = torch.zeros((batch, channels, height, width), dtype=torch.float32)
-    # Matching the operator contract: grad_offset mirrors the offset shape, so it is an empty
-    # tensor when the offset is absent or an empty placeholder.
-    if has_offset:
-        grad_offset = torch.zeros(
-            (num_rois, 2, pooled_height, pooled_width), dtype=torch.float32
-        )
+    # Matching the operator contract: grad_offset mirrors the offset shape; absent offset yields [0].
+    if offset_src is not None:
+        grad_offset = torch.zeros(tuple(offset_src.shape), dtype=torch.float32)
     else:
         grad_offset = torch.zeros((0,), dtype=torch.float32)
     if batch <= 0:
@@ -314,22 +317,30 @@ class MmcvCudaDeformableRoiPoolGrad:
         if x.dtype != torch.float32:
             raise TypeError(f"x must be torch.float32, got {x.dtype}")
 
+        if offset is not None:
+            if not isinstance(offset, torch.Tensor):
+                raise TypeError("offset must be a torch.Tensor")
+            if int(offset.numel()) > 0 and offset.dim() != 4:
+                raise ValueError(
+                    f"offset must be 4D (N, 2, pH, pW), got shape {tuple(offset.shape)}"
+                )
+        has_offset = offset is not None and int(offset.numel()) > 0
         tensor_inputs = {"grad": grad, "rois": rois}
-        if offset is not None and int(offset.numel()) > 0:
+        if has_offset:
             tensor_inputs["offset"] = offset
         for name, value in tensor_inputs.items():
             if not isinstance(value, torch.Tensor):
                 raise TypeError(f"{name} must be a torch.Tensor")
             if value.device != x.device or value.dtype != x.dtype:
                 raise ValueError(f"{name} must already match x.device and x.dtype")
+        if offset is not None and (
+            offset.device != x.device or offset.dtype != x.dtype
+        ):
+            raise ValueError("offset must already match x.device and x.dtype")
 
         output_size = self.output_size or [int(grad.shape[-2]), int(grad.shape[-1])]
-        has_offset = offset is not None and int(offset.numel()) > 0
         if int(rois.shape[0]) == 0:
-            if has_offset:
-                grad_offset_shape = (0, 2, int(output_size[0]), int(output_size[1]))
-            else:
-                grad_offset_shape = (0,)
+            grad_offset_shape = tuple(offset.shape) if offset is not None else (0,)
             return [
                 torch.zeros_like(x),
                 torch.zeros(grad_offset_shape, device=x.device, dtype=x.dtype),
@@ -339,7 +350,6 @@ class MmcvCudaDeformableRoiPoolGrad:
             rois_ref = rois.detach().contiguous()
             grad_ref = grad.detach().contiguous()
 
-            has_offset = offset is not None and int(offset.numel()) > 0
             if has_offset:
                 offset_ref = offset.detach().contiguous().requires_grad_(True)
             else:
@@ -371,7 +381,11 @@ class MmcvCudaDeformableRoiPoolGrad:
                     create_graph=False,
                     retain_graph=False,
                 )
-                result_grad_offset = torch.zeros((0,), device=x.device, dtype=x.dtype)
+                result_grad_offset = torch.zeros(
+                    tuple(offset.shape) if offset is not None else (0,),
+                    device=x.device,
+                    dtype=x.dtype,
+                )
 
         return [result_grad_x.detach(), result_grad_offset.detach()]
 

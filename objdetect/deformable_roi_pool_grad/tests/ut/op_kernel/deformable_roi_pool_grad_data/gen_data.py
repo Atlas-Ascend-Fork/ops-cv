@@ -66,20 +66,22 @@ def golden_deformable_roi_pool_grad(
 
     返回：
         grad_input: (B, C, H, W)
-        grad_offset: (N, 2, pH, pW)（offset 为空时返回零张量）
+        grad_offset: present offset 保留其 shape；offset 缺失或 rank-1 {0} 占位返回空张量 (0,)
     """
     pooled_height, pooled_width = output_size
     B, C, H, W = input.shape
     num_rois = rois.shape[0]
 
     grad_input = np.zeros((B, C, H, W), dtype=np.float32)
-    has_offset = offset is not None and offset.size > 0
-    if has_offset:
-        grad_offset = np.zeros_like(offset, dtype=np.float32)
-    else:
-        grad_offset = np.zeros(
-            (num_rois, 2, pooled_height, pooled_width), dtype=np.float32
+    if offset is not None and offset.size > 0 and offset.ndim != 4:
+        raise ValueError(
+            f"offset must be 4D (N, 2, pH, pW), got shape {tuple(offset.shape)}"
         )
+    has_offset = offset is not None and offset.size > 0
+    if offset is None:
+        grad_offset = np.zeros((0,), dtype=np.float32)
+    else:
+        grad_offset = np.zeros_like(offset, dtype=np.float32)
 
     grad_output_f = grad_output.astype(np.float32)
     input_f = input.astype(np.float32)

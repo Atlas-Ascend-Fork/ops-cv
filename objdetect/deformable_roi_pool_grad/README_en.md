@@ -132,7 +132,7 @@ $$
     <tr>
       <td>grad_offset</td>
       <td>Output</td>
-      <td>Gradient of offset. The shape is the same as that of offset. If offset is empty, an empty tensor (shape [0]) is output.</td>
+      <td>Gradient of offset. The shape is the same as that of offset. If offset is omitted, an empty tensor with shape [0] is output.</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
@@ -145,7 +145,7 @@ $$
 - The data types of the inputs `grad`, `x`, `rois`, non-empty `offset`, and the outputs must be the same, and only FLOAT is supported.
 - `grad` and `x` must be 4D tensors, and `rois` must be `(N, 5)`. The following requirements must be met: `grad.N==rois.N` and `grad.C==x.C`.
 - All Kernel dimensions must be representable by INT32, and `x.H*x.W` must not exceed INT32_MAX. `output_size` must contain exactly two elements within the range `[1, INT32_MAX]`, and the values must be the same as the `pH/pW` of `grad`.
-- A non-empty `offset` must be `(N, 2, pH, pW)`; no input, a 0-dimension placeholder, or a rank-1 `{0}` placeholder is all processed as an empty `offset`.
+- An `offset` with no input or zero elements is processed as an empty `offset`; a non-empty `offset` (non-zero elements) must be `(N, 2, pH, pW)`.
 - `spatial_scale` must be a finite positive number; the support range of `sampling_ratio` is `[0, 46340]`; `gamma` must be a finite number.
 - The format of `rois` is `[batch_ind, x1, y1, x2, y2]`, and the `batch_ind` of valid inputs should be an integer within `[0, B)`. In the defense path of <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, when `B>0`, a non-finite batch index is treated as 0, an out-of-range value is clipped to `[0, B-1]`, and a decimal is truncated toward zero. A non-finite ROI coordinate participates in the calculation as 0. When `B=0`, both gradient outputs are zero/empty tensors.
 - A non-finite value in a non-empty `offset` determines the sampling position as 0, and the `grad_offset` in the corresponding direction is written as 0. This defense semantics is consistent with the forward <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> implementation.
