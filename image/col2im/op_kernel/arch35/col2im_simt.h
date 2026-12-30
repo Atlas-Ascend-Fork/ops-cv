@@ -93,7 +93,9 @@ __simt_vf__ LAUNCH_BOUND(VF_MAX_THREAD_NUM) inline void Col2imSimtCompute(
                     wK - Simt::UintDiv(wK, mDW_, shiftDW_) * dilationWidth == 0) {
                     hK = Simt::UintDiv(hK, mDH_, shiftDH_);
                     wK = Simt::UintDiv(wK, mDW_, shiftDW_);
-                    uint32_t gradOutIdx = (((cIm * kernelSizeH + hK) * kernelSizeW + wK) * heightGradOut + hGradOut) *
+                    uint64_t gradOutIdx = (((static_cast<uint64_t>(cIm) * kernelSizeH + hK) * kernelSizeW + wK) *
+                                               heightGradOut +
+                                           hGradOut) *
                                               widthGradOut +
                                           wGradOut;
                     valv += inputXGmAddr[gradOutIdx];
