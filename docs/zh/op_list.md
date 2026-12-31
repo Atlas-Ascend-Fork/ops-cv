@@ -963,7 +963,7 @@
     <td>&check;</td>
     <td>&check;</td>
     <td>&cross;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>对输入特征图按ROI（感兴趣区域）进行池化，在每个ROI内按空间划分格子，对每个格子做最大池化，并输出池化结果及最大值在通道内的一维索引。</td>
   </tr>
   <tr>
@@ -1075,6 +1075,56 @@
     <td>&check;</td>
     <td>AI Core</td>
     <td>YOLOv5目标检测输出后处理：解码3个尺度的锚框预测，经目标置信度与类别分数双阈值筛选、稳定排序和逐类别非极大值抑制，输出TopK检测框及每图有效框数。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/min_area_polygons/README.md">min_area_polygons</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>求点集的最小外接旋转矩形，输出矩形4个角点坐标。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/voxelization/README.md">voxelization</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>将三维点云按体素尺寸划分到体素网格中，输出每个体素内的点、体素坐标、每个体素的点数及实际体素个数。</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/rotated_nms/README.md">rotated_nms</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>按得分从高到低对旋转框执行非极大值抑制，输出保留的旋转框及其在输入中的索引。</td>
+  </tr>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/psa_mask/README.md">psa_mask</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>实现Point-wise Spatial Attention(PSA)的注意力图生成，按mask窗口在特征图上执行collect或distribute重排。</td>
+  </tr>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/psa_mask_grad/README.md">psa_mask_grad</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>PSAMask算子的反向，按mask窗口执行collect或distribute的反向重排，计算注意力图生成过程对输入x的梯度。</td>
   </tr>
    <tr>
     <td>image</td>

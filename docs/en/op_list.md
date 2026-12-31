@@ -965,7 +965,7 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>&check;</td>
     <td>&cross;</td>
-    <td>AI Core</td>
+    <td>AI Core/AI CPU</td>
     <td>Pools the input feature map by ROI (region of interest), divides each ROI into spatial cells, performs max pooling on each cell, and outputs the pooling result and the one-dimensional index of the maximum value within the channel.</td>
   </tr>
   <tr>
@@ -1077,6 +1077,56 @@ All operator categories and operators provided by the project are as follows:
     <td>&check;</td>
     <td>AI Core</td>
     <td>YOLOv5 object detection output post-processing: decodes anchor box predictions from three scales, applies dual thresholds on objectness and class scores, stable sorting, and per-class non-maximum suppression, then outputs the top-K detected boxes and the valid box count per image.</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/min_area_polygons/README.md">min_area_polygons</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Computes the minimum-area enclosing rotated rectangle of a point set and outputs the coordinates of its 4 corners.</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/voxelization/README.md">voxelization</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Divides a 3D point cloud into a voxel grid according to the voxel size, and outputs the points of each voxel, voxel coordinates, the number of points per voxel and the number of valid voxels.</td>
+  </tr>
+  <tr>
+    <td>objdetect</td>
+    <td><a href="../../objdetect/rotated_nms/README.md">rotated_nms</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Performs non-maximum suppression on rotated boxes in descending order of scores, and outputs the kept rotated boxes together with their indices in the input.</td>
+  </tr>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/psa_mask/README.md">psa_mask</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>Generates the attention map of Point-wise Spatial Attention (PSA) by performing collect or distribute rearrangement over the mask window on the feature map.</td>
+  </tr>
+  <tr>
+    <td>image</td>
+    <td><a href="../../image/psa_mask_grad/README.md">psa_mask_grad</a></td>
+    <td>&check;</td>
+    <td>&check;</td>
+    <td>&cross;</td>
+    <td>&check;</td>
+    <td>AI CPU</td>
+    <td>The backward of PSAMask, performing the backward rearrangement of collect or distribute over the mask window to compute the gradient with respect to the input x of the attention map generation.</td>
   </tr>
    <tr>
     <td>image</td>
