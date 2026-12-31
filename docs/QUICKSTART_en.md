@@ -204,14 +204,16 @@ Modify the code in `examples/add_example/op_kernel/add_example.h`.
 
   This API supports dumping the content of a specified Tensor and printing custom additional information, such as the current line number. For detailed introduction, see "Operator Debugging APIs > DumpTensor" in [*Ascend C APIs*](https://hiascend.com/en/document/redirect/CannCommunityAscendCApi).
 
+  In the `Compute` function you modified in section 2, insert `AscendC::DumpTensor` after `AscendC::Mul` and before enqueuing `zLocal`. Print up to 128 valid results per call.
+
   ```cpp
-  AscendC::LocalTensor<T> xLocal = inputQueueX.DeQue<T>();
-  AscendC::LocalTensor<T> yLocal = inputQueueY.DeQue<T>();
-  AscendC::LocalTensor<T> zLocal = outputQueueZ.AllocTensor<T>();
-  AscendC::Add(zLocal, xLocal, yLocal, currentNum);
-  AscendC::DumpTensor(zLocal, 0, 128);
+  AscendC::Mul(zLocal, xLocal, yLocal, currentNum);
+  const uint32_t dumpSize = static_cast<uint32_t>(currentNum < 128 ? currentNum : 128);
+  AscendC::DumpTensor(zLocal, 0, dumpSize);
   outputQueueZ.EnQue<T>(zLocal);
   ```
+
+  Follow the steps in section 2 to rebuild and install the operator package, then run the example again. With both inputs still set to 1, the example should output `1.000000`.
 
 ### 2. Performance Collection
 

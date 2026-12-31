@@ -202,14 +202,16 @@ __aicore__ inline void AddExample<T>::Compute(int64_t currentNum)
 
   该接口支持Dump指定Tensor的内容，同时支持打印自定义附加信息，比如当前行号等，详细介绍请参见《[Ascend C API](https://hiascend.com/document/redirect/CannCommunityAscendCApi)》中“算子调测API > DumpTensor”。
 
+  沿用“二、算子开发”中修改后的 `Compute`，在 `AscendC::Mul` 之后、将 `zLocal` 入队之前插入 `AscendC::DumpTensor`，每次最多打印 128 个有效结果。
+
   ```cpp
-  AscendC::LocalTensor<T> xLocal = inputQueueX.DeQue<T>();
-  AscendC::LocalTensor<T> yLocal = inputQueueY.DeQue<T>();
-  AscendC::LocalTensor<T> zLocal = outputQueueZ.AllocTensor<T>();
-  AscendC::Add(zLocal, xLocal, yLocal, currentNum);
-  AscendC::DumpTensor(zLocal, 0, 128);
+  AscendC::Mul(zLocal, xLocal, yLocal, currentNum);
+  const uint32_t dumpSize = static_cast<uint32_t>(currentNum < 128 ? currentNum : 128);
+  AscendC::DumpTensor(zLocal, 0, dumpSize);
   outputQueueZ.EnQue<T>(zLocal);
   ```
+
+  修改后，按“二、算子开发”的步骤重新编译、安装算子包并运行样例。两个输入仍为 1 时，样例输出应为 `1.000000`。
 
 ### 2.性能采集
 
