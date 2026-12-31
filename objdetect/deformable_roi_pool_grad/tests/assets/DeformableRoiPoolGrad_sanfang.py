@@ -400,7 +400,7 @@ class MmcvCudaDeformableRoiPoolGrad:
             raise ValueError("offset must already match x.device and x.dtype")
 
         output_size = self.output_size or [int(grad.shape[-2]), int(grad.shape[-1])]
-        if int(rois.shape[0]) == 0:
+        if int(rois.shape[0]) == 0 or int(x.shape[0]) == 0:
             grad_offset_shape = tuple(offset.shape) if offset is not None else (0,)
             return [
                 torch.zeros_like(x),
