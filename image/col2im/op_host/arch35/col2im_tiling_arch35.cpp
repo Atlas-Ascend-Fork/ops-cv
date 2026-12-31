@@ -300,8 +300,17 @@ ge::graphStatus Col2imTiling::GetInputTensorInfo()
                     "N*C*output_size[0]*output_size[1] must be less than or equal to 2147483647"),
                 return ge::GRAPH_FAILED);
 
-    colH_ = (outputSizeH_ + 2 * paddingH_ - dilationH_ * (kernelSizeH_ - 1) - 1) / strideH_ + 1;
-    colW_ = (outputSizeW_ + 2 * paddingW_ - dilationW_ * (kernelSizeW_ - 1) - 1) / strideW_ + 1;
+    // 整数除法向零截断，先拒绝负分子，避免将零窗口误算为 1。
+    const int64_t colNumH = outputSizeH_ + 2 * paddingH_ - dilationH_ * (kernelSizeH_ - 1) - 1;
+    const int64_t colNumW = outputSizeW_ + 2 * paddingW_ - dilationW_ * (kernelSizeW_ - 1) - 1;
+    OP_CHECK_IF(colNumH < 0 || colNumW < 0,
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context_->GetNodeName(), "kernel_size, output_size, padding, dilation",
+                    ("colNumH=" + std::to_string(colNumH) + ", colNumW=" + std::to_string(colNumW)).c_str(),
+                    "output_size + 2 * padding - dilation * (kernel_size - 1) - 1 must be non-negative"),
+                return ge::GRAPH_FAILED);
+    colH_ = colNumH / strideH_ + 1;
+    colW_ = colNumW / strideW_ + 1;
 
     auto gradOutDesc = context_->GetInputDesc(INPUT_GRADOUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, gradOutDesc);
