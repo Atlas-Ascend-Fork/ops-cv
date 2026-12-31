@@ -60,10 +60,11 @@ def gen_data_and_golden(
     size = int(np.prod(shape))
     tmp_input = np.random.uniform(-1, 1, size=size).reshape(shape).astype(np_type)
 
-    # golden 必须与 kernel 位一致：直接调用 torch.nn.functional.fold（CPU），
-    # 输出 centric 滑窗重叠累加，贡献按 kernel offset (h_k, w_k) 字典序到达，
-    # 以输出 dtype 精度逐步累加；禁止手写 numpy 累加
-    x_torch = torch.from_numpy(np.ascontiguousarray(tmp_input))
+    # golden 必须与 kernel 位一致：kernel 以 fp32 补偿累加（TwoSum）求和，
+    # 写回时单次舍入，输出为各项精确和的正确舍入值。因此 golden 用 float64 调用
+    # torch.nn.functional.fold（CPU），再按 kernel 的写回路径转回输出 dtype
+    # （float64 -> float32 -> D_T）；禁止手写 numpy 累加
+    x_torch = torch.from_numpy(np.ascontiguousarray(tmp_input).astype(np.float64))
     y_torch = F.fold(
         x_torch,
         output_size=(out_h, out_w),
@@ -72,7 +73,7 @@ def gen_data_and_golden(
         padding=(pad_h, pad_w),
         stride=(stride_h, stride_w),
     )
-    tmp_golden = y_torch.detach().cpu().numpy().astype(np_type)
+    tmp_golden = y_torch.detach().cpu().numpy().astype(np.float32).astype(np_type)
 
     # const tensor：output_size / kernel_size（int32，长度 2）
     output_size = np.array([out_h, out_w], dtype=np.int32)

@@ -95,9 +95,9 @@ class Col2ImV2TestSpec:
     # GEIR remote dispatch needs an explicit provider. A direct class alone is not portable.
     third_party = {"torch": ThirdPartyImpl}
     # 浮点比对采用标准 cross_check（第三方交叉校验）：计算类算子浮点 dtype 的
-    # 规范比对方式；整型/布尔才使用 binary_equal。本算子 kernel 与 Golden
-    # （ATen CPU col2im 语义：(h_k,w_k) 字典序累加 + 输出 dtype 逐步舍入）
-    # 为位一致设计，TTK 实测 mere/mare=0.0，cross_check 与本地容差下均可通过。
+    # 规范比对方式；整型/布尔才使用 binary_equal。本算子 kernel 以 fp32 补偿累加
+    # 求和，输出为各项精确和的正确舍入值，相对 golden 的误差不超过约半个 ULP，
+    # 与三方实现的累加顺序和精度无关，cross_check 下可通过。
     # third_party 的 torch provider 即为 cross_check 提供三方实现。
     tolerance = {
         "float32": {"standard": "cross_check"},
