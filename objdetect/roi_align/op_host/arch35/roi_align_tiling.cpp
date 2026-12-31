@@ -19,12 +19,14 @@
 
 #include "log/log.h"
 #include "platform/platform_ascendc.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "util/math_util.h"
 #include "util/platform_util.h"
 #include "op_host/tiling_util.h"
 #include "op_host/tiling_templates_registry.h"
 #include "../../op_kernel/arch35/roi_align_tiling_data.h"
 #include "../../op_kernel/arch35/roi_align_tiling_key.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -299,6 +301,12 @@ static ge::graphStatus ROIAlignTilingFunc(gert::TilingContext* context)
         perCoreElements = ((perCoreElements + WARP_SIZE - 1) / WARP_SIZE) * WARP_SIZE;
     }
     int64_t needCoreNum = (totalElements > 0) ? Ops::Base::CeilDiv(totalElements, perCoreElements) : MIN_NEED_CORE_NUM;
+
+    // The 3510 average kernel can distribute short calls by warp, including explicit batch indices.
+    if (poolMode == ROI_ALIGN_POOL_AVG && idxMode == ROI_ALIGN_IDX_INT32 && !featuresEmpty && totalElements > 0 &&
+        platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetCurNpuArch() == Ops::Base::DAV_3510) {
+        needCoreNum = std::min(maxCoreNum, Ops::Base::CeilDiv(totalElements, WARP_SIZE));
+    }
 
     // Fill tiling data
     ROIAlignTilingData* tiling = context->GetTilingData<ROIAlignTilingData>();

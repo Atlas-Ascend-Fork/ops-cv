@@ -209,11 +209,9 @@ __simt_callee__ __aicore__ inline Df DfSnapSpurious(Df p)
 // integer but the real value is clearly below it, floor drops one grid cell.
 __simt_callee__ __aicore__ inline int64_t DfFloorI64(Df p)
 {
-    int64_t i = static_cast<int64_t>(p.hi);
-    if (i > 0 && static_cast<float>(i) == p.hi && p.lo < -fabsf(p.hi) * DF_CMP_EPS_REL) {
-        i -= 1;
-    }
-    return i;
+    // Above 2^24 the residual can span several pixels.
+    const int64_t i = static_cast<int64_t>(p.hi);
+    return i + static_cast<int64_t>(floorf((p.hi - static_cast<float>(i)) + p.lo));
 }
 
 // ===== Type conversion helpers =====
@@ -246,8 +244,13 @@ __simt_callee__ __aicore__ inline Df DfWeightedValue(Df weight, float value)
     return DfMul(weight, DfFromF32(value));
 }
 
-// ===== Bilinear interpolation — always computes in float32 =====
-template <typename T>
+__simt_callee__ __aicore__ inline float AddWeightedTerm(float acc, float weight, float value)
+{
+    return (weight == 0.0f && isinf(value)) ? acc : fmaf(weight, value, acc);
+}
+
+// ===== Bilinear interpolation in float32 =====
+template <typename T, int32_t POOL_MODE>
 __simt_callee__ __aicore__ inline float BilinearInterpolate(__gm__ const T* data, int64_t height, int64_t width,
                                                             float y, float x)
 {
@@ -294,128 +297,77 @@ __simt_callee__ __aicore__ inline float BilinearInterpolate(__gm__ const T* data
     float v3 = ReadAsFloat(data[yHigh * width + xLow]);
     float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
 
+    if constexpr (std::is_same_v<T, half> && POOL_MODE == ROI_ALIGN_POOL_MAX) {
+        // Match the order of the three addcmul operations in max pooling.
+        float acc = AddWeightedTerm(WeightedTerm(hy * lx, v2), hy * hx, v1);
+        acc = AddWeightedTerm(acc, ly * hx, v3);
+        return AddWeightedTerm(acc, ly * lx, v4);
+    }
     return WeightedTerm(hy * hx, v1) + WeightedTerm(hy * lx, v2) + WeightedTerm(ly * hx, v3) +
            WeightedTerm(ly * lx, v4);
 }
 
 // ===== Bilinear interpolation (double-float coords, boundary/large-coordinate ROI) =====
 template <typename T>
-__simt_callee__ __aicore__ inline float BilinearInterpolateDf(__gm__ const T* data, int64_t height, int64_t width, Df y,
-                                                              Df x)
+__simt_callee__ __aicore__ inline Df BilinearInterpolateDf(__gm__ const T* data, int64_t height, int64_t width, Df y,
+                                                           Df x)
 {
-    // Bounds semantics must follow the dtype of the reference implementation:
-    //   - fp16 golden upcasts to fp32, so compare the fp32-rounded coordinate
-    //     (hi) and ignore the Df residual.  The residual can be ~1e-15 above W
-    //     for a mathematically exact x == W and would otherwise flip the
-    //     in/out decision (e.g. RoiAlign_L1_052).
-    //   - fp32 golden computes in fp64, so the full double-float value decides.
-    // y/x == -1, height, width are still in range and get clamped below.
-    bool outOfBounds;
-    if constexpr (std::is_same_v<T, half>) {
-        outOfBounds = y.hi < OUT_OF_BOUNDS_MARGIN || y.hi > static_cast<float>(height) || x.hi < OUT_OF_BOUNDS_MARGIN ||
-                      x.hi > static_cast<float>(width);
-    } else {
-        outOfBounds = DfLtConst(y, OUT_OF_BOUNDS_MARGIN) || DfGtConst(y, static_cast<float>(height)) ||
-                      DfLtConst(x, OUT_OF_BOUNDS_MARGIN) || DfGtConst(x, static_cast<float>(width));
+    // Both large fixed grids and high-precision float inputs need the residual
+    // for the validity test, the interpolation weights and the sample value.
+    y = DfSnapSpurious(y);
+    x = DfSnapSpurious(x);
+    if (!isfinite(y.hi) || !isfinite(x.hi) || DfLtConst(y, OUT_OF_BOUNDS_MARGIN) ||
+        DfLtConst(x, OUT_OF_BOUNDS_MARGIN) || DfGtConst(DfSub(y, DfFromI64(height)), 0.0f) ||
+        DfGtConst(DfSub(x, DfFromI64(width)), 0.0f)) {
+        return DfFromF32(0.0f);
     }
-    if (outOfBounds) {
-        return 0.0f;
+    if (DfLeConst(y, 0.0f)) {
+        y = Df{0.0f, 0.0f};
     }
-
-    if constexpr (std::is_same_v<T, half>) {
-        // fp16 golden computes in float32, so keep the float32 hi-based weights.
-        float yf = y.hi;
-        float xf = x.hi;
-        if (yf <= 0) {
-            yf = 0;
-        }
-        if (xf <= 0) {
-            xf = 0;
-        }
-        // int64 indices for the same reason as BilinearInterpolate: height/width may
-        // exceed INT32_MAX and an int32 cast of (height - 1) would go negative.
-        int64_t yLow = static_cast<int64_t>(yf);
-        int64_t xLow = static_cast<int64_t>(xf);
-        int64_t yHigh = 0;
-        int64_t xHigh = 0;
-
-        if (yLow >= height - 1) {
-            yLow = height - 1;
-            yHigh = yLow;
-            yf = static_cast<float>(yLow);
-        } else {
-            yHigh = yLow + 1;
-        }
-        if (xLow >= width - 1) {
-            xLow = width - 1;
-            xHigh = xLow;
-            xf = static_cast<float>(xLow);
-        } else {
-            xHigh = xLow + 1;
-        }
-
-        float ly = yf - static_cast<float>(yLow);
-        float lx = xf - static_cast<float>(xLow);
-        float hy = 1.0f - ly;
-        float hx = 1.0f - lx;
-        float v1 = ReadAsFloat(data[yLow * width + xLow]);
-        float v2 = ReadAsFloat(data[yLow * width + xHigh]);
-        float v3 = ReadAsFloat(data[yHigh * width + xLow]);
-        float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
-
-        return WeightedTerm(hy * hx, v1) + WeightedTerm(hy * lx, v2) + WeightedTerm(ly * hx, v3) +
-               WeightedTerm(ly * lx, v4);
+    if (DfLeConst(x, 0.0f)) {
+        x = Df{0.0f, 0.0f};
+    }
+    int64_t yLow = DfFloorI64(y);
+    int64_t xLow = DfFloorI64(x);
+    int64_t yHigh = 0;
+    int64_t xHigh = 0;
+    const bool yEdge = yLow >= height - 1;
+    const bool xEdge = xLow >= width - 1;
+    if (yEdge) {
+        yLow = height - 1;
+        yHigh = yLow;
     } else {
-        // fp32 golden computes in float64: keep the Df residual through clamping,
-        // floor and bilinear weights so large coordinates stay sub-pixel accurate.
-        if (DfLeConst(y, 0.0f)) {
-            y = Df{0.0f, 0.0f};
-        }
-        if (DfLeConst(x, 0.0f)) {
-            x = Df{0.0f, 0.0f};
-        }
-        y = DfSnapSpurious(y);
-        x = DfSnapSpurious(x);
-        int64_t yLow = DfFloorI64(y);
-        int64_t xLow = DfFloorI64(x);
-        int64_t yHigh = 0;
-        int64_t xHigh = 0;
-        const bool yEdge = yLow >= height - 1;
-        const bool xEdge = xLow >= width - 1;
-        if (yEdge) {
-            yLow = height - 1;
-            yHigh = yLow;
-        } else {
-            yHigh = yLow + 1;
-        }
-        if (xEdge) {
-            xLow = width - 1;
-            xHigh = xLow;
-        } else {
-            xHigh = xLow + 1;
-        }
-        const Df yLowDf = DfFromI64(yLow);
-        const Df xLowDf = DfFromI64(xLow);
-        if (yEdge) {
-            y = yLowDf;
-        }
-        if (xEdge) {
-            x = xLowDf;
-        }
-        const Df one = DfFromF32(1.0f);
-        const Df ly = DfSub(y, yLowDf);
-        const Df lx = DfSub(x, xLowDf);
-        const Df hy = DfSub(one, ly);
-        const Df hx = DfSub(one, lx);
-        const Df w1 = DfMul(hy, hx);
-        const Df w2 = DfMul(hy, lx);
-        const Df w3 = DfMul(ly, hx);
-        const Df w4 = DfMul(ly, lx);
-        const float v1 = ReadAsFloat(data[yLow * width + xLow]);
-        const float v2 = ReadAsFloat(data[yLow * width + xHigh]);
-        const float v3 = ReadAsFloat(data[yHigh * width + xLow]);
-        const float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
+        yHigh = yLow + 1;
+    }
+    if (xEdge) {
+        xLow = width - 1;
+        xHigh = xLow;
+    } else {
+        xHigh = xLow + 1;
+    }
+    const Df yLowDf = DfFromI64(yLow);
+    const Df xLowDf = DfFromI64(xLow);
+    if (yEdge) {
+        y = yLowDf;
+    }
+    if (xEdge) {
+        x = xLowDf;
+    }
+    const Df one = DfFromF32(1.0f);
+    const Df ly = DfSub(y, yLowDf);
+    const Df lx = DfSub(x, xLowDf);
+    const Df hy = DfSub(one, ly);
+    const Df hx = DfSub(one, lx);
+    const Df w1 = DfMul(hy, hx);
+    const Df w2 = DfMul(hy, lx);
+    const Df w3 = DfMul(ly, hx);
+    const Df w4 = DfMul(ly, lx);
+    const float v1 = ReadAsFloat(data[yLow * width + xLow]);
+    const float v2 = ReadAsFloat(data[yLow * width + xHigh]);
+    const float v3 = ReadAsFloat(data[yHigh * width + xLow]);
+    const float v4 = ReadAsFloat(data[yHigh * width + xHigh]);
 
+    if constexpr (std::is_same_v<T, float>) {
         // DfMul products can overflow for near-FLT_MAX features; scale down by
         // 2^2 first and clamp the convex combination back to the sampled range.
         const float maxMagnitude = fmaxf(fmaxf(fabsf(v1), fabsf(v2)), fmaxf(fabsf(v3), fabsf(v4)));
@@ -428,22 +380,33 @@ __simt_callee__ __aicore__ inline float BilinearInterpolateDf(__gm__ const T* da
             const float s4 = v4 * 0.25f;
             const float value = w1.hi * s1 + w2.hi * s2 + w3.hi * s3 + w4.hi * s4;
             if (value != value) {
-                return value; // preserve NaN propagation; fminf/fmaxf ignore one NaN
+                return DfFromF32(value); // Preserve NaN propagation.
             }
             const float lower = fminf(fminf(s1, s2), fminf(s3, s4));
             const float upper = fmaxf(fmaxf(s1, s2), fmaxf(s3, s4));
-            return fminf(fmaxf(value, lower), upper) * 4.0f;
+            return DfFromF32(fminf(fmaxf(value, lower), upper) * 4.0f);
         }
-        Df acc = DfWeightedValue(w1, v1);
-        acc = DfAdd(acc, DfWeightedValue(w2, v2));
-        acc = DfAdd(acc, DfWeightedValue(w3, v3));
-        acc = DfAdd(acc, DfWeightedValue(w4, v4));
-        return acc.hi + acc.lo;
     }
+    Df acc = DfWeightedValue(w1, v1);
+    acc = DfAdd(acc, DfWeightedValue(w2, v2));
+    acc = DfAdd(acc, DfWeightedValue(w3, v3));
+    acc = DfAdd(acc, DfWeightedValue(w4, v4));
+    return acc;
+}
+
+template <int32_t POOL_MODE>
+__simt_callee__ __aicore__ inline int64_t AdaptiveGridSize(float binSize)
+{
+    float grid = ceilf(binSize);
+    // MAX needs at least one sample even for a zero or inverted aligned ROI.
+    if constexpr (POOL_MODE == ROI_ALIGN_POOL_MAX) {
+        grid = fmaxf(grid, 1.0f);
+    }
+    return static_cast<int64_t>(grid);
 }
 
 // ===== ROI coordinate computation — always in float32 =====
-template <typename T, int32_t ROI_END_MODE>
+template <typename T, int32_t ROI_END_MODE, int32_t POOL_MODE>
 __simt_callee__ __aicore__ inline void ComputeRoiCoords(__gm__ const T* roi, float spatialScale, int32_t pooledHeight,
                                                         int32_t pooledWidth, float& roiStartW, float& roiStartH,
                                                         float& binSizeH, float& binSizeW, int64_t& roiBinGridH,
@@ -453,63 +416,48 @@ __simt_callee__ __aicore__ inline void ComputeRoiCoords(__gm__ const T* roi, flo
     float y1 = ReadAsFloat(roi[ROI_IDX_Y1]);
     float x2 = ReadAsFloat(roi[ROI_IDX_X2]);
     float y2 = ReadAsFloat(roi[ROI_IDX_Y2]);
-    float roiW = 0.0f;
-    float roiH = 0.0f;
-    if constexpr (ROI_END_MODE == ROI_ALIGN_MODE_0) {
-        roiStartW = x1 * spatialScale;
-        roiStartH = y1 * spatialScale;
-        float roiEndW = x2 * spatialScale;
-        float roiEndH = y2 * spatialScale;
-        roiW = roiEndW - roiStartW;
-        roiH = roiEndH - roiStartH;
-        if (roiW < MIN_ROI_SIZE) {
-            roiW = MIN_ROI_SIZE;
+    constexpr bool aligned = ROI_END_MODE == ROI_ALIGN_MODE_2;
+    constexpr float offset = ROI_END_MODE == ROI_ALIGN_MODE_1 ? ROI_PLUS1_OFFSET : 0.0f;
+    constexpr float shift = aligned ? ROI_HALF_OFFSET : 0.0f;
+    float roiW;
+    float roiH;
+    if constexpr (std::is_same_v<T, half>) {
+        // Explicitly round the scaled endpoints before subtracting the shift.
+        roiStartW = fmaf(x1 + offset, spatialScale, 0.0f) - shift;
+        roiStartH = fmaf(y1 + offset, spatialScale, 0.0f) - shift;
+        if constexpr (POOL_MODE == ROI_ALIGN_POOL_MAX) {
+            // Max pooling computes the span from the unshifted coordinates.
+            roiW = fmaf(x2, spatialScale, -fmaf(x1, spatialScale, 0.0f));
+            roiH = fmaf(y2, spatialScale, -fmaf(y1, spatialScale, 0.0f));
+        } else {
+            roiW = (fmaf(x2 + offset, spatialScale, 0.0f) - shift) - roiStartW;
+            roiH = (fmaf(y2 + offset, spatialScale, 0.0f) - shift) - roiStartH;
         }
-        if (roiH < MIN_ROI_SIZE) {
-            roiH = MIN_ROI_SIZE;
-        }
-        binSizeH = roiH / static_cast<float>(pooledHeight);
-        binSizeW = roiW / static_cast<float>(pooledWidth);
-    } else if constexpr (ROI_END_MODE == ROI_ALIGN_MODE_1) {
-        roiStartW = (x1 + ROI_PLUS1_OFFSET) * spatialScale;
-        roiStartH = (y1 + ROI_PLUS1_OFFSET) * spatialScale;
-        float roiEndW = (x2 + ROI_PLUS1_OFFSET) * spatialScale;
-        float roiEndH = (y2 + ROI_PLUS1_OFFSET) * spatialScale;
-        roiW = roiEndW - roiStartW;
-        roiH = roiEndH - roiStartH;
-        if (roiW < MIN_ROI_SIZE) {
-            roiW = MIN_ROI_SIZE;
-        }
-        if (roiH < MIN_ROI_SIZE) {
-            roiH = MIN_ROI_SIZE;
-        }
-        binSizeH = roiH / static_cast<float>(pooledHeight);
-        binSizeW = roiW / static_cast<float>(pooledWidth);
     } else {
-        roiStartW = x1 * spatialScale - ROI_HALF_OFFSET;
-        roiStartH = y1 * spatialScale - ROI_HALF_OFFSET;
-        float roiEndW = x2 * spatialScale - ROI_HALF_OFFSET;
-        float roiEndH = y2 * spatialScale - ROI_HALF_OFFSET;
-        roiW = roiEndW - roiStartW;
-        roiH = roiEndH - roiStartH;
-        binSizeH = roiH / static_cast<float>(pooledHeight);
-        binSizeW = roiW / static_cast<float>(pooledWidth);
+        roiStartW = (x1 + offset) * spatialScale - shift;
+        roiStartH = (y1 + offset) * spatialScale - shift;
+        roiW = ((x2 + offset) * spatialScale - shift) - roiStartW;
+        roiH = ((y2 + offset) * spatialScale - shift) - roiStartH;
     }
+    if constexpr (!aligned) {
+        roiW = roiW < MIN_ROI_SIZE ? MIN_ROI_SIZE : roiW;
+        roiH = roiH < MIN_ROI_SIZE ? MIN_ROI_SIZE : roiH;
+    }
+    binSizeH = roiH / static_cast<float>(pooledHeight);
+    binSizeW = roiW / static_cast<float>(pooledWidth);
     if (sampleNum > ADAPTIVE_SAMPLE_NUM) {
         roiBinGridH = sampleNum;
         roiBinGridW = sampleNum;
     } else {
-        float adaptiveH = ceilf(roiH / static_cast<float>(pooledHeight));
-        float adaptiveW = ceilf(roiW / static_cast<float>(pooledWidth));
-        roiBinGridH = static_cast<int64_t>(adaptiveH);
-        roiBinGridW = static_cast<int64_t>(adaptiveW);
+        roiBinGridH = AdaptiveGridSize<POOL_MODE>(binSizeH);
+        roiBinGridW = AdaptiveGridSize<POOL_MODE>(binSizeW);
     }
     count = roiBinGridH * roiBinGridW;
     count = (count > MIN_SAMPLE_COUNT) ? count : MIN_SAMPLE_COUNT;
 }
 
-// ===== ROI coordinate computation — double-float (boundary ROI only) =====
-template <typename T, int32_t ROI_END_MODE>
+// ===== ROI coordinate computation — double-float (boundary ROI or large grid) =====
+template <typename T, int32_t ROI_END_MODE, int32_t POOL_MODE>
 __simt_callee__ __aicore__ inline void ComputeRoiCoordsDf(__gm__ const T* roi, float spatialScale, int32_t pooledHeight,
                                                           int32_t pooledWidth, Df& roiStartW, Df& roiStartH,
                                                           Df& binSizeH, Df& binSizeW, int64_t& roiBinGridH,
@@ -529,10 +477,10 @@ __simt_callee__ __aicore__ inline void ComputeRoiCoordsDf(__gm__ const T* roi, f
         roiStartH = DfMul(y1, scale);
         roiW = DfSub(DfMul(x2, scale), roiStartW);
         roiH = DfSub(DfMul(y2, scale), roiStartH);
-        if (roiW.hi < MIN_ROI_SIZE) {
+        if (DfLtConst(roiW, MIN_ROI_SIZE)) {
             roiW = one;
         }
-        if (roiH.hi < MIN_ROI_SIZE) {
+        if (DfLtConst(roiH, MIN_ROI_SIZE)) {
             roiH = one;
         }
     } else if constexpr (ROI_END_MODE == ROI_ALIGN_MODE_1) {
@@ -540,10 +488,10 @@ __simt_callee__ __aicore__ inline void ComputeRoiCoordsDf(__gm__ const T* roi, f
         roiStartH = DfMul(DfAdd(y1, one), scale);
         roiW = DfSub(DfMul(DfAdd(x2, one), scale), roiStartW);
         roiH = DfSub(DfMul(DfAdd(y2, one), scale), roiStartH);
-        if (roiW.hi < MIN_ROI_SIZE) {
+        if (DfLtConst(roiW, MIN_ROI_SIZE)) {
             roiW = one;
         }
-        if (roiH.hi < MIN_ROI_SIZE) {
+        if (DfLtConst(roiH, MIN_ROI_SIZE)) {
             roiH = one;
         }
     } else {
@@ -552,16 +500,14 @@ __simt_callee__ __aicore__ inline void ComputeRoiCoordsDf(__gm__ const T* roi, f
         roiW = DfSub(DfMul(x2, scale), DfMul(x1, scale));
         roiH = DfSub(DfMul(y2, scale), DfMul(y1, scale));
     }
-    binSizeH = DfDiv(roiH, DfFromF32(static_cast<float>(pooledHeight)));
-    binSizeW = DfDiv(roiW, DfFromF32(static_cast<float>(pooledWidth)));
+    binSizeH = DfDiv(roiH, DfFromI64(pooledHeight));
+    binSizeW = DfDiv(roiW, DfFromI64(pooledWidth));
     if (sampleNum > ADAPTIVE_SAMPLE_NUM) {
         roiBinGridH = sampleNum;
         roiBinGridW = sampleNum;
     } else {
-        float adaptiveH = ceilf(roiH.hi / static_cast<float>(pooledHeight));
-        float adaptiveW = ceilf(roiW.hi / static_cast<float>(pooledWidth));
-        roiBinGridH = static_cast<int64_t>(adaptiveH);
-        roiBinGridW = static_cast<int64_t>(adaptiveW);
+        roiBinGridH = AdaptiveGridSize<POOL_MODE>(roiH.hi / static_cast<float>(pooledHeight));
+        roiBinGridW = AdaptiveGridSize<POOL_MODE>(roiW.hi / static_cast<float>(pooledWidth));
     }
     count = roiBinGridH * roiBinGridW;
     count = (count > MIN_SAMPLE_COUNT) ? count : MIN_SAMPLE_COUNT;
@@ -625,29 +571,45 @@ __simt_callee__ __aicore__ inline bool IsNearRoiBoundary(__gm__ const T* roi, fl
     return false;
 }
 
-// ===== Average pooling aggregation — accumulates in double-float =====
+// Ordinary fp16 inputs use float32 sampling even at the feature border.
+// Round each product before adding it to the base, without contracting it.
+template <typename T>
+__simt_callee__ __aicore__ inline float SampleCoord(float start, float bin, int32_t pos, int64_t i, int64_t grid)
+{
+    const float sample = static_cast<float>(i) + BIN_CENTER_OFFSET;
+    if constexpr (std::is_same_v<T, half>) {
+        const float base = start + fmaf(static_cast<float>(pos), bin, 0.0f);
+        return base + fmaf(sample, bin, 0.0f) / static_cast<float>(grid);
+    }
+    return start + static_cast<float>(pos) * bin + sample * bin / static_cast<float>(grid);
+}
+
+// ===== Average pooling aggregation =====
 template <typename T>
 __simt_callee__ __aicore__ inline float SampleAndPoolAvg(__gm__ const T* featuresNC, int64_t height, int64_t width,
                                                          float roiStartH, float roiStartW, float binSizeH,
                                                          float binSizeW, int32_t ph, int32_t pw, int64_t roiBinGridH,
                                                          int64_t roiBinGridW, int64_t count)
 {
-    // A large fixed sampling grid (e.g. pooled_width=10657, sample_num=102)
-    // sums 1e4+ samples per output; naive float32 accumulation drifts well
-    // beyond the tolerance.  Keep a Dekker (hi, lo) accumulator and fold in
-    // 1/count per sample so finite near-FLT_MAX features cannot overflow
-    // before the final average (issue #2752).
+    // Scale float32 samples before accumulating to protect near-FLT_MAX data.
+    // For half inputs the float32 sum is safe and must be divided only once.
+    float sum = 0.0f;
     Df invCount = DfDiv(DfFromF32(1.0f), DfFromI64(count));
     Df outputVal = Df{0.0f, 0.0f};
     for (int64_t iy = 0; iy < roiBinGridH; iy++) {
-        float yy = roiStartH + static_cast<float>(ph) * binSizeH +
-                   (static_cast<float>(iy) + BIN_CENTER_OFFSET) * binSizeH / static_cast<float>(roiBinGridH);
+        float yy = SampleCoord<T>(roiStartH, binSizeH, ph, iy, roiBinGridH);
         for (int64_t ix = 0; ix < roiBinGridW; ix++) {
-            float xx = roiStartW + static_cast<float>(pw) * binSizeW +
-                       (static_cast<float>(ix) + BIN_CENTER_OFFSET) * binSizeW / static_cast<float>(roiBinGridW);
-            Df sample = DfMul(DfFromF32(BilinearInterpolate<T>(featuresNC, height, width, yy, xx)), invCount);
-            outputVal = DfAdd(outputVal, sample);
+            float xx = SampleCoord<T>(roiStartW, binSizeW, pw, ix, roiBinGridW);
+            float sample = BilinearInterpolate<T, ROI_ALIGN_POOL_AVG>(featuresNC, height, width, yy, xx);
+            if constexpr (std::is_same_v<T, half>) {
+                sum += sample;
+            } else {
+                outputVal = DfAdd(outputVal, DfMul(DfFromF32(sample), invCount));
+            }
         }
+    }
+    if constexpr (std::is_same_v<T, half>) {
+        return sum / static_cast<float>(count);
     }
     return outputVal.hi + outputVal.lo;
 }
@@ -661,12 +623,10 @@ __simt_callee__ __aicore__ inline float SampleAndPoolMax(__gm__ const T* feature
 {
     float maxVal = -ASCRT_INF_F;
     for (int64_t iy = 0; iy < roiBinGridH; iy++) {
-        float yy = roiStartH + static_cast<float>(ph) * binSizeH +
-                   (static_cast<float>(iy) + BIN_CENTER_OFFSET) * binSizeH / static_cast<float>(roiBinGridH);
+        float yy = SampleCoord<T>(roiStartH, binSizeH, ph, iy, roiBinGridH);
         for (int64_t ix = 0; ix < roiBinGridW; ix++) {
-            float xx = roiStartW + static_cast<float>(pw) * binSizeW +
-                       (static_cast<float>(ix) + BIN_CENTER_OFFSET) * binSizeW / static_cast<float>(roiBinGridW);
-            float val = BilinearInterpolate<T>(featuresNC, height, width, yy, xx);
+            float xx = SampleCoord<T>(roiStartW, binSizeW, pw, ix, roiBinGridW);
+            float val = BilinearInterpolate<T, ROI_ALIGN_POOL_MAX>(featuresNC, height, width, yy, xx);
             if (val > maxVal || val != val) {
                 maxVal = val;
             }
@@ -675,7 +635,7 @@ __simt_callee__ __aicore__ inline float SampleAndPoolMax(__gm__ const T* feature
     return maxVal;
 }
 
-// ===== Average pooling with double-float coords (boundary ROI only) =====
+// ===== Average pooling with double-float coords (boundary ROI or large grid) =====
 template <typename T>
 __simt_callee__ __aicore__ inline float SampleAndPoolAvgDf(__gm__ const T* featuresNC, int64_t height, int64_t width,
                                                            Df roiStartH, Df roiStartW, Df binSizeH, Df binSizeW,
@@ -684,23 +644,29 @@ __simt_callee__ __aicore__ inline float SampleAndPoolAvgDf(__gm__ const T* featu
 {
     Df invCount = DfDiv(DfFromF32(1.0f), DfFromI64(count));
     Df outputVal = Df{0.0f, 0.0f};
-    Df half = DfFromF32(BIN_CENTER_OFFSET);
-    Df gridH = DfFromF32(static_cast<float>(roiBinGridH));
-    Df gridW = DfFromF32(static_cast<float>(roiBinGridW));
-    Df baseY = DfAdd(roiStartH, DfMul(DfFromF32(static_cast<float>(ph)), binSizeH));
-    Df baseX = DfAdd(roiStartW, DfMul(DfFromF32(static_cast<float>(pw)), binSizeW));
+    const Df center = DfFromF32(BIN_CENTER_OFFSET);
+    Df gridH = DfFromI64(roiBinGridH);
+    Df gridW = DfFromI64(roiBinGridW);
+    Df baseY = DfAdd(roiStartH, DfMul(DfFromI64(ph), binSizeH));
+    Df baseX = DfAdd(roiStartW, DfMul(DfFromI64(pw), binSizeW));
     for (int64_t iy = 0; iy < roiBinGridH; iy++) {
-        Df yy = DfAdd(baseY, DfMul(DfDiv(DfAdd(DfFromF32(static_cast<float>(iy)), half), gridH), binSizeH));
+        Df yy = DfAdd(baseY, DfMul(DfDiv(DfAdd(DfFromI64(iy), center), gridH), binSizeH));
         for (int64_t ix = 0; ix < roiBinGridW; ix++) {
-            Df xx = DfAdd(baseX, DfMul(DfDiv(DfAdd(DfFromF32(static_cast<float>(ix)), half), gridW), binSizeW));
-            Df sample = DfMul(DfFromF32(BilinearInterpolateDf<T>(featuresNC, height, width, yy, xx)), invCount);
+            Df xx = DfAdd(baseX, DfMul(DfDiv(DfAdd(DfFromI64(ix), center), gridW), binSizeW));
+            Df sample = BilinearInterpolateDf<T>(featuresNC, height, width, yy, xx);
+            if constexpr (std::is_same_v<T, float>) {
+                sample = DfMul(DfFromF32(sample.hi + sample.lo), invCount);
+            }
             outputVal = DfAdd(outputVal, sample);
         }
+    }
+    if constexpr (std::is_same_v<T, half>) {
+        outputVal = DfDiv(outputVal, DfFromI64(count));
     }
     return outputVal.hi + outputVal.lo;
 }
 
-// ===== Max pooling with double-float coords (boundary ROI only) =====
+// ===== Max pooling with double-float coords (boundary ROI or large grid) =====
 template <typename T>
 __simt_callee__ __aicore__ inline float SampleAndPoolMaxDf(__gm__ const T* featuresNC, int64_t height, int64_t width,
                                                            Df roiStartH, Df roiStartW, Df binSizeH, Df binSizeW,
@@ -708,16 +674,17 @@ __simt_callee__ __aicore__ inline float SampleAndPoolMaxDf(__gm__ const T* featu
                                                            int64_t roiBinGridW)
 {
     float maxVal = -ASCRT_INF_F;
-    Df half = DfFromF32(BIN_CENTER_OFFSET);
-    Df gridH = DfFromF32(static_cast<float>(roiBinGridH));
-    Df gridW = DfFromF32(static_cast<float>(roiBinGridW));
-    Df baseY = DfAdd(roiStartH, DfMul(DfFromF32(static_cast<float>(ph)), binSizeH));
-    Df baseX = DfAdd(roiStartW, DfMul(DfFromF32(static_cast<float>(pw)), binSizeW));
+    const Df center = DfFromF32(BIN_CENTER_OFFSET);
+    Df gridH = DfFromI64(roiBinGridH);
+    Df gridW = DfFromI64(roiBinGridW);
+    Df baseY = DfAdd(roiStartH, DfMul(DfFromI64(ph), binSizeH));
+    Df baseX = DfAdd(roiStartW, DfMul(DfFromI64(pw), binSizeW));
     for (int64_t iy = 0; iy < roiBinGridH; iy++) {
-        Df yy = DfAdd(baseY, DfMul(DfDiv(DfAdd(DfFromF32(static_cast<float>(iy)), half), gridH), binSizeH));
+        Df yy = DfAdd(baseY, DfMul(DfDiv(DfAdd(DfFromI64(iy), center), gridH), binSizeH));
         for (int64_t ix = 0; ix < roiBinGridW; ix++) {
-            Df xx = DfAdd(baseX, DfMul(DfDiv(DfAdd(DfFromF32(static_cast<float>(ix)), half), gridW), binSizeW));
-            float val = BilinearInterpolateDf<T>(featuresNC, height, width, yy, xx);
+            Df xx = DfAdd(baseX, DfMul(DfDiv(DfAdd(DfFromI64(ix), center), gridW), binSizeW));
+            Df sample = BilinearInterpolateDf<T>(featuresNC, height, width, yy, xx);
+            float val = sample.hi + sample.lo;
             if (val > maxVal || val != val) {
                 maxVal = val;
             }
@@ -745,20 +712,22 @@ __simt_callee__ __aicore__ inline bool IsLargeFixedGridAvg(int64_t totalElements
 
 // ===== Get batch index from rois or rois_n (__simt_callee__) =====
 template <typename T>
-__simt_callee__ __aicore__ inline int32_t GetBatchIdx(__gm__ const T* roi, __gm__ const int32_t* roisN, int64_t n,
+__simt_callee__ __aicore__ inline int64_t GetBatchIdx(__gm__ const T* roi, __gm__ const int32_t* roisN, int64_t n,
                                                       int32_t hasRoisN)
 {
     if (hasRoisN != 0 && roisN != nullptr) {
         return roisN[n];
     }
-    float batchVal = ReadAsFloat(roi[ROI_IDX_BATCH]);
-    if (!(batchVal >= 0.0f && batchVal < 2147483648.0f)) {
-        return 0;
+    // Truncate toward zero, including (-1, 0) which selects batch 0. Keep the
+    // implicit index wide and let both kernels treat invalid ROIs as empty.
+    const float batchVal = ReadAsFloat(roi[ROI_IDX_BATCH]);
+    if (!(batchVal > -1.0f && batchVal < 0x1p63f)) {
+        return -1;
     }
-    return static_cast<int32_t>(batchVal);
+    return static_cast<int64_t>(batchVal);
 }
 
-// ===== SIMT VF main kernel — all intermediate computation in float32 =====
+// ===== SIMT VF main kernel =====
 template <typename T, int32_t POOL_MODE, int32_t ROI_END_MODE, int32_t IDX_MODE>
 __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtKernel(
     int64_t totalElements, int64_t channels, int64_t height, int64_t width, int32_t pooledHeight, int32_t pooledWidth,
@@ -775,7 +744,10 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtK
         }
         return;
     }
-    const bool largeFixedGridAvg = (POOL_MODE == ROI_ALIGN_POOL_AVG) && IsLargeFixedGridAvg(totalElements, sampleNum);
+    // Fixed-grid averaging uses high precision when the grid or the feature
+    // plane no longer fits int32 indexing. Other fp16 paths use float32.
+    const bool largeFixedGridAvg = POOL_MODE == ROI_ALIGN_POOL_AVG && sampleNum > 0 &&
+                                   (IsLargeFixedGridAvg(totalElements, sampleNum) || height * width > 2147483647LL);
     for (uint64_t index = localIdx; index < static_cast<uint64_t>(totalElements); index += gridStep) {
         IdxType pw = static_cast<IdxType>(index % static_cast<uint64_t>(pooledWidth));
         IdxType ph = static_cast<IdxType>((index / static_cast<uint64_t>(pooledWidth)) %
@@ -786,7 +758,7 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtK
         IdxType n = static_cast<IdxType>(index / static_cast<uint64_t>(pooledWidth) /
                                          static_cast<uint64_t>(pooledHeight) / static_cast<uint64_t>(channels));
         __gm__ const T* roi = rois + static_cast<int64_t>(n) * COORDS_PER_ROI;
-        int64_t batchIdx = static_cast<int64_t>(GetBatchIdx<T>(roi, roisN, n, hasRoisN));
+        const int64_t batchIdx = GetBatchIdx<T>(roi, roisN, n, hasRoisN);
         // 越界 batchIdx（脏/随机数据，如未初始化槽位读到 N 以外的值）：该 ROI 不对应任何特征图平面，
         // 按空 ROI 输出 0——绝不以其寻址 features GM（越界读触发 SIMT invalid GM address → aivec 334 / 507035）
         if (batchIdx < 0 || batchIdx >= batchSize) {
@@ -796,13 +768,15 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtK
         __gm__ const T* featuresNC = features + (batchIdx * channels + c) * height * width;
         float result;
         if (largeFixedGridAvg ||
-            IsNearRoiBoundary<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, height, width)) {
+            (std::is_same_v<T, float> &&
+             IsNearRoiBoundary<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, height, width))) {
             // 贴边、大坐标或大固定采样网格 ROI 走 double-float：贴边避免 x-W ~1e-6
             // 的越界判定翻转，大坐标保留插值权重的小数位精度，大网格匹配 float64 golden。
             Df roiStartW, roiStartH, binSizeH, binSizeW;
             int64_t roiBinGridH, roiBinGridW, count;
-            ComputeRoiCoordsDf<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, roiStartW, roiStartH,
-                                                binSizeH, binSizeW, roiBinGridH, roiBinGridW, count, sampleNum);
+            ComputeRoiCoordsDf<T, ROI_END_MODE, POOL_MODE>(roi, spatialScale, pooledHeight, pooledWidth, roiStartW,
+                                                           roiStartH, binSizeH, binSizeW, roiBinGridH, roiBinGridW,
+                                                           count, sampleNum);
             if constexpr (POOL_MODE == ROI_ALIGN_POOL_AVG) {
                 result = SampleAndPoolAvgDf<T>(featuresNC, height, width, roiStartH, roiStartW, binSizeH, binSizeW,
                                                static_cast<int32_t>(ph), static_cast<int32_t>(pw), roiBinGridH,
@@ -815,8 +789,9 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpROIAlignSimtK
         } else {
             float roiStartW, roiStartH, binSizeH, binSizeW;
             int64_t roiBinGridH, roiBinGridW, count;
-            ComputeRoiCoords<T, ROI_END_MODE>(roi, spatialScale, pooledHeight, pooledWidth, roiStartW, roiStartH,
-                                              binSizeH, binSizeW, roiBinGridH, roiBinGridW, count, sampleNum);
+            ComputeRoiCoords<T, ROI_END_MODE, POOL_MODE>(roi, spatialScale, pooledHeight, pooledWidth, roiStartW,
+                                                         roiStartH, binSizeH, binSizeW, roiBinGridH, roiBinGridW, count,
+                                                         sampleNum);
             if constexpr (POOL_MODE == ROI_ALIGN_POOL_AVG) {
                 result = SampleAndPoolAvg<T>(featuresNC, height, width, roiStartH, roiStartW, binSizeH, binSizeW,
                                              static_cast<int32_t>(ph), static_cast<int32_t>(pw), roiBinGridH,

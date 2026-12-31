@@ -235,24 +235,28 @@ aclnnStatus aclnnRoiAlignV2GetWorkspaceSize(const aclTensor* self, const aclTens
         // Ascend950: 直接使用连续tensor，无需格式转换
         selfForCompute = selfContiguous;
 
-        // boxes每行为[batch_idx, x1, y1, x2, y2]，切出第0列并转为int32作为rois_n输入
-        int64_t kRois = boxesContiguous->GetViewShape().GetDim(DIM_ZERO);
-        int64_t batchSliceOffsets[DIM_TWO] = {0, 0};
-        int64_t batchSliceSize[DIM_TWO] = {kRois, 1};
-        auto batchOffsets = uniqueExecutor->AllocIntArray(batchSliceOffsets, DIM_TWO);
-        auto batchSize = uniqueExecutor->AllocIntArray(batchSliceSize, DIM_TWO);
-        CHECK_RET(batchOffsets != nullptr && batchSize != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        auto batchIndicesF = l0op::Slice(boxesContiguous, batchOffsets, batchSize, uniqueExecutor.get());
-        CHECK_RET(batchIndicesF != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        // Keep the optional argument slot. On Ascend950 the SIMT kernel reads boxes[:, 0] directly.
+        const aclTensor* batchIndices = nullptr;
+        if (GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_3510) {
+            // boxes每行为[batch_idx, x1, y1, x2, y2]，切出第0列并转为int32作为rois_n输入
+            int64_t kRois = boxesContiguous->GetViewShape().GetDim(DIM_ZERO);
+            int64_t batchSliceOffsets[DIM_TWO] = {0, 0};
+            int64_t batchSliceSize[DIM_TWO] = {kRois, 1};
+            auto batchOffsets = uniqueExecutor->AllocIntArray(batchSliceOffsets, DIM_TWO);
+            auto batchSize = uniqueExecutor->AllocIntArray(batchSliceSize, DIM_TWO);
+            CHECK_RET(batchOffsets != nullptr && batchSize != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto batchIndicesF = l0op::Slice(boxesContiguous, batchOffsets, batchSize, uniqueExecutor.get());
+            CHECK_RET(batchIndicesF != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-        int64_t batchIndicesShape[1] = {kRois};
-        auto batchIndicesDim = uniqueExecutor->AllocIntArray(batchIndicesShape, DIM_ONE);
-        CHECK_RET(batchIndicesDim != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        auto batchIndicesReshape = l0op::Reshape(batchIndicesF, batchIndicesDim, uniqueExecutor.get());
-        CHECK_RET(batchIndicesReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            int64_t batchIndicesShape[1] = {kRois};
+            auto batchIndicesDim = uniqueExecutor->AllocIntArray(batchIndicesShape, DIM_ONE);
+            CHECK_RET(batchIndicesDim != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto batchIndicesReshape = l0op::Reshape(batchIndicesF, batchIndicesDim, uniqueExecutor.get());
+            CHECK_RET(batchIndicesReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-        auto batchIndices = l0op::Cast(batchIndicesReshape, op::DataType::DT_INT32, uniqueExecutor.get());
-        CHECK_RET(batchIndices != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            batchIndices = l0op::Cast(batchIndicesReshape, op::DataType::DT_INT32, uniqueExecutor.get());
+            CHECK_RET(batchIndices != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        }
 
         // 进行计算
         roiAlignOut = l0op::ROIAlignV2(selfForCompute, boxesContiguous, batchIndices, spatialScale, pooledHeight,

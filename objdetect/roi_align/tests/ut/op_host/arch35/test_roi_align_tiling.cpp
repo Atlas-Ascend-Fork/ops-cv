@@ -52,7 +52,7 @@ TEST_F(ROIAlignTiling, roi_align_fp32_avg_mode1)
                                               },
                                               &compileInfo, "Ascend950", 64, 262144, 4096);
     uint64_t expectTilingKey = 2;
-    string expectTilingData = "128 1 1 4 8 8 17179869188 4575657221408423938 0 ";
+    string expectTilingData = "128 4 1 4 8 8 17179869188 4575657221408423938 0 ";
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
@@ -799,4 +799,61 @@ TEST_F(ROIAlignTiling, roi_align_tiling_n_above_int32_max_supported)
                                               &compileInfo, "Ascend950", 64, 262144, 4096);
     string expectTilingData = "1 1 4294967296 1 1 1 4294967297 4575657221408423937 0 ";
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, 2, expectTilingData, {0});
+}
+
+TEST_F(ROIAlignTiling, roi_align_avg_short_warp_tail)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{2, 11, 8, 8}, {2, 11, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{3, 5}, {3, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{3, 11, 1, 1}, {3, 11, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 64, 262144, 4096);
+    // With implicit batch indices the 33rd output starts a second warp on a second core.
+    uint64_t expectTilingKey = 4;
+    string expectTilingData = "33 2 2 11 8 8 4294967297 4575657221408423938 0 ";
+    std::vector<size_t> expectWorkspaces = {0};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+}
+
+TEST_F(ROIAlignTiling, roi_align_avg_explicit_batch)
+{
+    struct ROIAlignCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("ROIAlign",
+                                              {
+                                                  {{{2, 11, 8, 8}, {2, 11, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{3, 5}, {3, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                                  {{{3}, {3}}, ge::DT_INT32, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{3, 11, 1, 1}, {3, 11, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  OpAttr("spatial_scale", AV::CreateFrom(float(1.0))),
+                                                  OpAttr("pooled_height", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("pooled_width", AV::CreateFrom(int64_t(1))),
+                                                  OpAttr("sample_num", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("roi_end_mode", AV::CreateFrom(int64_t(2))),
+                                                  OpAttr("pool_mode", AV::CreateFrom(std::string("avg"))),
+                                              },
+                                              &compileInfo, "Ascend950", 64, 262144, 4096);
+    // Explicit batch indices also use one warp per core for short calls.
+    uint64_t expectTilingKey = 4;
+    string expectTilingData = "33 2 2 11 8 8 4294967297 4575657221408423938 1 ";
+    std::vector<size_t> expectWorkspaces = {0};
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }

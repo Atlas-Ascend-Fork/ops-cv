@@ -23,6 +23,9 @@
  */
 
 #include "arch35/roi_align_simt.h"
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+#include "arch35/roi_align_avg_simt.h"
+#endif
 
 template <uint32_t poolMode, uint32_t schMode, uint32_t idxMode>
 __global__ __aicore__ void roi_align(GM_ADDR features, GM_ADDR rois, GM_ADDR rois_n, GM_ADDR y, GM_ADDR workspace,
@@ -30,6 +33,14 @@ __global__ __aicore__ void roi_align(GM_ADDR features, GM_ADDR rois, GM_ADDR roi
 {
     REGISTER_TILING_DEFAULT(ROIAlignTilingData);
     GET_TILING_DATA_WITH_STRUCT(ROIAlignTilingData, tilingData, tiling);
+
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+    if constexpr (poolMode == ROI_ALIGN_POOL_AVG && idxMode == ROI_ALIGN_IDX_INT32) {
+        if (NsROIAlign::TryAvg<DTYPE_FEATURES, schMode>(features, rois, rois_n, y, tilingData)) {
+            return;
+        }
+    }
+#endif
 
     if constexpr (poolMode == ROI_ALIGN_POOL_AVG && schMode == ROI_ALIGN_MODE_0 && idxMode == ROI_ALIGN_IDX_INT32) {
         NsROIAlign::Process<DTYPE_FEATURES, ROI_ALIGN_POOL_AVG, ROI_ALIGN_MODE_0, ROI_ALIGN_IDX_INT32>(

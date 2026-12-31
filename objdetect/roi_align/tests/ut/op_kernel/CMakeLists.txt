@@ -8,4 +8,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ---------------------------------------------------------------------------------------------------------
 
-return()
+if (UT_TEST_ALL OR OP_KERNEL_UT)
+    AddOpTestCase(roi_align "Ascend950PR_9599" ""
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../op_host/arch35/roi_align_tiling.cpp")
+endif()
