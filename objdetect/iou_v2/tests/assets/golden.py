@@ -32,6 +32,7 @@ ACLNN 入口（aclnnIou）的布局契约（公开接口）：
 __spec__ = {
     "iou_v2": "IouV2TestSpec",
     "aclnnIou": "AclnnIouTestSpec",
+    "torch_npu.npu_iou": "TorchNpuIouTestSpec",
 }
 
 import numpy as np
@@ -125,7 +126,7 @@ class IouV2TestSpec:
 
     class ThirdPartyImpl:
         def __init__(self, *, mode="iou", eps=1.0, aligned=False, **kwargs):
-            self.mode = mode
+            self.mode = _parse_iou_mode(mode)
             self.eps = float(eps)
             self.aligned = bool(aligned)
 
@@ -164,7 +165,7 @@ class AclnnIouTestSpec:
 
     class ThirdPartyImpl:
         def __init__(self, mode="iou", eps=1.0, aligned=False, **kwargs):
-            self.mode = mode
+            self.mode = _parse_iou_mode(mode)
             self.eps = float(eps)
             self.aligned = bool(aligned)
 
@@ -176,6 +177,39 @@ class AclnnIouTestSpec:
             return [out]
 
     third_party = {"torch": ThirdPartyImpl}
+    tolerance = {
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
+    }
+
+
+def _parse_iou_mode(mode):
+    if isinstance(mode, str) and mode.lower() in ("iou", "iof"):
+        return mode.lower()
+    return "iof" if int(mode) == 1 else "iou"
+
+
+class _TorchNpuIouThirdParty:
+    def __init__(self, mode=0, **kwargs):
+        self.mode = _parse_iou_mode(mode)
+        self.eps = 0.01
+
+    def __call__(self, bboxes, gtboxes, **kwargs):
+        return [_iou_matrix(bboxes, gtboxes, self.mode, self.eps).t().contiguous()]
+
+
+class TorchNpuIouTestSpec:
+    """torch_npu.npu_iou E2E 流程 — 对齐 op-plugin 实现 (eps=0.01, aligned=False, 输出 [n, m])。"""
+
+    def golden(bboxes, gtboxes, mode=0, **kwargs):
+        m = _parse_iou_mode(mode)
+        b = bboxes.detach().cpu() if torch.is_tensor(bboxes) else bboxes
+        g = gtboxes.detach().cpu() if torch.is_tensor(gtboxes) else gtboxes
+        out = _iou_matrix(b, g, m, 0.01).t().contiguous()
+        return [out]
+
+    third_party = {"torch": _TorchNpuIouThirdParty}
     tolerance = {
         "float16": {"standard": "cross_check", "level": "L1"},
         "float32": {"standard": "cross_check", "level": "L1"},

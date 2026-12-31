@@ -30,6 +30,7 @@ ACLNN 入口（aclnnIm2colBackward）参数与 aclnn_im2col_backward.h 一致：
 __spec__ = {
     "col2im": "Col2imTestSpec",
     "aclnnIm2colBackward": "AclnnIm2colBackwardTestSpec",
+    "torch.ops.aten.col2im": "TorchCol2imTestSpec",
 }
 
 import numpy as np
@@ -66,6 +67,10 @@ def _as_int(v):
     return int(np.asarray(v).reshape(-1)[0])
 
 
+def _as_pair(v):
+    return (_as_int(v[0]), _as_int(v[1]))
+
+
 def _fold_core(grad_out, output_size, kernel_size, dilation, padding, stride):
     """纯 torch 计算：col2im = F.fold（im2col 反向映射），golden 与 third_party 共用。
 
@@ -83,11 +88,11 @@ def _fold_core(grad_out, output_size, kernel_size, dilation, padding, stride):
         x = x.reshape(n, c * k, length)
     out = F.fold(
         x,
-        output_size=(_as_int(output_size[0]), _as_int(output_size[1])),
-        kernel_size=(_as_int(kernel_size[0]), _as_int(kernel_size[1])),
-        dilation=(_as_int(dilation[0]), _as_int(dilation[1])),
-        padding=(_as_int(padding[0]), _as_int(padding[1])),
-        stride=(_as_int(stride[0]), _as_int(stride[1])),
+        output_size=output_size,
+        kernel_size=kernel_size,
+        dilation=dilation,
+        padding=padding,
+        stride=stride,
     )
     if squeeze:
         out = out.squeeze(0)
@@ -108,7 +113,14 @@ class Col2imTestSpec:
         **kwargs,
     ):
         t = _numpy_to_torch(grad_out)
-        out = _fold_core(t, output_size, kernel_size, dilation, padding, stride)
+        out = _fold_core(
+            t,
+            _as_pair(output_size),
+            _as_pair(kernel_size),
+            _as_pair(dilation),
+            _as_pair(padding),
+            _as_pair(stride),
+        )
         return [_torch_to_numpy(out, grad_out.dtype)]
 
     class ThirdPartyImpl:
@@ -117,6 +129,7 @@ class Col2imTestSpec:
         def __init__(
             self,
             grad_out,
+            output_size,
             *,
             kernel_size,
             dilation,
@@ -124,16 +137,17 @@ class Col2imTestSpec:
             stride,
             **kwargs,
         ):
-            self.kernel_size = kernel_size
-            self.dilation = dilation
-            self.padding = padding
-            self.stride = stride
+            self.output_size = _as_pair(output_size)
+            self.kernel_size = _as_pair(kernel_size)
+            self.dilation = _as_pair(dilation)
+            self.padding = _as_pair(padding)
+            self.stride = _as_pair(stride)
 
         def __call__(self, grad_out, output_size, **kwargs):
             return [
                 _fold_core(
                     grad_out,
-                    output_size,
+                    self.output_size,
                     self.kernel_size,
                     self.dilation,
                     self.padding,
@@ -163,7 +177,16 @@ class AclnnIm2colBackwardTestSpec:
         **kwargs,
     ):
         t = gradOutput.detach().cpu() if torch.is_tensor(gradOutput) else gradOutput
-        return [_fold_core(t, inputSize, kernelSize, dilation, padding, stride)]
+        return [
+            _fold_core(
+                t,
+                _as_pair(inputSize),
+                _as_pair(kernelSize),
+                _as_pair(dilation),
+                _as_pair(padding),
+                _as_pair(stride),
+            )
+        ]
 
     class ThirdPartyImpl:
         def __init__(
@@ -175,11 +198,11 @@ class AclnnIm2colBackwardTestSpec:
             stride,
             **kwargs,
         ):
-            self.inputSize = inputSize
-            self.kernelSize = kernelSize
-            self.dilation = dilation
-            self.padding = padding
-            self.stride = stride
+            self.inputSize = _as_pair(inputSize)
+            self.kernelSize = _as_pair(kernelSize)
+            self.dilation = _as_pair(dilation)
+            self.padding = _as_pair(padding)
+            self.stride = _as_pair(stride)
 
         def __call__(self, gradOutput, out=None, **kwargs):
             return [
@@ -187,6 +210,64 @@ class AclnnIm2colBackwardTestSpec:
                     gradOutput,
                     self.inputSize,
                     self.kernelSize,
+                    self.dilation,
+                    self.padding,
+                    self.stride,
+                )
+            ]
+
+    third_party = {"torch": ThirdPartyImpl}
+    tolerance = {
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
+    }
+
+
+class TorchCol2imTestSpec:
+    """torch.ops.aten.col2im E2E 流程 — golden 收到 CPU torch.Tensor。"""
+
+    def golden(
+        grad_output,
+        output_size,
+        kernel_size,
+        dilation,
+        padding,
+        stride,
+        **kwargs,
+    ):
+        out = _fold_core(
+            grad_output,
+            _as_pair(output_size),
+            _as_pair(kernel_size),
+            _as_pair(dilation),
+            _as_pair(padding),
+            _as_pair(stride),
+        )
+        return [out]
+
+    class ThirdPartyImpl:
+        def __init__(
+            self,
+            output_size,
+            kernel_size,
+            dilation,
+            padding,
+            stride,
+            **kwargs,
+        ):
+            self.output_size = _as_pair(output_size)
+            self.kernel_size = _as_pair(kernel_size)
+            self.dilation = _as_pair(dilation)
+            self.padding = _as_pair(padding)
+            self.stride = _as_pair(stride)
+
+        def __call__(self, grad_output, **kwargs):
+            return [
+                _fold_core(
+                    grad_output,
+                    self.output_size,
+                    self.kernel_size,
                     self.dilation,
                     self.padding,
                     self.stride,
