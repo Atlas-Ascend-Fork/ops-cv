@@ -29,7 +29,32 @@ def compare_data(golden_file_lists, output_file_lists, d_type):
     np_dtype = d_type_dict[d_type]
 
     data_same = True
+    itemsize = np.dtype(np_dtype).itemsize
     for gold, out in zip(golden_file_lists, output_file_lists):
+        gold_size = os.path.getsize(gold)
+        out_size = os.path.getsize(out)
+        if gold_size == 0 or out_size == 0:
+            print(
+                f"FAILED! {os.path.basename(out)} vs {os.path.basename(gold)}: "
+                f"empty bin file (golden={gold_size}B, output={out_size}B)"
+            )
+            data_same = False
+            continue
+        if gold_size % itemsize != 0 or out_size % itemsize != 0:
+            print(
+                f"FAILED! {os.path.basename(out)} vs {os.path.basename(gold)}: "
+                f"byte size not aligned to {itemsize}B "
+                f"(golden={gold_size}B, output={out_size}B)"
+            )
+            data_same = False
+            continue
+        if gold_size != out_size:
+            print(
+                f"FAILED! {os.path.basename(out)} vs {os.path.basename(gold)}: "
+                f"element count mismatch (golden={gold_size // itemsize}, output={out_size // itemsize})"
+            )
+            data_same = False
+            continue
         tmp_out = np.fromfile(out, np_dtype)
         tmp_gold = np.fromfile(gold, np_dtype)
         # FP32 容忍度 1e-4；处理 NaN

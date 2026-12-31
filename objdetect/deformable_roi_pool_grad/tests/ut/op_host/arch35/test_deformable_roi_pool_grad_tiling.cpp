@@ -18,8 +18,13 @@
  */
 
 #include <iostream>
+#include <limits>
+#include <map>
+#include <string>
 #include <gtest/gtest.h>
+#include "base/err_mgr.h"
 #include "base/registry/op_impl_space_registry_v2.h"
+#include "graph/utils/type_utils.h"
 #include "platform/platform_infos_def.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
@@ -152,6 +157,33 @@ static bool ExecuteDeterministicTiling(const gert::TilingContextPara& para, Tili
     tilingInfo.tilingDataSize = rawTilingData->GetDataSize();
     std::memcpy(tilingInfo.tilingData.get(), rawTilingData->GetData(), rawTilingData->GetDataSize());
     return true;
+}
+
+static void ExpectTilingError(gert::TilingContextPara& para, const std::string& code,
+                              const std::map<std::string, std::string>& expectedFields)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), code);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    for (const auto& expected : expectedFields) {
+        const auto it = actual.find(expected.first);
+        ASSERT_NE(it, actual.end()) << "missing field: " << expected.first;
+        EXPECT_EQ(it->second, expected.second);
+    }
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
 
 TEST_F(DeformableRoiPoolGradTiling, deformable_roi_pool_grad_with_offset_fp32)
@@ -515,8 +547,13 @@ TEST_F(DeformableRoiPoolGradTiling, rejects_fp16_input)
                                      {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
                                  },
                                  BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
-    TilingInfo info;
-    EXPECT_FALSE(ExecuteTiling(para, info));
+    ExpectTilingError(para, "EZ0021",
+                      {{"param_names", "grad/x/rois"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"incorrect_dtypes", std::string(ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)) + ", " +
+                                                ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT) + ", " +
+                                                ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT)},
+                       {"reason", "all inputs must be DT_FLOAT with the same dtype"}});
 }
 
 TEST_F(DeformableRoiPoolGradTiling, accepts_empty_batch)
@@ -732,6 +769,511 @@ TEST_F(DeformableRoiPoolGradTiling, rejects_nondeterministic_sample_work_overflo
                                      {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
                                  },
                                  BuildAttrs(1, 1, 1.0f, 46340, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    ExpectTilingError(para, "EZ0037",
+                      {{"param_name", "grad/sampling_ratio"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"reason", "nondeterministic sample work overflows int64: total_elements=6442450941, "
+                                  "sampling_ratio=46340, sample_work_per_bin=2147395600"}});
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_invalid_x_dimension)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 0, 8}, {2, 4, 0, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 0, 8}, {2, 4, 0, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
     TilingInfo info;
     EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_x_spatial_index_overflow)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 65536, 65536}, {2, 4, 65536, 65536}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 65536, 65536}, {2, 4, 65536, 65536}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_output_size_list_size)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    std::vector<gert::TilingContextPara::OpAttr> attrs = {
+        gert::TilingContextPara::OpAttr("output_size", Ops::Cv::AnyValue::CreateFrom<std::vector<int64_t>>({3})),
+        gert::TilingContextPara::OpAttr("spatial_scale", Ops::Cv::AnyValue::CreateFrom<float>(1.0f)),
+        gert::TilingContextPara::OpAttr("sampling_ratio", Ops::Cv::AnyValue::CreateFrom<int64_t>(2)),
+        gert::TilingContextPara::OpAttr("gamma", Ops::Cv::AnyValue::CreateFrom<float>(0.1f)),
+    };
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 attrs, &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_invalid_spatial_scale)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 0.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_invalid_gamma)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, std::numeric_limits<float>::infinity()), &compileInfo,
+                                 "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_negative_sampling_ratio)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, -1, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_offset_dtype_mismatch)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    for (ge::DataType offsetDtype : {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_BOOL}) {
+        gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, offsetDtype, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+        ExpectTilingError(para, "EZ0021",
+                          {{"param_names", "offset"},
+                           {"op_name", "DeformableRoiPoolGrad"},
+                           {"incorrect_dtypes", std::string(ge::TypeUtils::DataTypeToSerialString(offsetDtype))},
+                           {"reason", "offset dtype must match grad/x/rois"}});
+    }
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_grad_total_elements_overflow)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    constexpr int64_t LARGE_DIM = 2147483647LL;
+    gert::TilingContextPara para(
+        "DeformableRoiPoolGrad",
+        {
+            {{{LARGE_DIM, LARGE_DIM, 3, 3}, {LARGE_DIM, LARGE_DIM, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{1, LARGE_DIM, 1, 1}, {1, LARGE_DIM, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{LARGE_DIM, 5}, {LARGE_DIM, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{1, LARGE_DIM, 1, 1}, {1, LARGE_DIM, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_grad_input_elements_overflow)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    constexpr int64_t LARGE_DIM = 2147483647LL;
+    gert::TilingContextPara para(
+        "DeformableRoiPoolGrad",
+        {
+            {{{0, LARGE_DIM, 1, 1}, {0, LARGE_DIM, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{LARGE_DIM, LARGE_DIM, 2, 2}, {LARGE_DIM, LARGE_DIM, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{0, 5}, {0, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{LARGE_DIM, LARGE_DIM, 2, 2}, {LARGE_DIM, LARGE_DIM, 2, 2}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        BuildAttrs(1, 1, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_deterministic_workspace_overflow)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    constexpr int64_t LARGE_DIM = 2147483647LL;
+    gert::TilingContextPara para(
+        "DeformableRoiPoolGrad",
+        {
+            {{{1, LARGE_DIM, 1, 1}, {1, LARGE_DIM, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{LARGE_DIM, LARGE_DIM, 1, 1}, {LARGE_DIM, LARGE_DIM, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{1, 5}, {1, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{1, LARGE_DIM, 1, 1}, {1, LARGE_DIM, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        BuildAttrs(1, 1, 1.0f, 0, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteDeterministicTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_workspace_over_2gib)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{1, 4, 1, 1}, {1, 4, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{1, 4, 16384, 16384}, {1, 4, 16384, 16384}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{1, 5}, {1, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{1, 4, 16384, 16384}, {1, 4, 16384, 16384}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(1, 1, 1.0f, 0, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteDeterministicTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, accepts_workspace_at_2gib_limit)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{1, 4, 1, 1}, {1, 4, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{1, 4, 8192, 16384}, {1, 4, 8192, 16384}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{1, 5}, {1, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{1, 4, 8192, 16384}, {1, 4, 8192, 16384}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(1, 1, 1.0f, 0, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteDeterministicTiling(para, info));
+    EXPECT_EQ(info.tilingKey, static_cast<int64_t>(GET_TPL_TILING_KEY(MODE_DETERMINISTIC_NO_OFFSET)));
+    auto* tilingData = reinterpret_cast<DeformableRoiPoolGradTilingData*>(info.tilingData.get());
+    ASSERT_NE(tilingData, nullptr);
+    EXPECT_EQ(tilingData->wsGradInputStride, 536870912);
+    ASSERT_EQ(info.workspaceSizes.size(), 1u);
+    EXPECT_GE(info.workspaceSizes[0], 2147483648u);
+}
+
+TEST_F(DeformableRoiPoolGradTiling, zero_work_clamps_core_num_to_one)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{0, 4, 1, 1}, {0, 4, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0, 4, 8, 8}, {0, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0, 5}, {0, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{0, 4, 8, 8}, {0, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{0}, {0}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(1, 1, 1.0f, 0, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(para, info));
+    auto* tilingData = reinterpret_cast<DeformableRoiPoolGradTilingData*>(info.tilingData.get());
+    ASSERT_NE(tilingData, nullptr);
+    EXPECT_EQ(tilingData->needCoreNum, 1);
+    EXPECT_EQ(info.tilingKey, static_cast<int64_t>(GET_TPL_TILING_KEY(MODE_NONDET_NO_OFFSET)));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_zero_core_num)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 0, 262144, 4096);
+    TilingInfo info;
+    EXPECT_FALSE(ExecuteTiling(para, info));
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_negative_grad_offset_shape)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{-1, 2, 3, 3}, {-1, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    ExpectTilingError(para, "EZ0037",
+                      {{"param_name", "offset/grad"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"reason", "grad_offset shape size must be non-negative"}});
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_nonfinite_spatial_scale)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    for (float spatialScale : {std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+                               std::numeric_limits<float>::quiet_NaN()}) {
+        gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                     {
+                                         {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                         {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     },
+                                     BuildAttrs(3, 3, spatialScale, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144,
+                                     4096);
+        ExpectTilingError(para, "EZ0026",
+                          {{"param_name", "spatial_scale"},
+                           {"op_name", "DeformableRoiPoolGrad"},
+                           {"incorrect_value", std::to_string(spatialScale)},
+                           {"reason", "spatial_scale must be finite and positive"}});
+    }
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_invalid_rois_rank)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5, 1}, {2, 5, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    ExpectTilingError(para, "EZ0037",
+                      {{"param_name", "grad/x/rois"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"reason", "grad/x/rois rank must be 4/4/2"}});
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_zero_pooled_height)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 0, 3}, {2, 4, 0, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    ExpectTilingError(para, "EZ0009",
+                      {{"param_name", "grad"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"reason", "grad shape must be [N, C, pH, pW] with N in [0, INT32_MAX] and C/pH/pW in "
+                                  "[1, INT32_MAX]"}});
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_rank5_x)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8, 16}, {2, 4, 8, 8, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8, 16}, {2, 4, 8, 8, 16}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    ExpectTilingError(para, "EZ0037",
+                      {{"param_name", "grad/x/rois"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"reason", "grad/x/rois rank must be 4/4/2"}});
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_rank5_offset)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3, 1}, {2, 2, 3, 3, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3, 1}, {2, 2, 3, 3, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    ExpectTilingError(para, "EZ0009",
+                      {{"param_name", "offset"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"reason", "offset must have shape [grad.N, 2, grad.pH, grad.pW]"}});
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_x_width_over_int32)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    constexpr int64_t WIDTH_OVER_INT32 = 2147483648LL;
+    gert::TilingContextPara para(
+        "DeformableRoiPoolGrad",
+        {
+            {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{2, 4, 8, WIDTH_OVER_INT32}, {2, 4, 8, WIDTH_OVER_INT32}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        {
+            {{{2, 4, 8, WIDTH_OVER_INT32}, {2, 4, 8, WIDTH_OVER_INT32}}, ge::DT_FLOAT, ge::FORMAT_ND},
+            {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        },
+        BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    ExpectTilingError(para, "EZ0009",
+                      {{"param_name", "x"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"reason", "x shape must be [B, C, H, W] with B in [0, INT32_MAX] and C/H/W in "
+                                  "[1, INT32_MAX]"}});
+}
+
+static void ExpectOutputDtypeMismatch(ge::DataType gradXDtype, ge::DataType gradOffsetDtype)
+{
+    struct DeformableRoiPoolGradCompileInfo {
+    } compileInfo;
+    gert::TilingContextPara para("DeformableRoiPoolGrad",
+                                 {
+                                     {{{2, 4, 3, 3}, {2, 4, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 5}, {2, 5}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                 },
+                                 {
+                                     {{{2, 4, 8, 8}, {2, 4, 8, 8}}, gradXDtype, ge::FORMAT_ND},
+                                     {{{2, 2, 3, 3}, {2, 2, 3, 3}}, gradOffsetDtype, ge::FORMAT_ND},
+                                 },
+                                 BuildAttrs(3, 3, 1.0f, 2, 0.1f), &compileInfo, "Ascend950", 40, 262144, 4096);
+    const std::string dtypes = std::string(ge::TypeUtils::DataTypeToSerialString(gradXDtype)) + ", " +
+                               ge::TypeUtils::DataTypeToSerialString(gradOffsetDtype);
+    ExpectTilingError(para, "EZ0021",
+                      {{"param_names", "grad_x/grad_offset"},
+                       {"op_name", "DeformableRoiPoolGrad"},
+                       {"incorrect_dtypes", dtypes},
+                       {"reason", "outputs must be DT_FLOAT"}});
+}
+
+TEST_F(DeformableRoiPoolGradTiling, rejects_output_dtype_mismatch)
+{
+    ExpectOutputDtypeMismatch(ge::DT_FLOAT16, ge::DT_FLOAT);
+    ExpectOutputDtypeMismatch(ge::DT_FLOAT, ge::DT_BF16);
 }

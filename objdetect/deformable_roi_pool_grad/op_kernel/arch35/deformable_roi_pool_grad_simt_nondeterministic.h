@@ -39,11 +39,29 @@ using namespace AscendC;
 // VF 线程数（MDE §2.2，constexpr 编译期常量，不入 TilingData）
 constexpr uint32_t THREAD_NUM = 1024U;
 constexpr float MAX_ADAPTIVE_GRID_SIZE = 46340.0f;
+constexpr float INT32_EXCLUSIVE_UPPER_F = 2147483648.0f;
 constexpr int32_t SAMPLE_CHUNK = 4;
 constexpr int32_t WARP_SIZE = 32;
 constexpr int32_t WARPS_PER_BLOCK = static_cast<int32_t>(THREAD_NUM) / WARP_SIZE;
 
 __simt_callee__ inline float FiniteOrZero(float value) { return isfinite(value) ? value : 0.0f; }
+
+// Exact upper-bound check against an int32 dimension without float(bound) rounding.
+// value is finite and >= -1; bound is a positive int32 dimension.
+__simt_callee__ inline bool ExceedsCoordinateBound(float value, int32_t bound)
+{
+    if (value <= 0.0f) {
+        return false;
+    }
+    if (value >= INT32_EXCLUSIVE_UPPER_F) {
+        return true;
+    }
+    int32_t truncated = static_cast<int32_t>(value);
+    if (truncated > bound) {
+        return true;
+    }
+    return truncated == bound && value > static_cast<float>(truncated);
+}
 
 __simt_callee__ inline int32_t GetAdaptiveGridSize(float roiSize, int32_t pooledSize)
 {
@@ -60,14 +78,18 @@ __simt_callee__ inline bool GetRoiBatchIndex(float value, int32_t batchSize, int
         return false;
     }
     value = FiniteOrZero(value);
-    float maxIndex = static_cast<float>(batchSize - 1);
     if (value <= 0.0f) {
         batchIndex = 0;
-    } else if (value >= maxIndex) {
-        batchIndex = batchSize - 1;
-    } else {
-        batchIndex = static_cast<int32_t>(value);
+        return true;
     }
+    // Avoid comparing against float(batchSize - 1): for B > 2^24 the rounding can
+    // clamp a legal batch index. Values >= 2^31 exceed any int32 batch bound.
+    if (value >= INT32_EXCLUSIVE_UPPER_F) {
+        batchIndex = batchSize - 1;
+        return true;
+    }
+    int32_t truncated = static_cast<int32_t>(value);
+    batchIndex = (truncated >= batchSize - 1) ? (batchSize - 1) : truncated;
     return true;
 }
 
@@ -101,8 +123,8 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void ClearNonDetOutp
 __simt_callee__ inline bool ClampSample(float rawY, float rawX, int32_t H, int32_t W, float& y, float& xCoord,
                                         int32_t& yLow, int32_t& yHigh, int32_t& xLow, int32_t& xHigh)
 {
-    if (!isfinite(rawY) || !isfinite(rawX) || rawY < -1.0f || rawY > static_cast<float>(H) || rawX < -1.0f ||
-        rawX > static_cast<float>(W)) {
+    if (!isfinite(rawY) || !isfinite(rawX) || rawY < -1.0f || rawX < -1.0f || ExceedsCoordinateBound(rawY, H) ||
+        ExceedsCoordinateBound(rawX, W)) {
         return false;
     }
     y = rawY <= 0.0f ? 0.0f : rawY;

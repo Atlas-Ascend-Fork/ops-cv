@@ -87,18 +87,30 @@ static ge::graphStatus ValidateShapes(gert::TilingContext* context, bool hasOffs
                                                          "grad/x/rois rank must be 4/4/2"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!IsInt32Dimension(grad.GetDim(DIM_N), true) || !IsInt32Dimension(grad.GetDim(DIM_C)) ||
-                    !IsInt32Dimension(grad.GetDim(DIM_H)) || !IsInt32Dimension(grad.GetDim(DIM_W)) ||
-                    !IsInt32Dimension(x.GetDim(DIM_N), true) || !IsInt32Dimension(x.GetDim(DIM_C)) ||
+                    !IsInt32Dimension(grad.GetDim(DIM_H)) || !IsInt32Dimension(grad.GetDim(DIM_W)),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "grad", Ops::Base::ToString(grad).c_str(),
+                                                      "grad shape must be [N, C, pH, pW] with N in [0, INT32_MAX] "
+                                                      "and C/pH/pW in [1, INT32_MAX]"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!IsInt32Dimension(x.GetDim(DIM_N), true) || !IsInt32Dimension(x.GetDim(DIM_C)) ||
                     !IsInt32Dimension(x.GetDim(DIM_H)) || !IsInt32Dimension(x.GetDim(DIM_W)),
-                OP_LOGE(context, "grad/x dimensions are outside the supported int32 range"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        rois.GetDim(DIM_N) != grad.GetDim(DIM_N) || rois.GetDim(DIM_C) != ROI_FIELD_NUM,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "rois", "rois shape must be [grad.N, 5]"),
-        return ge::GRAPH_FAILED);
-    OP_CHECK_IF(grad.GetDim(DIM_C) != x.GetDim(DIM_C), OP_LOGE(context, "grad.C must equal x.C"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(x).c_str(),
+                                                      "x shape must be [B, C, H, W] with B in [0, INT32_MAX] and "
+                                                      "C/H/W in [1, INT32_MAX]"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(rois.GetDim(DIM_N) != grad.GetDim(DIM_N) || rois.GetDim(DIM_C) != ROI_FIELD_NUM,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "rois", Ops::Base::ToString(rois).c_str(),
+                                                      "rois shape must be [grad.N, 5]"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(grad.GetDim(DIM_C) != x.GetDim(DIM_C),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "grad.C", std::to_string(grad.GetDim(DIM_C)).c_str(),
+                    ("grad.C must equal x.C (" + std::to_string(x.GetDim(DIM_C)) + ")").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(x.GetDim(DIM_H) > std::numeric_limits<int32_t>::max() / x.GetDim(DIM_W),
-                OP_LOGE(context, "x.H * x.W exceeds the kernel int32 index range"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(x).c_str(),
+                                                      "x.H * x.W exceeds the kernel int32 index range"),
+                return ge::GRAPH_FAILED);
 
     if (hasOffset) {
         const auto* offsetShape = context->GetOptionalInputShape(3);
@@ -125,7 +137,10 @@ static ge::graphStatus ValidateInputDtypes(gert::TilingContext* context, bool ha
     OP_CHECK_NULL_WITH_CONTEXT(context, roisDesc);
     const ge::DataType dtype = gradDesc->GetDataType();
     if (dtype != ge::DT_FLOAT || xDesc->GetDataType() != dtype || roisDesc->GetDataType() != dtype) {
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "grad/x/rois", "dtype mismatch",
+        const std::string dtypes = Ops::Base::ToString(gradDesc->GetDataType()) + ", " +
+                                   Ops::Base::ToString(xDesc->GetDataType()) + ", " +
+                                   Ops::Base::ToString(roisDesc->GetDataType());
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "grad/x/rois", dtypes.c_str(),
                                                "all inputs must be DT_FLOAT with the same dtype");
         return ge::GRAPH_FAILED;
     }
@@ -133,10 +148,27 @@ static ge::graphStatus ValidateInputDtypes(gert::TilingContext* context, bool ha
         const auto* offsetDesc = context->GetOptionalInputDesc(3);
         OP_CHECK_NULL_WITH_CONTEXT(context, offsetDesc);
         if (offsetDesc->GetDataType() != dtype) {
-            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "offset", "dtype mismatch",
+            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "offset",
+                                                   Ops::Base::ToString(offsetDesc->GetDataType()).c_str(),
                                                    "offset dtype must match grad/x/rois");
             return ge::GRAPH_FAILED;
         }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus ValidateOutputDtypes(gert::TilingContext* context)
+{
+    const auto* gradXDesc = context->GetOutputDesc(0);
+    const auto* gradOffsetDesc = context->GetOutputDesc(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, gradXDesc);
+    OP_CHECK_NULL_WITH_CONTEXT(context, gradOffsetDesc);
+    if (gradXDesc->GetDataType() != ge::DT_FLOAT || gradOffsetDesc->GetDataType() != ge::DT_FLOAT) {
+        const std::string dtypes = Ops::Base::ToString(gradXDesc->GetDataType()) + ", " +
+                                   Ops::Base::ToString(gradOffsetDesc->GetDataType());
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "grad_x/grad_offset", dtypes.c_str(),
+                                               "outputs must be DT_FLOAT");
+        return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -164,7 +196,7 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
     int64_t coreNum = 0;
     uint64_t sysWorkspaceSize = 0;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum, sysWorkspaceSize) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     // 2. 获取 shape：grad(N,C,pH,pW), x(B,C,H,W), rois(N,5), offset(N,2,pH,pW)
     auto gradShape = context->GetInputShape(0);
@@ -181,9 +213,11 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
         hasOffset = offsetShape->GetStorageShape().GetShapeSize() > 0;
     }
     OP_CHECK_IF(ValidateShapes(context, hasOffset) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "input shape validation failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "input shape validation failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ValidateInputDtypes(context, hasOffset) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "input dtype validation failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "input dtype validation failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ValidateOutputDtypes(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "output dtype validation failed"), return ge::GRAPH_FAILED);
 
     const auto& gradStorageShape = gradShape->GetStorageShape();
     const auto& xStorageShape = xShape->GetStorageShape();
@@ -200,14 +234,18 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const auto* outputSize = attrs->GetListInt(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, outputSize);
-    OP_CHECK_IF(outputSize->GetSize() != 2, OP_LOGE(context, "output_size must have exactly 2 elements"),
+    OP_CHECK_IF(outputSize->GetSize() != 2,
+                OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "output_size",
+                                             std::to_string(outputSize->GetSize()).c_str(), "2"),
                 return ge::GRAPH_FAILED);
     const int64_t* outputSizeData = outputSize->GetData();
     OP_CHECK_NULL_WITH_CONTEXT(context, outputSizeData);
     OP_CHECK_IF(!IsInt32Dimension(outputSizeData[0]) || !IsInt32Dimension(outputSizeData[1]) ||
                     outputSizeData[0] != pH || outputSizeData[1] != pW,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "input",
-                                                         "output_size must be positive and equal grad spatial shape"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "output_size",
+                    (std::to_string(outputSizeData[0]) + ", " + std::to_string(outputSizeData[1])).c_str(),
+                    "output_size must be positive and equal grad spatial shape"),
                 return ge::GRAPH_FAILED);
     int32_t pooledHeight = static_cast<int32_t>(outputSizeData[0]);
     int32_t pooledWidth = static_cast<int32_t>(outputSizeData[1]);
@@ -215,44 +253,70 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, spatialScalePtr);
     float spatialScale = *spatialScalePtr;
     OP_CHECK_IF(!std::isfinite(spatialScale) || spatialScale <= 0.0f,
-                OP_LOGE(context, "spatial_scale must be finite and positive"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "spatial_scale",
+                                                      std::to_string(spatialScale).c_str(),
+                                                      "spatial_scale must be finite and positive"),
+                return ge::GRAPH_FAILED);
     const int64_t* samplingRatioPtr = attrs->GetInt(2);
     OP_CHECK_NULL_WITH_CONTEXT(context, samplingRatioPtr);
     int64_t samplingRatio = *samplingRatioPtr;
-    OP_CHECK_IF(
-        samplingRatio < 0 || samplingRatio > MAX_SAFE_SAMPLING_RATIO,
-        OP_LOGE(context, "sampling_ratio must be in [0, %lld]", static_cast<long long>(MAX_SAFE_SAMPLING_RATIO)),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(samplingRatio < 0 || samplingRatio > MAX_SAFE_SAMPLING_RATIO,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "sampling_ratio", std::to_string(samplingRatio).c_str(),
+                    ("sampling_ratio must be in [0, " + std::to_string(MAX_SAFE_SAMPLING_RATIO) + "]").c_str()),
+                return ge::GRAPH_FAILED);
     const float* gammaPtr = attrs->GetFloat(3);
     OP_CHECK_NULL_WITH_CONTEXT(context, gammaPtr);
     float gamma = *gammaPtr;
-    OP_CHECK_IF(!std::isfinite(gamma), OP_LOGE(context, "gamma must be finite"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!std::isfinite(gamma),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "gamma", std::to_string(gamma).c_str(),
+                                                      "gamma must be finite"),
+                return ge::GRAPH_FAILED);
 
     // 5. 计算输出元素数和 bin work。N==0 时仍按 grad_x 元素数切核；
     // 非确定性固定 ratio 在后续扩展为 sample work，确定性 owner 调度保持不变。
     int64_t totalElements = N;
     OP_CHECK_IF(!SafeMultiply(totalElements, C, totalElements) || !SafeMultiply(totalElements, pH, totalElements) ||
                     !SafeMultiply(totalElements, pW, totalElements),
-                OP_LOGE(context, "grad element count overflows int64"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "grad",
+                                                      Ops::Base::ToString(gradStorageShape).c_str(),
+                                                      "grad element count overflows int64"),
+                return ge::GRAPH_FAILED);
     int64_t gradInputElems = B;
-    OP_CHECK_IF(!SafeMultiply(gradInputElems, C, gradInputElems) || !SafeMultiply(gradInputElems, H, gradInputElems) ||
-                    !SafeMultiply(gradInputElems, W, gradInputElems),
-                OP_LOGE(context, "grad_x element count overflows int64"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !SafeMultiply(gradInputElems, C, gradInputElems) || !SafeMultiply(gradInputElems, H, gradInputElems) ||
+            !SafeMultiply(gradInputElems, W, gradInputElems),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(xStorageShape).c_str(),
+                                              "grad_x element count overflows int64"),
+        return ge::GRAPH_FAILED);
     const int64_t gradOffsetTasks = totalElements / C;
-    // The infershape mirrors the canndev built-in and copies the offset shape, so grad_offset is
-    // an empty tensor when the offset is absent or an empty placeholder. The kernel clears
-    // grad_offset only when this count is non-zero.
+    // The infershape mirrors the canndev built-in: a present offset copies its shape (including
+    // zero-element offsets), while an absent offset yields [0]. The kernel clears grad_offset
+    // only when this count is non-zero.
     const auto* gradOffsetShape = context->GetOutputShape(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, gradOffsetShape);
     const int64_t gradOffsetElemNum = gradOffsetShape->GetStorageShape().GetShapeSize();
-    OP_CHECK_IF(gradOffsetElemNum < 0, OP_LOGE(context, "grad_offset shape size is invalid"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(gradOffsetElemNum < 0,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "offset/grad",
+                                                         "grad_offset shape size must be non-negative"),
+                return ge::GRAPH_FAILED);
     const bool deterministic = context->GetDeterministic() != 0;
     int64_t nondeterministicComputeWork = totalElements;
     if (!deterministic && samplingRatio > 0) {
         int64_t samplePerBin = 0;
-        OP_CHECK_IF(!SafeMultiply(samplingRatio, samplingRatio, samplePerBin) ||
-                        !SafeMultiply(totalElements, samplePerBin, nondeterministicComputeWork),
-                    OP_LOGE(context, "nondeterministic sample work overflows int64"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!SafeMultiply(samplingRatio, samplingRatio, samplePerBin),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "sampling_ratio",
+                                                          std::to_string(samplingRatio).c_str(),
+                                                          "sampling_ratio squared overflows int64"),
+                    return ge::GRAPH_FAILED);
+        if (!SafeMultiply(totalElements, samplePerBin, nondeterministicComputeWork)) {
+            const std::string reason = "nondeterministic sample work overflows int64: total_elements=" +
+                                       std::to_string(totalElements) +
+                                       ", sampling_ratio=" + std::to_string(samplingRatio) +
+                                       ", sample_work_per_bin=" + std::to_string(samplePerBin);
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "grad/sampling_ratio", reason.c_str());
+            return ge::GRAPH_FAILED;
+        }
     }
     const int64_t schedulingElements = deterministic ?
                                            ((N == 0) ? gradInputElems : std::max<int64_t>(C, gradOffsetTasks)) :
@@ -273,7 +337,9 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
     constexpr int64_t typeSize = static_cast<int64_t>(sizeof(float));
     OP_CHECK_IF(
         deterministic && N != 0 && gradInputElems > std::numeric_limits<int64_t>::max() / typeSize - (WS_ALIGN - 1),
-        OP_LOGE(context, "grad_input workspace size overflows int64"), return ge::GRAPH_FAILED);
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(xStorageShape).c_str(),
+                                              "grad_input workspace size overflows int64"),
+        return ge::GRAPH_FAILED);
     const int64_t wsGradInputStride = (deterministic && N != 0) ?
                                           AlignUp(gradInputElems * typeSize, WS_ALIGN) / typeSize :
                                           0;
@@ -281,8 +347,10 @@ static ge::graphStatus DeformableRoiPoolGradTilingFunc(gert::TilingContext* cont
     const int64_t userWorkspaceSize = wsGradInputStride * typeSize;
     OP_CHECK_IF(
         userWorkspaceSize > MAX_USER_WORKSPACE_BYTES,
-        OP_LOGE(context->GetNodeName(), "grad_input workspace too large: %lld bytes, exceeds %lld workspace limit",
-                static_cast<long long>(userWorkspaceSize), static_cast<long long>(MAX_USER_WORKSPACE_BYTES)),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(xStorageShape).c_str(),
+                                              ("grad_input workspace " + std::to_string(userWorkspaceSize) +
+                                               " bytes exceeds " + std::to_string(MAX_USER_WORKSPACE_BYTES) + " bytes")
+                                                  .c_str()),
         return ge::GRAPH_FAILED);
     const int64_t wsGradInputBaseElems = wsGradInputStride;
     const int64_t wsGradOffsetBaseElems = wsGradInputStride;

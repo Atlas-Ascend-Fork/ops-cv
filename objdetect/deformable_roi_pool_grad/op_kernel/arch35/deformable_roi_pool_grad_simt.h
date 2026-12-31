@@ -40,8 +40,26 @@ using namespace AscendC;
 // VF 线程数（MDE §2.2，constexpr 编译期常量，不入 TilingData）
 constexpr uint32_t THREAD_NUM = 1024U;
 constexpr float MAX_ADAPTIVE_GRID_SIZE = 46340.0f;
+constexpr float INT32_EXCLUSIVE_UPPER_F = 2147483648.0f;
 
 __simt_callee__ inline float FiniteOrZero(float value) { return isfinite(value) ? value : 0.0f; }
+
+// Exact upper-bound check against an int32 dimension without float(bound) rounding.
+// value is finite and >= -1; bound is a positive int32 dimension.
+__simt_callee__ inline bool ExceedsCoordinateBound(float value, int32_t bound)
+{
+    if (value <= 0.0f) {
+        return false;
+    }
+    if (value >= INT32_EXCLUSIVE_UPPER_F) {
+        return true;
+    }
+    int32_t truncated = static_cast<int32_t>(value);
+    if (truncated > bound) {
+        return true;
+    }
+    return truncated == bound && value > static_cast<float>(truncated);
+}
 
 // Refine the hardware's fast scalar divide, then select the nearest adjacent float.
 __simt_callee__ inline float PreciseDiv(float dividend, float divisor)
@@ -86,14 +104,18 @@ __simt_callee__ inline bool GetRoiBatchIndex(float value, int32_t batchSize, int
         return false;
     }
     value = FiniteOrZero(value);
-    float maxIndex = static_cast<float>(batchSize - 1);
     if (value <= 0.0f) {
         batchIndex = 0;
-    } else if (value >= maxIndex) {
-        batchIndex = batchSize - 1;
-    } else {
-        batchIndex = static_cast<int32_t>(value);
+        return true;
     }
+    // Avoid comparing against float(batchSize - 1): for B > 2^24 the rounding can
+    // clamp a legal batch index. Values >= 2^31 exceed any int32 batch bound.
+    if (value >= INT32_EXCLUSIVE_UPPER_F) {
+        batchIndex = batchSize - 1;
+        return true;
+    }
+    int32_t truncated = static_cast<int32_t>(value);
+    batchIndex = (truncated >= batchSize - 1) ? (batchSize - 1) : truncated;
     return true;
 }
 
@@ -126,8 +148,8 @@ __simt_callee__ inline void AccumulateGradXSample(float y, float xCoord, int32_t
                                                   int64_t xBase, __gm__ float* wsGradInputBuf)
 {
 #pragma clang fp contract(off)
-    if (!isfinite(y) || !isfinite(xCoord) || y < -1.0f || y > static_cast<float>(H) || xCoord < -1.0f ||
-        xCoord > static_cast<float>(W)) {
+    if (!isfinite(y) || !isfinite(xCoord) || y < -1.0f || xCoord < -1.0f || ExceedsCoordinateBound(y, H) ||
+        ExceedsCoordinateBound(xCoord, W)) {
         return;
     }
     if (y <= 0.0f) {
@@ -302,8 +324,8 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void ComputeGradOffs
                             float rawX = AddRounded(
                                 AddRounded(curStartW, static_cast<float>(pw) * binSizeW),
                                 PreciseDiv((static_cast<float>(ix) + 0.5f) * binSizeW, static_cast<float>(gridW)));
-                            if (!isfinite(rawY) || !isfinite(rawX) || rawY < -1.0f || rawY > static_cast<float>(H) ||
-                                rawX < -1.0f || rawX > static_cast<float>(W)) {
+                            if (!isfinite(rawY) || !isfinite(rawX) || rawY < -1.0f || rawX < -1.0f ||
+                                ExceedsCoordinateBound(rawY, H) || ExceedsCoordinateBound(rawX, W)) {
                                 continue;
                             }
                             float y = rawY <= 0.0f ? 0.0f : rawY;

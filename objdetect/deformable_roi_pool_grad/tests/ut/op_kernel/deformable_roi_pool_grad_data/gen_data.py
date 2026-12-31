@@ -159,13 +159,15 @@ def golden_deformable_roi_pool_grad(
                                 / np.float32(roi_bin_grid_w)
                             )
 
+                            raw_y_value = float(raw_y)
+                            raw_x_value = float(raw_x)
                             if (
-                                not np.isfinite(raw_y)
-                                or not np.isfinite(raw_x)
-                                or raw_y < np.float32(-1.0)
-                                or raw_y > np.float32(H)
-                                or raw_x < np.float32(-1.0)
-                                or raw_x > np.float32(W)
+                                not np.isfinite(raw_y_value)
+                                or not np.isfinite(raw_x_value)
+                                or raw_y_value < -1.0
+                                or raw_y_value > float(H)
+                                or raw_x_value < -1.0
+                                or raw_x_value > float(W)
                             ):
                                 continue
 

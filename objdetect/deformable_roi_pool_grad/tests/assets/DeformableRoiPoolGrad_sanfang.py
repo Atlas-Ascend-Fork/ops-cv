@@ -20,15 +20,21 @@ and produces the two outputs required here: grad_x and grad_offset.
 """
 
 import math
-import torch
 
 
 __spec__ = {
     "deformable_roi_pool_grad": "DeformableRoiPoolGradKernelSpec",
+    "DeformableRoiPoolGrad": "DeformableRoiPoolGradKernelSpec",
+}
+
+_TOLERANCE = {
+    "float32": {"standard": "cross_check", "level": "L1"},
 }
 
 
 def _output_size_list(output_size):
+    import torch
+
     if isinstance(output_size, torch.Tensor):
         output_size = output_size.detach().cpu().tolist()
     elif isinstance(output_size, int):
@@ -44,9 +50,19 @@ def _output_size_list(output_size):
 
 
 def _cpu_tensor(value):
+    import torch
+
     if isinstance(value, torch.Tensor):
         return value.detach().cpu().contiguous()
     return torch.as_tensor(value).cpu().contiguous()
+
+
+def _validate_offset_tensor(offset_src):
+    """Reject non-empty offsets that are not 4D (N, 2, pH, pW)."""
+    if int(offset_src.numel()) > 0 and len(offset_src.shape) != 4:
+        raise ValueError(
+            f"offset must be 4D (N, 2, pH, pW), got shape {tuple(offset_src.shape)}"
+        )
 
 
 def _adaptive_grid_size(value):
@@ -57,6 +73,8 @@ def _adaptive_grid_size(value):
 
 
 def _finite_or_zero(value):
+    import torch
+
     return torch.where(torch.isfinite(value), value, torch.zeros_like(value))
 
 
@@ -71,6 +89,8 @@ def _deformable_roi_pool_grad_cpu(
     gamma=0.1,
 ):
     """Explicit CPU small-op composition aligned with MMCV CUDA semantics."""
+    import torch
+
     pooled_height, pooled_width = _output_size_list(output_size)
     grad_f = _cpu_tensor(grad).to(torch.float32)
     x_src = _cpu_tensor(x)
@@ -80,23 +100,19 @@ def _deformable_roi_pool_grad_cpu(
     offset_src = None
     if offset is not None:
         offset_src = _cpu_tensor(offset)
-        if int(offset_src.numel()) > 0 and offset_src.dim() != 4:
-            raise ValueError(
-                f"offset must be 4D (N, 2, pH, pW), got shape {tuple(offset_src.shape)}"
-            )
+        _validate_offset_tensor(offset_src)
     has_offset = offset_src is not None and int(offset_src.numel()) > 0
     offset_f = offset_src.to(torch.float32) if has_offset else None
 
     batch, channels, height, width = map(int, x_f.shape)
     num_rois = int(rois_f.shape[0])
     grad_x = torch.zeros((batch, channels, height, width), dtype=torch.float32)
-    # Matching the operator contract: grad_offset mirrors the offset shape; absent offset yields [0].
     if offset_src is not None:
         grad_offset = torch.zeros(tuple(offset_src.shape), dtype=torch.float32)
     else:
         grad_offset = torch.zeros((0,), dtype=torch.float32)
     if batch <= 0:
-        return grad_x, grad_offset
+        return grad_x.to(x_src.dtype), grad_offset.to(x_src.dtype)
 
     spatial_scale_f = torch.tensor(float(spatial_scale), dtype=torch.float32)
     gamma_f = torch.tensor(float(gamma), dtype=torch.float32)
@@ -163,13 +179,15 @@ def _deformable_roi_pool_grad_cpu(
                                 / float(grid_w)
                             )
 
+                            raw_y_value = float(raw_y.item())
+                            raw_x_value = float(raw_x.item())
                             if (
-                                not bool(torch.isfinite(raw_y).item())
-                                or not bool(torch.isfinite(raw_x).item())
-                                or raw_y < -1.0
-                                or raw_y > float(height)
-                                or raw_x < -1.0
-                                or raw_x > float(width)
+                                not math.isfinite(raw_y_value)
+                                or not math.isfinite(raw_x_value)
+                                or raw_y_value < -1.0
+                                or raw_y_value > float(height)
+                                or raw_x_value < -1.0
+                                or raw_x_value > float(width)
                             ):
                                 continue
 
@@ -308,6 +326,7 @@ class MmcvCudaDeformableRoiPoolGrad:
         offset,
         **kwargs,
     ):
+        import torch
         from mmcv.ops import deform_roi_pool
 
         if not isinstance(x, torch.Tensor) or not x.is_cuda:
@@ -320,22 +339,17 @@ class MmcvCudaDeformableRoiPoolGrad:
         if offset is not None:
             if not isinstance(offset, torch.Tensor):
                 raise TypeError("offset must be a torch.Tensor")
-            if int(offset.numel()) > 0 and offset.dim() != 4:
-                raise ValueError(
-                    f"offset must be 4D (N, 2, pH, pW), got shape {tuple(offset.shape)}"
-                )
-        has_offset = offset is not None and int(offset.numel()) > 0
+            _validate_offset_tensor(offset)
+        use_offset = offset is not None and int(offset.numel()) > 0
         tensor_inputs = {"grad": grad, "rois": rois}
-        if has_offset:
+        if use_offset:
             tensor_inputs["offset"] = offset
         for name, value in tensor_inputs.items():
             if not isinstance(value, torch.Tensor):
                 raise TypeError(f"{name} must be a torch.Tensor")
             if value.device != x.device or value.dtype != x.dtype:
                 raise ValueError(f"{name} must already match x.device and x.dtype")
-        if offset is not None and (
-            offset.device != x.device or offset.dtype != x.dtype
-        ):
+        if use_offset and (offset.device != x.device or offset.dtype != x.dtype):
             raise ValueError("offset must already match x.device and x.dtype")
 
         output_size = self.output_size or [int(grad.shape[-2]), int(grad.shape[-1])]
@@ -349,11 +363,11 @@ class MmcvCudaDeformableRoiPoolGrad:
             x_ref = x.detach().contiguous().requires_grad_(True)
             rois_ref = rois.detach().contiguous()
             grad_ref = grad.detach().contiguous()
-
-            if has_offset:
-                offset_ref = offset.detach().contiguous().requires_grad_(True)
-            else:
-                offset_ref = None
+            offset_ref = (
+                offset.detach().contiguous().requires_grad_(True)
+                if use_offset
+                else None
+            )
 
             output = deform_roi_pool(
                 x_ref,
@@ -365,7 +379,7 @@ class MmcvCudaDeformableRoiPoolGrad:
                 self.gamma,
             )
 
-            if has_offset:
+            if use_offset:
                 result_grad_x, result_grad_offset = torch.autograd.grad(
                     output,
                     (x_ref, offset_ref),
@@ -395,6 +409,4 @@ class DeformableRoiPoolGradKernelSpec:
 
     golden = _kernel_cpu_golden
     third_party = {"torch": MmcvCudaDeformableRoiPoolGrad}
-    tolerance = {
-        "float32": {"standard": "cross_check", "level": "L1"},
-    }
+    tolerance = _TOLERANCE
