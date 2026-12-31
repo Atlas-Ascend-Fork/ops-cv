@@ -78,6 +78,53 @@ def _finite_or_zero(value):
     return torch.where(torch.isfinite(value), value, torch.zeros_like(value))
 
 
+def _adaptive_roi_valid_mask(rois, spatial_scale, pooled_height, pooled_width):
+    """Per-ROI validity of adaptive sampling grid when sampling_ratio <= 0."""
+    import torch
+
+    rois_f = rois.detach().to(torch.float32)
+    scale = torch.tensor(float(spatial_scale), dtype=torch.float32, device=rois.device)
+    half = torch.tensor(0.5, dtype=torch.float32, device=rois.device)
+    zero = torch.zeros((), dtype=torch.float32, device=rois.device)
+    x1 = torch.where(torch.isfinite(rois_f[:, 1]), rois_f[:, 1], zero) * scale - half
+    y1 = torch.where(torch.isfinite(rois_f[:, 2]), rois_f[:, 2], zero) * scale - half
+    x2 = torch.where(torch.isfinite(rois_f[:, 3]), rois_f[:, 3], zero) * scale - half
+    y2 = torch.where(torch.isfinite(rois_f[:, 4]), rois_f[:, 4], zero) * scale - half
+    grid_h = (y2 - y1) / float(pooled_height)
+    grid_w = (x2 - x1) / float(pooled_width)
+    return (
+        torch.isfinite(grid_h)
+        & torch.isfinite(grid_w)
+        & (grid_h > 0.0)
+        & (grid_w > 0.0)
+        & (grid_h <= 46340.0)
+        & (grid_w <= 46340.0)
+    )
+
+
+def _finite_roi_geometry_mask(rois, spatial_scale):
+    """Per-ROI validity of scaled ROI geometry when sampling_ratio > 0."""
+    import torch
+
+    rois_f = rois.detach().to(torch.float32)
+    scale = torch.tensor(float(spatial_scale), dtype=torch.float32, device=rois.device)
+    half = torch.tensor(0.5, dtype=torch.float32, device=rois.device)
+    x1 = _finite_or_zero(rois_f[:, 1]) * scale - half
+    y1 = _finite_or_zero(rois_f[:, 2]) * scale - half
+    x2 = _finite_or_zero(rois_f[:, 3]) * scale - half
+    y2 = _finite_or_zero(rois_f[:, 4]) * scale - half
+    roi_w = x2 - x1
+    roi_h = y2 - y1
+    return (
+        torch.isfinite(x1)
+        & torch.isfinite(y1)
+        & torch.isfinite(x2)
+        & torch.isfinite(y2)
+        & torch.isfinite(roi_w)
+        & torch.isfinite(roi_h)
+    )
+
+
 def _deformable_roi_pool_grad_cpu(
     grad,
     x,
@@ -359,15 +406,38 @@ class MmcvCudaDeformableRoiPoolGrad:
                 torch.zeros_like(x),
                 torch.zeros(grad_offset_shape, device=x.device, dtype=x.dtype),
             ]
+        if self.sampling_ratio <= 0:
+            valid_roi_mask = _adaptive_roi_valid_mask(
+                rois, self.spatial_scale, output_size[0], output_size[1]
+            )
+        else:
+            valid_roi_mask = _finite_roi_geometry_mask(rois, self.spatial_scale)
+        if not bool(valid_roi_mask.any().item()):
+            grad_offset_shape = tuple(offset.shape) if offset is not None else (0,)
+            return [
+                torch.zeros_like(x),
+                torch.zeros(grad_offset_shape, device=x.device, dtype=x.dtype),
+            ]
+        use_roi_subset = not bool(valid_roi_mask.all().item())
         with torch.enable_grad():
             x_ref = x.detach().contiguous().requires_grad_(True)
-            rois_ref = rois.detach().contiguous()
-            grad_ref = grad.detach().contiguous()
-            offset_ref = (
-                offset.detach().contiguous().requires_grad_(True)
-                if use_offset
-                else None
+            rois_work = _finite_or_zero(rois.detach().contiguous())
+            grad_work = grad.detach().contiguous()
+            rois_ref = (
+                rois_work[valid_roi_mask].contiguous() if use_roi_subset else rois_work
             )
+            grad_ref = (
+                grad_work[valid_roi_mask].contiguous() if use_roi_subset else grad_work
+            )
+            if use_offset:
+                offset_work = offset.detach().contiguous()
+                offset_ref = (
+                    offset_work[valid_roi_mask].contiguous().requires_grad_(True)
+                    if use_roi_subset
+                    else offset_work.requires_grad_(True)
+                )
+            else:
+                offset_ref = None
 
             output = deform_roi_pool(
                 x_ref,
@@ -387,6 +457,12 @@ class MmcvCudaDeformableRoiPoolGrad:
                     create_graph=False,
                     retain_graph=False,
                 )
+                if use_roi_subset:
+                    full_grad_offset = torch.zeros(
+                        tuple(offset.shape), device=x.device, dtype=x.dtype
+                    )
+                    full_grad_offset[valid_roi_mask] = result_grad_offset
+                    result_grad_offset = full_grad_offset
             else:
                 (result_grad_x,) = torch.autograd.grad(
                     output,
